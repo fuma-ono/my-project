@@ -441,3 +441,83 @@ export async function deleteComment(supabase: SupabaseClient, commentId: string,
   });
   if (error) throwMappedCommunityError(error);
 }
+
+// ---------------------------------------------------------------------------
+// Likes and saves (idempotent; the counters move only when a row really appears / disappears)
+// ---------------------------------------------------------------------------
+
+export type ReactionKind = 'like' | 'save';
+
+const REACTION_FUNCTIONS = {
+  like: { add: 'community_like_post', remove: 'community_unlike_post' },
+  save: { add: 'community_save_post', remove: 'community_unsave_post' },
+} as const;
+
+/**
+ * Adds (add = true) or removes the user's like / save through the B1 SQL functions, which insert / delete the
+ * row and adjust posts.like_count / save_count in one statement batch. Returns whether anything changed
+ * (false = it was already in that state; the call is still a success).
+ */
+export async function setReaction(
+  supabase: SupabaseClient,
+  kind: ReactionKind,
+  postId: string,
+  userId: string,
+  add: boolean,
+): Promise<boolean> {
+  const fn = add ? REACTION_FUNCTIONS[kind].add : REACTION_FUNCTIONS[kind].remove;
+  const { data, error } = await supabase.rpc(fn, { p_post_id: postId, p_user_id: userId });
+  if (error) throw error;
+  return data === true;
+}
+
+export interface SavedPostEntry {
+  /** posts.id (so the entry can be paged with the shared cursor helpers). */
+  id: string;
+  /** When the user saved it (the sort key; microsecond precision string from the DB). */
+  created_at: string;
+  /** null when the post no longer exists. */
+  post: CommunityPostRow | null;
+}
+
+export interface ListSavedPostsParams {
+  userId: string;
+  cursor?: { createdAt: string; id: string } | undefined;
+  /** Page size; limit + 1 entries are fetched. */
+  limit: number;
+}
+
+/** The user's saved posts, most recently saved first, keyset-paged on (saves.created_at desc, post_id desc). */
+export async function listSavedPosts(
+  supabase: SupabaseClient,
+  params: ListSavedPostsParams,
+): Promise<SavedPostEntry[]> {
+  let query = supabase
+    .from('saves')
+    .select('post_id, created_at')
+    .eq('user_id', params.userId)
+    .order('created_at', { ascending: false })
+    .order('post_id', { ascending: false })
+    .limit(params.limit + 1);
+  if (params.cursor) {
+    const { createdAt, id } = params.cursor;
+    query = query.or(`created_at.lt.${createdAt},and(created_at.eq.${createdAt},post_id.lt.${id})`);
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  const saves = (data ?? []) as { post_id: string; created_at: string }[];
+  if (saves.length === 0) return [];
+
+  const { data: posts, error: postsError } = await supabase
+    .from('posts')
+    .select(POST_SELECT)
+    .in(
+      'id',
+      saves.map((row) => row.post_id),
+    );
+  if (postsError) throw postsError;
+  const byId = new Map(
+    ((posts ?? []) as unknown as { id: string }[]).map((row) => [row.id, normalizePostRow(row)] as const),
+  );
+  return saves.map((row) => ({ id: row.post_id, created_at: row.created_at, post: byId.get(row.post_id) ?? null }));
+}

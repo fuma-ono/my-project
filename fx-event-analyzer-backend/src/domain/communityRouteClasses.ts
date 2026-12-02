@@ -49,6 +49,10 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
     class: 'NOT_STOPPED',
     reason: "Deleting one's own post reduces harm; works while writes are paused.",
   },
+  'PUT /community/posts/:id/like': { class: 'NOT_STOPPED', reason: 'Idempotent; creates no new content.' },
+  'DELETE /community/posts/:id/like': { class: 'NOT_STOPPED', reason: 'Idempotent; creates no new content.' },
+  'PUT /community/posts/:id/save': { class: 'NOT_STOPPED', reason: 'Idempotent; creates no new content.' },
+  'DELETE /community/posts/:id/save': { class: 'NOT_STOPPED', reason: 'Idempotent; creates no new content.' },
   'PUT /community/me': {
     class: 'NOT_STOPPED',
     reason: 'Display name change; the owner must be able to fix an inappropriate name while paused.',

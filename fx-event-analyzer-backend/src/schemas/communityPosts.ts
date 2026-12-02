@@ -75,13 +75,19 @@ export const editPostBodySchema = z
     message: 'title or body is required',
   });
 
-/** GET /community/posts/:id/comments (oldest first). */
-export const listCommentsQuerySchema = z
+/** Cursor + limit only (GET comments, GET /community/me/saves). */
+const pageQuerySchema = z
   .object({
     cursor: cursorParam.optional(),
     limit: limitParam(),
   })
   .strict();
+
+/** GET /community/posts/:id/comments (oldest first). */
+export const listCommentsQuerySchema = pageQuerySchema;
+
+/** GET /community/me/saves (most recently saved first). */
+export const listSavesQuerySchema = pageQuerySchema;
 
 /** POST /community/posts/:id/comments. One level only: no parent_id (replies), no likes on comments in phase 1. */
 export const createCommentBodySchema = z.object({ body: communityText(COMMUNITY_COMMENT_MAX_CHARS) }).strict();

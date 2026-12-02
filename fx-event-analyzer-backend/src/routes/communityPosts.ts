@@ -10,6 +10,7 @@ import {
 } from '../domain/communityPosts.js';
 import { ApiError } from '../errors/ApiError.js';
 import { registerCommunityCommentRoutes } from './communityComments.js';
+import { registerCommunityReactionRoutes } from './communityReactions.js';
 import {
   ensureAuthor,
   eventExists,
@@ -178,4 +179,7 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
 
   // ----- comments (B2b) ----------------------------------------------------
   registerCommunityCommentRoutes(app);
+
+  // ----- likes / saves (B2c) -----------------------------------------------
+  registerCommunityReactionRoutes(app);
 }
