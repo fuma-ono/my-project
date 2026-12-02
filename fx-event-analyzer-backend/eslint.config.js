@@ -37,7 +37,7 @@ export default tseslint.config(
     // supabase-js calls made directly by these tests (to exercise RLS from
     // the client side) hit the same untyped-client boundary as
     // src/repositories/**.
-    files: ['tests/integration/**/*.ts'],
+    files: ['tests/integration/**/*.ts', 'tests/integration-serial/**/*.ts'],
     rules: {
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',

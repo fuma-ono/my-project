@@ -1,14 +1,16 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { insertPost } from './communityFixtures.js';
+import { insertPost } from '../integration/communityFixtures.js';
 import {
   buildIntegrationContext,
   createTestUser,
   loadIntegrationEnv,
   type IntegrationContext,
   type TestUser,
-} from './setup.js';
+} from '../integration/setup.js';
 
 const integration = loadIntegrationEnv();
+const MARKER = `ks-${randomUUID().slice(0, 8)}`;
 const OWNER_KEY = 'integration-owner-secret-0123456789abcdef';
 
 /**
@@ -16,15 +18,21 @@ const OWNER_KEY = 'integration-owner-secret-0123456789abcdef';
  * K-4 (admin works while paused), K-5 (the stopped state survives a new app instance: it is in the DB),
  * K-6 (an unreadable / missing / invalid setting stops ONLY post.create / post.edit / comment.create), K-9 (the change is recorded).
  *
- * WARNING: community_settings.write_mode is one global row. While this file runs, the community writes of OTHER
- * integration files would get 503. Run it on its own (or with file parallelism off): see B5_report.txt.
- * Every step restores 'open' in finally / afterAll.
+ * SERIAL ONLY. community_settings.write_mode is one global row: while this file runs, community writes of OTHER
+ * integration files would get 503. So this file lives OUTSIDE tests/integration/ (the general glob never sees it) and
+ * must run in its own CI step, after the general integration step:
+ *   general:      npx vitest run tests/integration --testTimeout=30000 --hookTimeout=60000        (unchanged)
+ *   kill switch:  npm run test:integration:killswitch   (= vitest run tests/integration-serial --no-file-parallelism ...)
+ * Both steps need the same SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY env. Without them the file is skipped.
+ * The value found at the start is restored in afterAll and in every test's finally, also when a test fails.
+ * MARKER (unique per run) tags the posts and the updated_by value this file writes.
  */
 describe.skipIf(!integration)('community: kill switch (write_mode in community_settings)', () => {
   let ctx: IntegrationContext;
   let alice: TestUser;
   let aliceAuthorId: string;
   let postId: string;
+  let originalValue: string | null = null;
 
   const buildContext = () => buildIntegrationContext(integration!, { env: { ADMIN_API_KEY_OWNER: OWNER_KEY } });
 
@@ -57,17 +65,23 @@ describe.skipIf(!integration)('community: kill switch (write_mode in community_s
     }
     const { error } = await ctx.serviceClient
       .from('community_settings')
-      .upsert({ key: 'write_mode', value, updated_by: 'integration-test' });
+      .upsert({ key: 'write_mode', value, updated_by: MARKER });
     if (error) throw new Error(error.message);
   }
 
-  const newPostBody = () => ({ title: `kill ${Date.now()}`, body: '本文' });
+  const newPostBody = () => ({ title: `${MARKER} ${Date.now()}`, body: '本文' });
 
   beforeAll(async () => {
     ctx = buildContext();
     alice = await createTestUser(ctx);
     expect((await user(ctx, 'POST', '/community/terms/accept', { version: 1 })).statusCode).toBe(200);
     aliceAuthorId = (await user(ctx, 'GET', '/community/me')).json<{ id: string }>().id;
+    const before = await ctx.serviceClient
+      .from('community_settings')
+      .select('value')
+      .eq('key', 'write_mode')
+      .maybeSingle();
+    originalValue = before.data?.value ?? null;
     await setStored('open');
     // an own post to edit / delete / react to, inserted directly (not through the throttled API)
     postId = await insertPost(ctx, aliceAuthorId);
@@ -76,7 +90,7 @@ describe.skipIf(!integration)('community: kill switch (write_mode in community_s
 
   afterAll(async () => {
     if (!ctx) return;
-    await setStored('open');
+    await setStored(originalValue ?? 'open');
     await ctx.app.close();
   });
 
@@ -133,7 +147,7 @@ describe.skipIf(!integration)('community: kill switch (write_mode in community_s
       const own = await insertPost(ctx, aliceAuthorId);
       expect((await user(ctx, 'DELETE', `/community/posts/${own}`)).statusCode).toBe(204);
     } finally {
-      await setStored('open');
+      await setStored(originalValue ?? 'open');
     }
   });
 
@@ -154,7 +168,7 @@ describe.skipIf(!integration)('community: kill switch (write_mode in community_s
         await restarted.app.close();
       }
     } finally {
-      await setStored('open');
+      await setStored(originalValue ?? 'open');
     }
   });
 
@@ -183,7 +197,7 @@ describe.skipIf(!integration)('community: kill switch (write_mode in community_s
         }
       }
     } finally {
-      await setStored('open');
+      await setStored(originalValue ?? 'open');
     }
   });
 
