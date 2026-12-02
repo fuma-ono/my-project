@@ -31,6 +31,13 @@ vi.mock('../../src/auth/jwt.js', async (importOriginal) => {
   };
 });
 vi.mock('../../src/repositories/communityPostsRepository.js');
+vi.mock('../../src/repositories/communityModerationRepository.js');
+vi.mock('../../src/repositories/communityNoticesRepository.js');
+vi.mock('../../src/repositories/communitySettingsRepository.js', () => ({
+  WRITE_MODE_KEY: 'write_mode',
+  readWriteModeSetting: () => Promise.resolve('open'),
+  changeWriteMode: () => Promise.resolve('open'),
+}));
 
 const apps: FastifyInstance[] = [];
 afterEach(async () => {
@@ -105,7 +112,7 @@ function reasonOf(response: { body: string; json: () => { error?: { reason?: str
 
 const allKeys = Object.keys(COMMUNITY_ROUTE_CLASSES);
 const stoppedKeys = allKeys.filter((k) => COMMUNITY_ROUTE_CLASSES[k]!.class === 'STOPPED');
-const otherKeys = allKeys.filter((k) => COMMUNITY_ROUTE_CLASSES[k]!.class !== 'STOPPED');
+const otherKeys = allKeys.filter((k) => COMMUNITY_ROUTE_CLASSES[k]!.class !== 'STOPPED' && !k.includes(' /admin/'));
 
 describe('allow-list wired into the write guard (flag ON)', () => {
   it('the controlled routes are exactly the three STOPPED writes', () => {
@@ -152,16 +159,20 @@ describe('allow-list wired into the write guard (flag ON)', () => {
 });
 
 describe('allow-list OFF (default)', () => {
-  it.each([undefined, 'false', '1'])('flag %j: no hook is registered; a non-member can write', async (flag) => {
-    const { app, reads } = await makeApp(flag, false);
-    expect(communityWriteHookCount()).toBe(0);
-    expect(reasonOf(await send(app, 'POST /community/posts'))).not.toBe('NOT_INVITED');
-    expect(reads).toEqual([]);
-  });
+  // B5's kill-switch hook is always registered (1 hook); the allow-list adds a second hook only when the flag is ON.
+  it.each([undefined, 'false', '1'])(
+    'flag %j: no allow-list hook is registered; a non-member can write',
+    async (flag) => {
+      const { app, reads } = await makeApp(flag, false);
+      expect(communityWriteHookCount()).toBe(1);
+      expect(reasonOf(await send(app, 'POST /community/posts'))).not.toBe('NOT_INVITED');
+      expect(reads).toEqual([]);
+    },
+  );
 
-  it('closing an app removes its hook', async () => {
+  it('closing an app removes its hooks', async () => {
     const { app } = await makeApp('true', false);
-    expect(communityWriteHookCount()).toBe(1);
+    expect(communityWriteHookCount()).toBe(2);
     await app.close();
     apps.splice(apps.indexOf(app), 1);
     expect(communityWriteHookCount()).toBe(0);

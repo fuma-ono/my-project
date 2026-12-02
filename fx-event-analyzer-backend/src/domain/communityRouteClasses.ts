@@ -83,6 +83,15 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
     reason:
       'Changes write_mode (stop and resume). Owner secret required; works while paused (it is how writes resume).',
   },
+  'POST /admin/community/allowlist': {
+    class: 'ADMIN',
+    reason:
+      'Adds a user to the beta allow-list (B10b-2). Owner secret required; creates no post or comment and works while writes are paused.',
+  },
+  'DELETE /admin/community/allowlist/:user_id': {
+    class: 'ADMIN',
+    reason: 'Removes a user from the beta allow-list (B10b-2). Owner secret required; creates no post or comment.',
+  },
 };
 
 export function routeKey(method: string, path: string): string {

@@ -11,6 +11,7 @@ import { registerErrorHandler } from './plugins/errorHandler.js';
 import { readWriteModeSetting } from './repositories/communitySettingsRepository.js';
 import { registerApiRoutes } from './routes/api.js';
 import { registerCommunityAdminRoutes } from './routes/communityAdmin.js';
+import { registerCommunityAllowlistAdminRoutes } from './routes/communityAllowlistAdmin.js';
 import { registerQualityReportRoutes } from './routes/qualityReport.js';
 import { registerSpeakerPhotoRoutes } from './routes/speakerPhotos.js';
 import { APPLE_ROOT_CA_G3_PEM } from './storekit/appleRootCertificates.js';
@@ -80,6 +81,8 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   app.register(registerApiRoutes, { prefix: '/api/v1' });
   // Operator API (B5): a sibling context with its own authentication (owner secret header), outside the JWT hook.
   app.register(registerCommunityAdminRoutes, { prefix: '/admin' });
+  // Beta allow-list admin (B10b-2): same authentication, its own context.
+  app.register(registerCommunityAllowlistAdminRoutes, { prefix: '/admin' });
   // Public (no JWT): a sibling context, so registerApiRoutes' auth hook does not apply.
   app.register(
     (photos, _options, done) => {

@@ -39,6 +39,12 @@ vi.mock('../../src/auth/jwt.js', async (importOriginal) => {
 });
 vi.mock('../../src/repositories/communityPostsRepository.js');
 vi.mock('../../src/repositories/communityModerationRepository.js');
+vi.mock('../../src/repositories/communityAllowlistRepository.js', () => ({
+  isBetaMember: () => Promise.resolve(true),
+  listBetaMembers: () => Promise.resolve([]),
+  addBetaMember: () => Promise.resolve(true),
+  removeBetaMember: () => Promise.resolve(true),
+}));
 vi.mock('../../src/repositories/communityNoticesRepository.js', () => ({
   markModerationNoticeRead: () =>
     Promise.resolve({ id: '00000000-0000-4000-8000-000000000001', read_at: '2026-12-02T00:00:00Z' }),
@@ -150,6 +156,8 @@ function payloadFor(key: string): object | undefined {
       return { action: 'dismiss_report', report_id: ID };
     case 'POST /admin/community/kill-switch':
       return { write_mode: 'open' };
+    case 'POST /admin/community/allowlist':
+      return { user_id: ID };
     default:
       return undefined;
   }

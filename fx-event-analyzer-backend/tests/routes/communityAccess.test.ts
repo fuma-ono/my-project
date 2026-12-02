@@ -1,7 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadEnv } from '../../src/config/env.js';
+import * as postsRepo from '../../src/repositories/communityPostsRepository.js';
+import { authorRow } from '../helpers/communityFixtures.js';
 
 const TOKEN = 'eyJ.community-access.sig';
 const USER_ID = '11111111-2222-3333-4444-555555555555';
@@ -18,6 +20,21 @@ vi.mock('../../src/auth/jwt.js', async (importOriginal) => {
       ),
     ),
   };
+});
+
+const settings = vi.hoisted((): { writeMode: string | null } => ({ writeMode: 'open' }));
+vi.mock('../../src/repositories/communitySettingsRepository.js', () => ({
+  WRITE_MODE_KEY: 'write_mode',
+  readWriteModeSetting: () => Promise.resolve(settings.writeMode),
+  changeWriteMode: () => Promise.resolve('open'),
+}));
+vi.mock('../../src/repositories/communityPostsRepository.js');
+
+const m = vi.mocked(postsRepo);
+beforeEach(() => {
+  vi.resetAllMocks();
+  settings.writeMode = 'open';
+  m.getAuthorByUserId.mockResolvedValue(authorRow());
 });
 
 const apps: FastifyInstance[] = [];
@@ -70,14 +87,26 @@ describe('GET /community/me/access (B10b)', () => {
     async (flag) => {
       const { response, reads } = await call(AUTH, { flag });
       expect(response.statusCode).toBe(200);
-      expect(response.json()).toEqual({ mode: 'open', can_post: true, can_comment: true, reason: null });
+      expect(response.json()).toEqual({
+        mode: 'open',
+        can_post: true,
+        can_comment: true,
+        reason: null,
+        write_mode: 'open',
+      });
       expect(reads).toEqual([]);
     },
   );
 
   it('flag ON, allow-listed user: invite_only, allowed', async () => {
     const { response, reads } = await call(AUTH, { flag: 'true', lookup: 'member' });
-    expect(response.json()).toEqual({ mode: 'invite_only', can_post: true, can_comment: true, reason: null });
+    expect(response.json()).toEqual({
+      mode: 'invite_only',
+      can_post: true,
+      can_comment: true,
+      reason: null,
+      write_mode: 'open',
+    });
     expect(reads).toEqual(['community_beta_members']);
   });
 
@@ -89,6 +118,7 @@ describe('GET /community/me/access (B10b)', () => {
       can_post: false,
       can_comment: false,
       reason: 'NOT_INVITED',
+      write_mode: 'open',
     });
   });
 
@@ -96,5 +126,31 @@ describe('GET /community/me/access (B10b)', () => {
     const { response } = await call(AUTH, { flag: 'true', lookup: 'error' });
     expect(response.statusCode).toBe(500);
     expect(response.json()).not.toHaveProperty('can_post');
+  });
+
+  it('precedence of reason: write mode, then account, then allow-list', async () => {
+    settings.writeMode = 'paused_all';
+    const paused = await call(AUTH, { flag: 'true', lookup: 'non-member' });
+    expect(paused.response.json()).toMatchObject({
+      can_post: false,
+      reason: 'WRITES_PAUSED',
+      write_mode: 'paused_all',
+    });
+    settings.writeMode = 'open';
+    m.getAuthorByUserId.mockResolvedValue(authorRow({ status: 'banned' }));
+    const banned = await call(AUTH, { flag: 'true', lookup: 'non-member' });
+    expect(banned.response.json()).toMatchObject({ can_post: false, reason: 'ACCOUNT_RESTRICTED' });
+  });
+
+  it('write mode unreadable: fail-closed WRITE_MODE_UNAVAILABLE even with the flag OFF', async () => {
+    settings.writeMode = null;
+    const { response } = await call(AUTH, {});
+    expect(response.json()).toMatchObject({ can_post: false, can_comment: false, reason: 'WRITE_MODE_UNAVAILABLE' });
+  });
+
+  it('only the comment is paused: can_post true, can_comment false', async () => {
+    settings.writeMode = 'paused_comments';
+    const { response } = await call(AUTH, {});
+    expect(response.json()).toMatchObject({ can_post: true, can_comment: false, reason: 'WRITES_PAUSED' });
   });
 });

@@ -26,9 +26,10 @@ import { registerCommunityWriteHook, type CommunityWriteHook } from './community
  *  - the two hooks are independent: neither imports the other, neither reads the other's state, and each only denies
  *    (throws ApiError) or allows (returns). A write is allowed only if EVERY registered hook allows it, in either order;
  *  - the built-in checks (terms consent, account status) always run before any hook;
- *  - hooks run in registration order and the first denial wins, so when both would deny, the error reported is that
- *    of the hook registered first. Callers must not depend on which; the allow-list is registered when the community
- *    routes are registered, and the kill switch may be registered before or after it.
+ *  - hooks run in registration order and the first denial wins. Owner/HQ rule: when both would deny, the response is
+ *    503 WRITES_PAUSED, so the kill switch is registered FIRST and this allow-list SECOND. The one composition point is
+ *    routes/api.ts (registerCommunityModerationRoutes, then registerCommunityAccessRoutes);
+ *    tests/routes/communityWriteGuardOrder.test.ts pins it (and shows what the reverse order would report).
  */
 
 export interface CommunityAllowlistHookOptions {
@@ -65,8 +66,13 @@ export function createCommunityAllowlistHook(options: CommunityAllowlistHookOpti
 export function registerCommunityAllowlist(app: FastifyInstance): void {
   const mode = communityAllowlistMode(app.env.COMMUNITY_BETA_ALLOWLIST_ENABLED);
   if (mode !== 'invite_only') return;
-  const remove = registerCommunityWriteHook(
-    createCommunityAllowlistHook({ mode, controlledOperations: COMMUNITY_ALLOWLIST_CONTROLLED_OPERATIONS }),
+  const hook = createCommunityAllowlistHook({
+    mode,
+    controlledOperations: COMMUNITY_ALLOWLIST_CONTROLLED_OPERATIONS,
+  });
+  // The hook list is process-wide; only act for requests served by THIS app (several apps can coexist, e.g. in tests).
+  const remove = registerCommunityWriteHook((context) =>
+    context.supabase === app.supabase ? hook(context) : undefined,
   );
   app.addHook('onClose', () => {
     remove();
