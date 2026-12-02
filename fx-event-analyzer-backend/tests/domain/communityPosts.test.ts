@@ -7,11 +7,13 @@ import {
   generateDisplayName,
   isReservedDisplayName,
   pageOf,
+  toCommunityCommentItem,
   toCommunityPostItem,
 } from '../../src/domain/communityPosts.js';
 import {
   allKeys,
   authorRow,
+  commentRow,
   COMMUNITY_AUTHOR_ID,
   FORBIDDEN_PRICE_KEY_PATTERN,
   postRow,
@@ -123,6 +125,35 @@ describe('toCommunityPostItem', () => {
     expect(toCommunityPostItem(postRow({ status: 'held' }), null, noFlags)).toBeNull();
     const own = authorRow();
     expect(toCommunityPostItem(postRow({ status: 'held', author_id: own.id }), own.id, noFlags)).toMatchObject({
+      state: 'HELD',
+      is_mine: true,
+    });
+  });
+});
+
+describe('toCommunityCommentItem', () => {
+  it('shapes a published comment (no replies / likes keys) and frames the rest', () => {
+    const item = toCommunityCommentItem(commentRow(), COMMUNITY_AUTHOR_ID);
+    expect(item).toMatchObject({
+      state: 'PUBLISHED',
+      body: 'コメント',
+      is_mine: false,
+      created_at: '2026-12-02T02:00:00Z',
+    });
+    for (const key of allKeys(item)) expect(key).not.toMatch(/parent|repl|like/i);
+    expect(toCommunityCommentItem(commentRow({ status: 'hidden' }), null)).toEqual({
+      id: commentRow().id,
+      state: 'MODERATED',
+      created_at: '2026-12-02T02:00:00Z',
+    });
+    expect(toCommunityCommentItem(commentRow({ status: 'restricted' }), null)).toMatchObject({ state: 'UNDER_REVIEW' });
+  });
+
+  it('hides held comments from everyone but their author', () => {
+    expect(toCommunityCommentItem(commentRow({ status: 'held' }), null)).toBeNull();
+    expect(
+      toCommunityCommentItem(commentRow({ status: 'held', author_id: COMMUNITY_AUTHOR_ID }), COMMUNITY_AUTHOR_ID),
+    ).toMatchObject({
       state: 'HELD',
       is_mine: true,
     });

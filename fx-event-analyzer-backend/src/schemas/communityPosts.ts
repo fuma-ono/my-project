@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   charLength,
   COMMUNITY_BODY_MAX_CHARS,
+  COMMUNITY_COMMENT_MAX_CHARS,
   COMMUNITY_DISPLAY_NAME_MAX_CHARS,
   COMMUNITY_PAGE_DEFAULT_LIMIT,
   COMMUNITY_PAGE_MAX_LIMIT,
@@ -73,6 +74,17 @@ export const editPostBodySchema = z
   .refine((value) => value.title !== undefined || value.body !== undefined, {
     message: 'title or body is required',
   });
+
+/** GET /community/posts/:id/comments (oldest first). */
+export const listCommentsQuerySchema = z
+  .object({
+    cursor: cursorParam.optional(),
+    limit: limitParam(),
+  })
+  .strict();
+
+/** POST /community/posts/:id/comments. One level only: no parent_id (replies), no likes on comments in phase 1. */
+export const createCommentBodySchema = z.object({ body: communityText(COMMUNITY_COMMENT_MAX_CHARS) }).strict();
 
 /** POST /community/terms/accept. */
 export const acceptTermsBodySchema = z.object({ version: z.number().int().min(1) }).strict();

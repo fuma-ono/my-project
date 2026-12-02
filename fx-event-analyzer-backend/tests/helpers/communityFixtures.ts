@@ -1,4 +1,4 @@
-import type { CommunityPostRow } from '../../src/domain/communityPosts.js';
+import type { CommunityCommentRow, CommunityPostRow } from '../../src/domain/communityPosts.js';
 import type { CommunityAuthorRow } from '../../src/repositories/communityPostsRepository.js';
 
 /** Plain data builders for the community route tests (fictional ids; no mocks in here). */
@@ -47,6 +47,19 @@ export function postRow(overrides: Partial<CommunityPostRow> = {}): CommunityPos
       indicator: { name: 'Non-Farm Payrolls', display_name: '米雇用統計' },
     },
     prediction: null,
+    ...overrides,
+  };
+}
+
+export function commentRow(overrides: Partial<CommunityCommentRow> = {}): CommunityCommentRow {
+  return {
+    id: COMMENT_ID,
+    post_id: POST_ID,
+    author_id: OTHER_AUTHOR_ID,
+    body: 'コメント',
+    status: 'published',
+    created_at: '2026-12-02T02:00:00.000500+00:00',
+    author: { id: OTHER_AUTHOR_ID, handle: null, display_name: 'ユーザー0002' },
     ...overrides,
   };
 }

@@ -36,6 +36,15 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
     operation: 'post.edit',
     reason: 'An edit creates new content. Stopped by paused_posts / paused_all.',
   },
+  'POST /community/posts/:id/comments': {
+    class: 'STOPPED',
+    operation: 'comment.create',
+    reason: 'A new comment. Stopped by paused_comments / paused_all.',
+  },
+  'DELETE /community/comments/:id': {
+    class: 'NOT_STOPPED',
+    reason: "Deleting one's own comment reduces harm; works while writes are paused.",
+  },
   'DELETE /community/posts/:id': {
     class: 'NOT_STOPPED',
     reason: "Deleting one's own post reduces harm; works while writes are paused.",

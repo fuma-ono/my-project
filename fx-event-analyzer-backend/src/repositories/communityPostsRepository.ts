@@ -1,7 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  COMMUNITY_COMMENT_LIMITS,
   COMMUNITY_EDIT_WINDOW_MINUTES,
   COMMUNITY_POST_LIMITS,
+  type CommunityCommentRow,
   type CommunityPostRow,
 } from '../domain/communityPosts.js';
 import { ApiError } from '../errors/ApiError.js';
@@ -120,6 +122,16 @@ export async function getLatestTermsVersion(supabase: SupabaseClient): Promise<n
   if (error) throw error;
   const row = (data as { version: number }[] | null)?.[0];
   return row?.version ?? null;
+}
+
+export async function getAuthorById(supabase: SupabaseClient, authorId: string): Promise<CommunityAuthorRow | null> {
+  const { data, error } = await supabase
+    .from('community_authors')
+    .select(AUTHOR_COLUMNS)
+    .eq('id', authorId)
+    .maybeSingle<CommunityAuthorRow>();
+  if (error) throw error;
+  return data;
 }
 
 /**
@@ -336,4 +348,96 @@ export async function getViewerPostFlags(
     likedPostIds: new Set(((likes.data ?? []) as { post_id: string }[]).map((row) => row.post_id)),
     savedPostIds: new Set(((saves.data ?? []) as { post_id: string }[]).map((row) => row.post_id)),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Comments
+// ---------------------------------------------------------------------------
+
+const COMMENT_SELECT =
+  'id, post_id, author_id, body, status, created_at, author:community_authors(id, handle, display_name)';
+
+export interface ListCommentsParams {
+  postId: string;
+  viewerAuthorId: string | null;
+  excludeAuthorIds: readonly string[];
+  cursor?: { createdAt: string; id: string } | undefined;
+  /** Page size; limit + 1 rows are fetched. */
+  limit: number;
+}
+
+/**
+ * Oldest first, keyset-paged on (created_at asc, id asc). Other users' held comments are never returned
+ * (the viewer's own are); comments by authors the viewer blocked are excluded. Non-public statuses come back
+ * as rows and are turned into frames by the domain layer.
+ */
+export async function listComments(
+  supabase: SupabaseClient,
+  params: ListCommentsParams,
+): Promise<CommunityCommentRow[]> {
+  let query = supabase
+    .from('comments')
+    .select(COMMENT_SELECT)
+    .eq('post_id', params.postId)
+    .order('created_at', { ascending: true })
+    .order('id', { ascending: true })
+    .limit(params.limit + 1);
+  query = params.viewerAuthorId
+    ? query.or(`status.neq.held,author_id.eq.${params.viewerAuthorId}`)
+    : query.neq('status', 'held');
+  if (params.excludeAuthorIds.length > 0) {
+    query = query.not('author_id', 'in', `(${params.excludeAuthorIds.join(',')})`);
+  }
+  if (params.cursor) {
+    const { createdAt, id } = params.cursor;
+    query = query.or(`created_at.gt.${createdAt},and(created_at.eq.${createdAt},id.gt.${id})`);
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data ?? []) as unknown as CommunityCommentRow[];
+}
+
+export async function getCommentById(supabase: SupabaseClient, commentId: string): Promise<CommunityCommentRow | null> {
+  const { data, error } = await supabase.from('comments').select(COMMENT_SELECT).eq('id', commentId).maybeSingle();
+  if (error) throw error;
+  return data === null ? null : (data as unknown as CommunityCommentRow);
+}
+
+/**
+ * Creates a comment through community_insert_comment (advisory lock + per-day / per-minute counts + cooldown, and
+ * the published-only comment_count, all atomically). Over a limit -> 429 RATE_LIMITED (details.reason). `status`
+ * is 'published'; B5 decides held vs published later. Returns the new comment's id.
+ */
+export async function insertComment(
+  supabase: SupabaseClient,
+  postId: string,
+  authorId: string,
+  body: string,
+): Promise<string> {
+  const { data, error } = await supabase
+    .rpc('community_insert_comment', {
+      p_post_id: postId,
+      p_author_id: authorId,
+      p_body: body,
+      p_status: 'published',
+      p_max_per_day: COMMUNITY_COMMENT_LIMITS.maxPerDay,
+      p_max_per_minute: COMMUNITY_COMMENT_LIMITS.maxPerMinute,
+      p_cooldown_seconds: COMMUNITY_COMMENT_LIMITS.cooldownSeconds,
+    })
+    .single<{ id: string }>();
+  if (error) throwMappedCommunityError(error);
+  return data.id;
+}
+
+/**
+ * Soft-deletes the author's own comment (status deleted_by_author) and, if it was published, decrements the post's
+ * comment_count - one transaction (community_delete_comment). Already deleted -> no change (idempotent).
+ * Not found / not the author's -> 404.
+ */
+export async function deleteComment(supabase: SupabaseClient, commentId: string, authorId: string): Promise<void> {
+  const { error } = await supabase.rpc('community_delete_comment', {
+    p_comment_id: commentId,
+    p_author_id: authorId,
+  });
+  if (error) throwMappedCommunityError(error);
 }

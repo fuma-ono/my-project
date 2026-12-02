@@ -9,6 +9,7 @@ import {
   type CommunityPostRow,
 } from '../domain/communityPosts.js';
 import { ApiError } from '../errors/ApiError.js';
+import { registerCommunityCommentRoutes } from './communityComments.js';
 import {
   ensureAuthor,
   eventExists,
@@ -174,4 +175,7 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
     }
     return reply.status(204).send();
   });
+
+  // ----- comments (B2b) ----------------------------------------------------
+  registerCommunityCommentRoutes(app);
 }

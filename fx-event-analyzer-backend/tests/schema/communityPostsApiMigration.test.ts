@@ -35,3 +35,13 @@ describe('B2 migration (static)', () => {
     expect(sql).toMatch(/hint = 'EDIT_WINDOW_EXPIRED'/);
   });
 });
+
+describe('B2 migration: community_delete_comment (static)', () => {
+  it('locks the comment, only the author can delete, and decrements the count only for a published comment', () => {
+    expect(sql).toMatch(/from comments where id = p_comment_id for update/);
+    expect(sql).toMatch(/v_comment\.author_id <> p_author_id/);
+    expect(sql).toMatch(
+      /if v_comment\.status = 'published' then\s+perform community_adjust_comment_count\(v_comment\.post_id, -1\)/,
+    );
+  });
+});

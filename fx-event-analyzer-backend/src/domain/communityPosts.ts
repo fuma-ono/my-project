@@ -214,3 +214,38 @@ export function toCommunityPostItem(
     attachments: [] as never[],
   };
 }
+
+// ---------------------------------------------------------------------------
+// Comments (one level only: no replies, no likes on comments in phase 1)
+// ---------------------------------------------------------------------------
+
+/** A comments row with its author, as the repository returns it. */
+export interface CommunityCommentRow {
+  id: string;
+  post_id: string;
+  author_id: string;
+  body: string;
+  status: CommunityContentStatus;
+  created_at: string;
+  author: CommunityAuthorSummary | null;
+}
+
+/** null = the viewer must not see it at all (someone else's held comment). Frames carry no body and no author. */
+export function toCommunityCommentItem(row: CommunityCommentRow, viewerAuthorId: string | null) {
+  const isOwn = viewerAuthorId !== null && row.author_id === viewerAuthorId;
+  const state = contentStateFor(row.status, isOwn);
+  if (state === null) return null;
+  if (state !== 'PUBLISHED' && state !== 'HELD') {
+    const frame: CommunityFrameItem = { id: row.id, state, created_at: toIso(row.created_at) };
+    return frame;
+  }
+  return {
+    id: row.id,
+    post_id: row.post_id,
+    state,
+    body: row.body,
+    author: row.author ? { id: row.author.id, handle: row.author.handle, display_name: row.author.display_name } : null,
+    is_mine: isOwn,
+    created_at: toIso(row.created_at),
+  };
+}
