@@ -12,6 +12,7 @@ export const PREDICTABLE_EVENTS_MAX = 100;
  * 公開中の投稿を `column`(fx_pair_id / event_id)ごとに数える。NULL は除く。
  * posts は B1 のテーブルで、行は B2 以降に入る。0 件でも空の Map を返す。
  * 行をページングして読み、アプリ側で数える(SQL 集計関数は B1 の範囲外)。
+ * TODO: ベータの規模向け。投稿が増えたら SQL の集計(view / RPC)に差し替える(この関数だけを置き換える)。
  */
 export async function countPublishedPostsBy(
   supabase: SupabaseClient,

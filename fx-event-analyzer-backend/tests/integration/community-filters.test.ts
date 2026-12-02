@@ -81,13 +81,10 @@ describe.skipIf(!integration)('community filters and predictable events', () => 
     }
   });
 
-  it('pairs: the active fx_pairs with post_count; USDJPY counts the published post', async () => {
+  it('pairs: the active fx_pairs, same as the fx_pairs table', async () => {
     const response = await ctx.app.inject({ method: 'GET', url: '/api/v1/community/filters/pairs', headers });
     expect(response.statusCode).toBe(200);
-    const items: { fx_pair_id: string; symbol: string; post_count: number }[] = response.json().items;
-    const usdjpy = items.find((item) => item.fx_pair_id === USDJPY_FX_PAIR_ID);
-    expect(usdjpy?.symbol).toBe('USDJPY');
-    expect(usdjpy?.post_count).toBeGreaterThanOrEqual(1);
+    const items: { fx_pair_id: string; symbol: string }[] = response.json().items;
     const active = await ctx.serviceClient.from('fx_pairs').select('id').eq('is_active', true);
     expect(items.map((item) => item.fx_pair_id).sort()).toEqual(
       (active.data ?? []).map((row) => row.id as string).sort(),
@@ -118,6 +115,7 @@ describe.skipIf(!integration)('community filters and predictable events', () => 
     for (const excluded of [pastDeadlineEvent, dateOnlyEvent, releasedEvent]) expect(ids).not.toContain(excluded);
     const mine = body.items.find((item: { id: string }) => item.id === okEvent);
     expect(mine.window_minutes).toEqual([15, 30, 60]);
-    expect(Array.isArray(mine.fx_pairs)).toBe(true);
+    // Every returned event has at least one usable pair.
+    for (const item of body.items as { fx_pairs: unknown[] }[]) expect(item.fx_pairs.length).toBeGreaterThan(0);
   });
 });

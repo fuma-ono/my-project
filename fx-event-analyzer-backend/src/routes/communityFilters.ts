@@ -24,15 +24,9 @@ function eventName(event: FilterEventRow): string {
  * 発表の時刻(時分)は返さず、日付だけ(日付案2)。
  */
 export function registerCommunityFilterRoutes(app: FastifyInstance): void {
-  /** GET /community/filters/pairs — 有効な fx_pairs と、公開中の投稿数(0 でも返す)。 */
+  /** GET /community/filters/pairs — 有効な fx_pairs(既存の listActiveFxPairs)。投稿数は付けない(設計書に定めなし)。 */
   app.get('/community/filters/pairs', async () => {
-    const [pairs, counts] = await Promise.all([
-      listActiveFxPairs(app.supabase),
-      countPublishedPostsBy(app.supabase, 'fx_pair_id'),
-    ]);
-    return {
-      items: pairs.map((pair) => ({ ...pair, post_count: counts.get(pair.fx_pair_id) ?? 0 })),
-    };
+    return { items: await listActiveFxPairs(app.supabase) };
   });
 
   /** GET /community/filters/events?scope=with_posts — 公開中の投稿があるイベント(新しい発表順)。 */
@@ -59,13 +53,15 @@ export function registerCommunityFilterRoutes(app: FastifyInstance): void {
     const query = predictableEventsQuerySchema.parse(request.query);
     const now = new Date();
     const earliest = new Date(now.getTime() + PREDICTION_DEADLINE_MINUTES * 60_000).toISOString();
-    const candidates = (await listPredictableCandidates(app.supabase, earliest))
-      .filter((event) => isPredictable(event, now))
-      .slice(0, PREDICTABLE_EVENTS_MAX);
+    const open = (await listPredictableCandidates(app.supabase, earliest)).filter((event) => isPredictable(event, now));
     const pairsByIndicator = await listRelatedFxPairsForIndicators(
       app.supabase,
-      candidates.map((event) => event.indicator_id),
+      open.map((event) => event.indicator_id),
     );
+    // 予想にはペアが要る: 使えるペアが無いイベントは返さない。
+    const candidates = open
+      .filter((event) => (pairsByIndicator.get(event.indicator_id) ?? []).length > 0)
+      .slice(0, PREDICTABLE_EVENTS_MAX);
     return {
       prediction_deadline_minutes: PREDICTION_DEADLINE_MINUTES,
       items: candidates.map((event) => ({

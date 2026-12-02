@@ -67,6 +67,10 @@ let app: FastifyInstance | undefined;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   for (const fn of Object.values(repo)) fn.mockReset();
+  // Default: every indicator has one usable pair (a prediction needs a pair).
+  repo.listRelatedFxPairsForIndicators.mockImplementation((_s: unknown, ids: string[]) =>
+    Promise.resolve(new Map(ids.map((id) => [id, [{ fx_pair_id: 'p-default', symbol: 'USDJPY', priority: 1 }]]))),
+  );
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -100,26 +104,24 @@ describe('authentication', () => {
 });
 
 describe('GET /community/filters/pairs', () => {
-  it('returns the active pairs with post_count (0 when there are no posts)', async () => {
+  it('returns the active pairs as they are (no post_count; posts are not read)', async () => {
     repo.listActiveFxPairs.mockResolvedValue([
       { fx_pair_id: 'p1', symbol: 'EURUSD', base_currency: 'EUR', quote_currency: 'USD' },
       { fx_pair_id: 'p2', symbol: 'USDJPY', base_currency: 'USD', quote_currency: 'JPY' },
     ]);
-    repo.countPublishedPostsBy.mockResolvedValue(new Map([['p2', 3]]));
     const response = await get('/community/filters/pairs');
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       items: [
-        { fx_pair_id: 'p1', symbol: 'EURUSD', base_currency: 'EUR', quote_currency: 'USD', post_count: 0 },
-        { fx_pair_id: 'p2', symbol: 'USDJPY', base_currency: 'USD', quote_currency: 'JPY', post_count: 3 },
+        { fx_pair_id: 'p1', symbol: 'EURUSD', base_currency: 'EUR', quote_currency: 'USD' },
+        { fx_pair_id: 'p2', symbol: 'USDJPY', base_currency: 'USD', quote_currency: 'JPY' },
       ],
     });
-    expect(repo.countPublishedPostsBy).toHaveBeenCalledWith(expect.anything(), 'fx_pair_id');
+    expect(repo.countPublishedPostsBy).not.toHaveBeenCalled();
   });
 
-  it('works with no posts and no pairs', async () => {
+  it('works with no pairs', async () => {
     repo.listActiveFxPairs.mockResolvedValue([]);
-    repo.countPublishedPostsBy.mockResolvedValue(new Map());
     const response = await get('/community/filters/pairs');
     expect(response.json()).toEqual({ items: [] });
   });
@@ -190,7 +192,10 @@ describe('GET /community/predictable-events', () => {
       event('ok2', '2030-01-10T11:00:00Z', { indicator_display_name: 'US CPI' }),
     ]);
     repo.listRelatedFxPairsForIndicators.mockResolvedValue(
-      new Map([['ind-ok2', [{ fx_pair_id: 'p2', symbol: 'USDJPY', priority: 1 }]]]),
+      new Map([
+        ['ind-ok1', [{ fx_pair_id: 'p1', symbol: 'EURUSD', priority: 1 }]],
+        ['ind-ok2', [{ fx_pair_id: 'p2', symbol: 'USDJPY', priority: 1 }]],
+      ]),
     );
     const response = await get('/community/predictable-events');
     expect(response.statusCode).toBe(200);
@@ -206,12 +211,11 @@ describe('GET /community/predictable-events', () => {
       fx_pairs: [{ fx_pair_id: 'p2', symbol: 'USDJPY' }],
       window_minutes: [15, 30, 60],
     });
-    expect(body.items[0]?.fx_pairs).toEqual([]);
+    expect(body.items[0]?.fx_pairs).toEqual([{ fx_pair_id: 'p1', symbol: 'EURUSD' }]);
   });
 
   it('asks the repository only for candidates at or after now + 15 minutes', async () => {
     repo.listPredictableCandidates.mockResolvedValue([]);
-    repo.listRelatedFxPairsForIndicators.mockResolvedValue(new Map());
     await get('/community/predictable-events');
     expect(repo.listPredictableCandidates).toHaveBeenCalledWith(expect.anything(), '2030-01-10T10:15:00.000Z');
   });
@@ -222,29 +226,37 @@ describe('GET /community/predictable-events', () => {
       event('released', '2030-01-12T12:00:00Z', { status: 'RELEASED' }),
       event('good', '2030-01-12T13:00:00Z'),
     ]);
-    repo.listRelatedFxPairsForIndicators.mockResolvedValue(new Map());
     const body = (await get('/community/predictable-events')).json<PredictableBody>();
     expect(body.items.map((item) => item.id)).toEqual(['good']);
   });
 
   it('shows the Tokyo date by default and follows ?timezone', async () => {
     repo.listPredictableCandidates.mockResolvedValue([event('late', '2030-01-10T20:00:00Z')]);
-    repo.listRelatedFxPairsForIndicators.mockResolvedValue(new Map());
     expect((await get('/community/predictable-events')).json<PredictableBody>().items[0]?.date).toBe('2030-01-11');
     expect(
       (await get('/community/predictable-events?timezone=America/New_York')).json<PredictableBody>().items[0]?.date,
     ).toBe('2030-01-10');
   });
 
+  it('drops events that have no related pair (a prediction needs a pair)', async () => {
+    repo.listPredictableCandidates.mockResolvedValue([
+      event('no-pair', '2030-01-10T11:00:00Z'),
+      event('with-pair', '2030-01-10T12:00:00Z'),
+    ]);
+    repo.listRelatedFxPairsForIndicators.mockResolvedValue(
+      new Map([['ind-with-pair', [{ fx_pair_id: 'p1', symbol: 'EURUSD', priority: 1 }]]]),
+    );
+    const body = (await get('/community/predictable-events')).json<PredictableBody>();
+    expect(body.items.map((item) => item.id)).toEqual(['with-pair']);
+  });
+
   it('returns an empty list when nothing is predictable', async () => {
     repo.listPredictableCandidates.mockResolvedValue([]);
-    repo.listRelatedFxPairsForIndicators.mockResolvedValue(new Map());
     expect((await get('/community/predictable-events')).json<PredictableBody>().items).toEqual([]);
   });
 
   it('has no price or chart fields and no time of day in items', async () => {
     repo.listPredictableCandidates.mockResolvedValue([event('x', '2030-01-10T11:00:00Z')]);
-    repo.listRelatedFxPairsForIndicators.mockResolvedValue(new Map());
     const item = (await get('/community/predictable-events')).json<PredictableBody>().items[0];
     expect(Object.keys(item ?? {}).sort()).toEqual(
       ['country_code', 'currency_code', 'date', 'fx_pairs', 'id', 'name', 'window_minutes'].sort(),
