@@ -65,6 +65,9 @@ const envSchema = z.object({
   // ローテーション中は ADMIN_API_KEY_OWNER_NEXT も受け付ける(admin_design.txt 3.2)。Render の Environment にのみ設定する。
   ADMIN_API_KEY_OWNER: optionalString(z.string().min(1)),
   ADMIN_API_KEY_OWNER_NEXT: optionalString(z.string().min(1)),
+  // 代行者のトークン(B11)のハッシュに使うサーバーの秘密(HMAC-SHA256 の鍵)。32 文字以上。未設定・短いときは代行者のトークンは
+  // 発行できず、受け付けない(オーナー用の秘密は影響なし)。変更すると発行済みのトークンはすべて無効になる。Render の Environment にのみ設定する。
+  ADMIN_TOKEN_PEPPER: optionalString(z.string().min(1)),
   // 書き込みの補助スイッチ(first_batch_task_cards.txt B5 の K-7)。'false' など(下の関数)のとき、DB の値に関わらず paused_all。
   // 変更は Render の再起動が要る。未設定・'true' は通常どおり(DB の write_mode に従う)。
   COMMUNITY_WRITE_ENABLED: z.string().optional().transform(parseCommunityWriteEnabled),

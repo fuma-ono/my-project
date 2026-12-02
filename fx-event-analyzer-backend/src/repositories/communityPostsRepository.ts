@@ -23,9 +23,12 @@ export interface CommunityAuthorRow {
   terms_version: number | null;
   terms_accepted_at: string | null;
   created_at: string;
+  /** B11: end of a time-limited restriction (muted / suspended); null / absent = none or no expiry. */
+  restricted_until?: string | null;
 }
 
-const AUTHOR_COLUMNS = 'id, user_id, handle, display_name, status, terms_version, terms_accepted_at, created_at';
+const AUTHOR_COLUMNS =
+  'id, user_id, handle, display_name, status, terms_version, terms_accepted_at, created_at, restricted_until';
 
 /** Raised by the community_insert_* functions when a limit is exceeded; the hint says which one. */
 const RATE_LIMITED = 'P0429';
@@ -64,6 +67,23 @@ export async function getAuthorByUserId(supabase: SupabaseClient, userId: string
     .eq('user_id', userId)
     .maybeSingle<CommunityAuthorRow>();
   if (error) throw error;
+  if (
+    data !== null &&
+    (data.status === 'muted' || data.status === 'suspended') &&
+    typeof data.restricted_until === 'string' &&
+    Date.parse(data.restricted_until) <= Date.now()
+  ) {
+    // A time-limited restriction (B11, delegate: at most 7 days) has run out: lift it (audited) and read the author again.
+    const { error: liftError } = await supabase.rpc('community_lift_expired_restriction', { p_author_id: data.id });
+    if (liftError) throw liftError;
+    const { data: refreshed, error: refreshError } = await supabase
+      .from('community_authors')
+      .select(AUTHOR_COLUMNS)
+      .eq('user_id', userId)
+      .maybeSingle<CommunityAuthorRow>();
+    if (refreshError) throw refreshError;
+    return refreshed;
+  }
   return data;
 }
 

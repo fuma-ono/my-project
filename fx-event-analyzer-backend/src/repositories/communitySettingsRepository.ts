@@ -27,8 +27,13 @@ export async function changeWriteMode(
   supabase: SupabaseClient,
   mode: WriteMode,
   actor: string,
+  requestId?: string,
 ): Promise<string | null> {
-  const { data, error } = await supabase.rpc('community_set_write_mode', { p_mode: mode, p_actor: actor });
+  const { data, error } = await supabase.rpc('community_set_write_mode', {
+    p_mode: mode,
+    p_actor: actor,
+    p_request_id: requestId ?? null,
+  });
   if (error) throw error;
   return (data as string | null) ?? null;
 }

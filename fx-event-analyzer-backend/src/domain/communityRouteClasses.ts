@@ -81,7 +81,19 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
   'POST /admin/community/kill-switch': {
     class: 'ADMIN',
     reason:
-      'Changes write_mode (stop and resume). Owner secret required; works while paused (it is how writes resume).',
+      'Changes write_mode. The owner stops and resumes; a delegate token may only stop (resume = 403). Works while ' +
+      'paused (it is how writes resume).',
+  },
+  'POST /admin/community/tokens': {
+    class: 'ADMIN',
+    reason:
+      'B11: creates the one delegate token (owner secret only; a delegate gets 403). Creates no post or comment; ' +
+      'the plain token is returned once, only its hash is stored.',
+  },
+  'DELETE /admin/community/tokens/:id': {
+    class: 'ADMIN',
+    reason:
+      'B11: revokes the delegate token (owner secret only). Sets revoked_at; it deletes no row and no user content.',
   },
 };
 
