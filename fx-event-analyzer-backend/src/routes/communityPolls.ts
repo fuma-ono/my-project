@@ -82,6 +82,22 @@ function parsePollId(raw: string): string {
 }
 
 /**
+ * TEMPORARY (B3): voting needs a community_authors row (poll_votes.voter_id). Until B2's lazy author creation
+ * (ensure-author helper, auto display name per K7) exists, a user without a row gets 403 COMMUNITY_AUTHOR_REQUIRED.
+ * TODO('switch to ensureCommunityAuthor from B2 at integration'): replace the body of this function only, so that
+ * every signed-in user can vote (K1-1b). The 403 test in tests/routes/communityPolls.test.ts must then be flipped.
+ */
+async function requireAuthorForVote(app: FastifyInstance, userId: string): Promise<string> {
+  const authorId = await findAuthorId(app.supabase, userId);
+  if (authorId === null) {
+    throw new ApiError('FORBIDDEN', 'A community profile is required to vote.', {
+      reason: 'COMMUNITY_AUTHOR_REQUIRED',
+    });
+  }
+  return authorId;
+}
+
+/**
  * B3 official polls — GET /community/polls, GET /community/polls/:id,
  * POST /community/polls/:id/vote. Results are visible only after the user
  * voted (or once the poll is closed); fewer than 10 votes → counts only.
@@ -138,12 +154,7 @@ export function registerCommunityPollRoutes(app: FastifyInstance): void {
     const options = await listOptions(app.supabase, [pollId]);
     if (!options.some((o) => o.id === body.option_id)) throw ApiError.notFound('Poll option not found.');
 
-    const authorId = await findAuthorId(app.supabase, request.user!.id);
-    if (authorId === null) {
-      throw new ApiError('FORBIDDEN', 'A community profile is required to vote.', {
-        reason: 'COMMUNITY_AUTHOR_REQUIRED',
-      });
-    }
+    const authorId = await requireAuthorForVote(app, request.user!.id);
     await insertVote(app.supabase, pollId, authorId, body.option_id);
 
     reply.status(201);

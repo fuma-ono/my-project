@@ -332,6 +332,15 @@ describe('community polls routes', () => {
       expect(closed.body.data.map((p: PollJson) => p.id)).toEqual([POLL_CLOSED_BY_TIME, POLL_CLOSED_ROW]);
       expect(closed.body.data.every((p: PollJson) => p.results_visible === true)).toBe(true);
     });
+    it('GET list: an open poll shows results only to a user who already voted', async () => {
+      const db = baseDb();
+      addVotes(db, POLL_OPEN, 1, 5);
+      const anon = await call(db, 'GET', '/community/polls?status=open');
+      expect('results' in (anon.body.data[0] ?? {})).toBe(false);
+      addVotes(db, POLL_OPEN, 2, 1, AUTHOR_ID);
+      const voted = await call(db, 'GET', '/community/polls?status=open');
+      expect(voted.body.data[0]?.results_visible).toBe(true);
+    });
     it('GET list rejects an unknown status with 422', async () => {
       const { response } = await call(baseDb(), 'GET', '/community/polls?status=draft');
       expect(response.statusCode).toBe(422);
@@ -376,7 +385,7 @@ describe('community polls routes', () => {
       expect(post.response.statusCode).toBe(401);
       expect(db.poll_votes).toHaveLength(0);
     });
-    it('a user without a community author row cannot vote (403) but can read', async () => {
+    it('TEMPORARY (flip at B2 integration): a user without a community author row cannot vote (403) but can read', async () => {
       const db = baseDb();
       const vote = await call(
         db,
@@ -399,6 +408,7 @@ interface ResOpt {
   percentage: number | null;
 }
 interface PollJson {
+  results?: unknown;
   id: string;
   results_visible: boolean;
 }
