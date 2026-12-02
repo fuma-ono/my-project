@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { parsePriceFeaturesEnabled } from './priceFeatures.js';
 import { parseTechnicalAnalysisEnabled } from './technicalAnalysis.js';
 import { parseSpeechTextExposed } from './speechText.js';
+import { parseCommunityBetaAllowlistEnabled } from './communityAccess.js';
 
 /** An optional variable, where an empty value (`NAME=` in .env) also counts as unset. */
 function optionalString(schema: z.ZodString) {
@@ -60,6 +61,8 @@ const envSchema = z.object({
   // FREE の上限(過去の発表・過去イベント比較・通知の重要度・お気に入り)を適用するか。'true' のときだけ有効、既定 false
   // (オーナー決定 2026-11-25: 1.0 は無料のみ・購入なしなので上限を外す。1.1 で戻すときに true にする。domain/planLimits.ts)。
   FREE_LIMITS_ENFORCED: z.string().optional().transform(parsePriceFeaturesEnabled),
+  // コミュニティの招待制ベータ(許可リスト = 方式 c。投稿・コメントの書き込みだけを許可リストの利用者に限る)。'true' のときだけ有効、既定 false(config/communityAccess.ts)。
+  COMMUNITY_BETA_ALLOWLIST_ENABLED: z.string().optional().transform(parseCommunityBetaAllowlistEnabled),
 });
 
 export type Env = z.infer<typeof envSchema>;
