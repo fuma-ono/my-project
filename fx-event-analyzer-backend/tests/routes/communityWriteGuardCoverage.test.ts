@@ -1,12 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { communityWriteHookCount, registerCommunityWriteHook } from '../../src/authorization/community.js';
+import { communityWriteHookCount } from '../../src/authorization/community.js';
 import { loadEnv } from '../../src/config/env.js';
 import { COMMUNITY_ROUTE_CLASSES, routeKey } from '../../src/domain/communityRouteClasses.js';
-import { ApiError } from '../../src/errors/ApiError.js';
+import * as moderationRepo from '../../src/repositories/communityModerationRepository.js';
 import * as repo from '../../src/repositories/communityPostsRepository.js';
-import { authorRow, POST_ID, postRow } from '../helpers/communityFixtures.js';
+import { authorRow, OTHER_AUTHOR_ID, POST_ID, postRow } from '../helpers/communityFixtures.js';
 
 /**
  * Deny-by-default coverage of the community write paths (first_batch_task_cards.txt "write-path guard coverage"):
@@ -14,8 +14,9 @@ import { authorRow, POST_ID, postRow } from '../helpers/communityFixtures.js';
  *  3. every registry entry is a real route;
  *  4. every STOPPED route calls the guard hooks (a denying hook yields 503 WRITES_PAUSED, before any side effect);
  *  5. no NOT_STOPPED / ADMIN route is stopped by a denying hook;
- *  6. (integration, B5) admin routes create no posts/comments - there are no /admin/community routes in B2.
- * Tests 4 and 5 use a stand-in for the kill switch: the real one is B5's, registered through the same hook API.
+ *  6. (integration, B5) admin routes create no posts/comments: tests/integration/community-moderation.test.ts.
+ * Tests 4 and 5 use the REAL kill switch (B5): the app registers it into B2's hook; only the stored write_mode
+ * (community_settings) is faked here.
  */
 const TOKEN = 'eyJ.community-coverage.sig';
 const ID = POST_ID;
@@ -37,6 +38,23 @@ vi.mock('../../src/auth/jwt.js', async (importOriginal) => {
   };
 });
 vi.mock('../../src/repositories/communityPostsRepository.js');
+vi.mock('../../src/repositories/communityModerationRepository.js');
+vi.mock('../../src/repositories/communityNoticesRepository.js', () => ({
+  markModerationNoticeRead: () =>
+    Promise.resolve({ id: '00000000-0000-4000-8000-000000000001', read_at: '2026-12-02T00:00:00Z' }),
+  listModerationNotices: () => Promise.resolve({ rows: [], hasMore: false }),
+  countUnreadModerationNotices: () => Promise.resolve(0),
+  createModerationNotice: () => Promise.resolve('n1'),
+}));
+// The stored write_mode: a string, null (no row) or an Error (read failure).
+const settings: { value: string | null | Error } = vi.hoisted(() => ({ value: 'open' }));
+vi.mock('../../src/repositories/communitySettingsRepository.js', () => ({
+  WRITE_MODE_KEY: 'write_mode',
+  readWriteModeSetting: () =>
+    settings.value instanceof Error ? Promise.reject(settings.value) : Promise.resolve(settings.value),
+  changeWriteMode: () => Promise.resolve('open'),
+}));
+const ADMIN_KEY = 'k'.repeat(40);
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const COMMUNITY_PATH = /^\/(api\/v1\/community|admin\/community)(\/|$)/;
@@ -51,7 +69,11 @@ interface CollectedRoute {
 async function collectRoutes(): Promise<{ app: FastifyInstance; routes: CollectedRoute[] }> {
   const { buildApp } = await import('../../src/app.js');
   const app = buildApp({
-    env: loadEnv({ SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SERVICE_ROLE_KEY: 'service-role-key' }),
+    env: loadEnv({
+      SUPABASE_URL: 'http://127.0.0.1:54321',
+      SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
+      ADMIN_API_KEY_OWNER: ADMIN_KEY,
+    }),
     supabase: {} as unknown as SupabaseClient,
     logger: false,
   });
@@ -81,8 +103,20 @@ afterEach(async () => {
 });
 
 const m = vi.mocked(repo);
+const mm = vi.mocked(moderationRepo);
 beforeEach(() => {
   vi.resetAllMocks();
+  settings.value = 'open';
+  mm.countRecentReports.mockResolvedValue(0);
+  mm.getContentAuthor.mockResolvedValue({ author_id: OTHER_AUTHOR_ID, status: 'published' });
+  mm.insertReport.mockResolvedValue('99999999-0000-4000-8000-000000000001');
+  mm.autoRestrictIfThreshold.mockResolvedValue(false);
+  mm.addBlock.mockResolvedValue(undefined);
+  mm.removeBlock.mockResolvedValue(undefined);
+  mm.dismissReport.mockResolvedValue(undefined);
+  m.getAuthorById.mockResolvedValue(
+    authorRow({ id: OTHER_AUTHOR_ID, user_id: '99999999-aaaa-4aaa-8aaa-000000000009' }),
+  );
   m.getAuthorByUserId.mockResolvedValue(authorRow());
   m.getLatestTermsVersion.mockResolvedValue(null);
   m.listBlockedAuthorIds.mockResolvedValue([]);
@@ -108,13 +142,20 @@ function payloadFor(key: string): object | undefined {
       return { display_name: 'name' };
     case 'POST /community/terms/accept':
       return { version: 1 };
+    case 'POST /community/reports':
+      return { target_type: 'post', target_id: ID, reason: 'SPAM' };
+    case 'POST /admin/community/actions':
+      return { action: 'dismiss_report', report_id: ID };
+    case 'POST /admin/community/kill-switch':
+      return { write_mode: 'open' };
     default:
       return undefined;
   }
 }
 
 function urlFor(path: string): string {
-  return `/api/v1${path.replace(/:[A-Za-z_]+/g, ID)}`;
+  const filled = path.replace(/:[A-Za-z_]+/g, ID);
+  return path.startsWith('/admin/') ? filled : `/api/v1${filled}`;
 }
 
 async function send(app: FastifyInstance, route: CollectedRoute) {
@@ -122,7 +163,8 @@ async function send(app: FastifyInstance, route: CollectedRoute) {
   return app.inject({
     method: route.method as 'POST',
     url: urlFor(route.path),
-    headers: { authorization: `Bearer ${TOKEN}` },
+    // Operator routes take the owner secret; everything else a user JWT.
+    headers: route.path.startsWith('/admin/') ? { 'x-admin-api-key': ADMIN_KEY } : { authorization: `Bearer ${TOKEN}` },
     ...(payload === undefined ? {} : { payload }),
   });
 }
@@ -133,7 +175,11 @@ function isWritesPaused(response: { statusCode: number; json: () => { error?: { 
 }
 
 describe('write guard coverage (deny by default)', () => {
-  it('ships with no write hooks registered (B5 / B10b register theirs later)', () => {
+  it('ships with no write hooks; building the app registers exactly the kill switch and closing removes it', async () => {
+    expect(communityWriteHookCount()).toBe(0);
+    const { app } = await collectRoutes();
+    expect(communityWriteHookCount()).toBe(1);
+    await app.close();
     expect(communityWriteHookCount()).toBe(0);
   });
 
@@ -170,56 +216,94 @@ describe('write guard coverage (deny by default)', () => {
     }
   });
 
-  it('4. each STOPPED route runs the hooks with its own operation and is denied before any side effect', async () => {
+  it('4. each STOPPED route runs the REAL kill switch: paused_all -> 503 WRITES_PAUSED before any side effect', async () => {
+    settings.value = 'paused_all';
     const { app, routes } = await collectRoutes();
     apps.push(app);
-    const seen: string[] = [];
-    cleanups.push(
-      registerCommunityWriteHook((context) => {
-        seen.push(context.operation);
-        throw new ApiError('SERVICE_UNAVAILABLE', 'Writes are paused.', {
-          reason: 'WRITES_PAUSED',
-          write_mode: 'paused_all',
-        });
-      }),
-    );
     const stopped = routes.filter(
       (route) => COMMUNITY_ROUTE_CLASSES[routeKey(route.method, route.path)]?.class === 'STOPPED',
     );
     expect(stopped.length).toBeGreaterThan(0);
     for (const route of stopped) {
-      seen.length = 0;
       const response = await send(app, route);
       const key = routeKey(route.method, route.path);
       expect(isWritesPaused(response), `${key} should be 503 WRITES_PAUSED, got ${response.statusCode}`).toBe(true);
-      expect(seen, key).toEqual([COMMUNITY_ROUTE_CLASSES[key]!.operation]);
+      expect(response.json<{ error: { write_mode?: string } }>().error.write_mode, key).toBe('paused_all');
     }
     // No side effect happened for any denied write.
     expect(m.insertPost).not.toHaveBeenCalled();
     expect(m.editPost).not.toHaveBeenCalled();
+    expect(m.insertComment).not.toHaveBeenCalled();
   });
 
-  it('5. no NOT_STOPPED / ADMIN route is stopped by a denying hook', async () => {
+  it('4b. paused_posts stops post.create / post.edit only; paused_comments stops comment.create only', async () => {
+    const expectations: [string, Record<string, boolean>][] = [
+      ['paused_posts', { 'post.create': true, 'post.edit': true, 'comment.create': false }],
+      ['paused_comments', { 'post.create': false, 'post.edit': false, 'comment.create': true }],
+      ['open', { 'post.create': false, 'post.edit': false, 'comment.create': false }],
+    ];
+    for (const [mode, expected] of expectations) {
+      settings.value = mode;
+      const { app, routes } = await collectRoutes();
+      apps.push(app);
+      for (const route of routes) {
+        const entry = COMMUNITY_ROUTE_CLASSES[routeKey(route.method, route.path)];
+        if (entry?.class !== 'STOPPED' || entry.operation === undefined) continue;
+        const response = await send(app, route);
+        expect(isWritesPaused(response), `${mode} ${entry.operation}`).toBe(expected[entry.operation]);
+      }
+    }
+  });
+
+  it('4c. an unreadable / missing / invalid setting stops ONLY the STOPPED routes (503 WRITE_MODE_UNAVAILABLE)', async () => {
+    for (const value of [new Error('db down'), null, 'banana']) {
+      settings.value = value;
+      const { app, routes } = await collectRoutes();
+      apps.push(app);
+      for (const route of routes) {
+        const key = routeKey(route.method, route.path);
+        const response = await send(app, route);
+        const unavailable =
+          response.statusCode === 503 &&
+          response.json<{ error: { reason?: string } }>().error.reason === 'WRITE_MODE_UNAVAILABLE';
+        expect(unavailable, `${String(value)} ${key} -> ${response.statusCode}`).toBe(
+          COMMUNITY_ROUTE_CLASSES[key]?.class === 'STOPPED',
+        );
+      }
+    }
+  });
+
+  it('5. no NOT_STOPPED / ADMIN route is stopped by the real kill switch (paused_all)', async () => {
+    settings.value = 'paused_all';
     const { app, routes } = await collectRoutes();
     apps.push(app);
-    const calls: string[] = [];
-    cleanups.push(
-      registerCommunityWriteHook((context) => {
-        calls.push(context.operation);
-        throw new ApiError('SERVICE_UNAVAILABLE', 'Writes are paused.', {
-          reason: 'WRITES_PAUSED',
-          write_mode: 'paused_all',
-        });
-      }),
-    );
     const others = routes.filter(
       (route) => COMMUNITY_ROUTE_CLASSES[routeKey(route.method, route.path)]?.class !== 'STOPPED',
     );
     expect(others.length).toBeGreaterThan(0);
     for (const route of others) {
       const response = await send(app, route);
-      expect(isWritesPaused(response), `${routeKey(route.method, route.path)} must not be stopped`).toBe(false);
+      const key = routeKey(route.method, route.path);
+      expect(isWritesPaused(response), `${key} must not be stopped`).toBe(false);
+      expect(response.statusCode, `${key} -> ${response.statusCode}`).toBeLessThan(500);
     }
-    expect(calls).toEqual([]);
+  });
+
+  it('5b. COMMUNITY_WRITE_ENABLED=false stops the STOPPED routes even when the stored mode is open', async () => {
+    settings.value = 'open';
+    const { buildApp } = await import('../../src/app.js');
+    const app = buildApp({
+      env: loadEnv({
+        SUPABASE_URL: 'http://127.0.0.1:54321',
+        SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
+        COMMUNITY_WRITE_ENABLED: 'false',
+      }),
+      supabase: {} as unknown as SupabaseClient,
+      logger: false,
+    });
+    apps.push(app);
+    await app.ready();
+    const response = await send(app, { method: 'POST', path: '/community/posts' });
+    expect(isWritesPaused(response)).toBe(true);
   });
 });

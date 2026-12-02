@@ -42,6 +42,12 @@ vi.mock('../../src/auth/jwt.js', async (importOriginal) => {
   };
 });
 vi.mock('../../src/repositories/communityPostsRepository.js');
+// The kill switch (B5) is registered into the write guard by the app; these tests run with writes open.
+vi.mock('../../src/repositories/communitySettingsRepository.js', () => ({
+  WRITE_MODE_KEY: 'write_mode',
+  readWriteModeSetting: () => Promise.resolve('open'),
+  changeWriteMode: () => Promise.resolve(null),
+}));
 
 // The first import of the app loads the whole route graph, which can exceed the default 5 s test timeout.
 beforeAll(async () => {

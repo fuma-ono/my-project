@@ -26,6 +26,8 @@ export interface CommunityWriteContext {
   userId: string;
   author: CommunityAuthorRow;
   supabase: SupabaseClient;
+  /** The HTTP request id, for log lines of a hook (optional: callers outside a request omit it). */
+  requestId?: string | undefined;
 }
 
 export type CommunityWriteHook = (context: CommunityWriteContext) => void | Promise<void>;
@@ -54,6 +56,7 @@ export async function requireCommunityWriter(
   supabase: SupabaseClient,
   userId: string,
   operation: CommunityWriteOperation,
+  requestId?: string,
 ): Promise<CommunityAuthorRow> {
   const author = await getAuthorByUserId(supabase, userId);
   if (author === null || author.terms_version === null) {
@@ -73,7 +76,7 @@ export async function requireCommunityWriter(
     });
   }
 
-  const context: CommunityWriteContext = { operation, userId, author, supabase };
+  const context: CommunityWriteContext = { operation, userId, author, supabase, requestId };
   for (const hook of [...writeHooks]) {
     await hook(context);
   }

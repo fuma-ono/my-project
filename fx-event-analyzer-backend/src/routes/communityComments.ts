@@ -59,7 +59,7 @@ export function registerCommunityCommentRoutes(app: FastifyInstance): void {
   app.post('/community/posts/:id/comments', async (request, reply) => {
     const userId = request.user!.id;
     // Guard first: a retried request is evaluated again, before any side effect.
-    const author = await requireCommunityWriter(app.supabase, userId, 'comment.create');
+    const author = await requireCommunityWriter(app.supabase, userId, 'comment.create', request.id);
     const { id } = communityIdParamsSchema.parse(request.params);
     const body = createCommentBodySchema.parse(request.body);
 

@@ -121,7 +121,7 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
   app.post('/community/posts', async (request, reply) => {
     const userId = request.user!.id;
     // Guard first: a retried request is evaluated again, before any side effect.
-    const author = await requireCommunityWriter(app.supabase, userId, 'post.create');
+    const author = await requireCommunityWriter(app.supabase, userId, 'post.create', request.id);
     const body = createPostBodySchema.parse(request.body);
     if (body.fx_pair_id && !(await fxPairExists(app.supabase, body.fx_pair_id))) {
       throw new ApiError('VALIDATION_ERROR', 'Unknown fx_pair_id.', { reason: 'FX_PAIR_NOT_FOUND' });
@@ -157,7 +157,7 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
 
   app.patch('/community/posts/:id', async (request) => {
     const userId = request.user!.id;
-    const author = await requireCommunityWriter(app.supabase, userId, 'post.edit');
+    const author = await requireCommunityWriter(app.supabase, userId, 'post.edit', request.id);
     const { id } = communityIdParamsSchema.parse(request.params);
     const body = editPostBodySchema.parse(request.body);
     await editPost(app.supabase, id, author.id, body);
