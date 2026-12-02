@@ -78,3 +78,25 @@ export function allKeys(value: unknown, keys: Set<string> = new Set()): Set<stri
 }
 
 export const FORBIDDEN_PRICE_KEY_PATTERN = /price|pips?|chart|ohlc|rate$|accuracy|result|hit_rate/i;
+
+/**
+ * B6: the fixed fictional cast shared by the community route tests (users A / B / C and their author rows).
+ * "A" is the same user as COMMUNITY_USER_ID / COMMUNITY_AUTHOR_ID (the one the mocked JWT authenticates as);
+ * "B" is OTHER_AUTHOR_ID (the author of postRow() / commentRow() by default). All ids and names are fictional.
+ */
+export const USER_B_ID = '99999999-2222-3333-4444-555555555555';
+export const USER_C_ID = '88888888-2222-3333-4444-555555555555';
+export const AUTHOR_C_ID = 'aaaaaaaa-0000-4000-8000-000000000003';
+export const CAST = {
+  A: { userId: COMMUNITY_USER_ID, authorId: COMMUNITY_AUTHOR_ID, displayName: 'ユーザーA' },
+  B: { userId: USER_B_ID, authorId: OTHER_AUTHOR_ID, displayName: 'ユーザーB' },
+  C: { userId: USER_C_ID, authorId: AUTHOR_C_ID, displayName: 'ユーザーC' },
+} as const;
+
+/** The non-public post statuses and the state a viewer is told about (frame or nothing). */
+export const NON_PUBLIC_POST_STATES = [
+  ['hidden', 'MODERATED'],
+  ['removed', 'MODERATED'],
+  ['restricted', 'UNDER_REVIEW'],
+  ['deleted_by_author', 'DELETED_BY_AUTHOR'],
+] as const;
