@@ -19,6 +19,8 @@ import { registerTechnicalRoutes } from './technical.js';
 import { registerReactionAnalysisRoutes } from './reactionAnalysis.js';
 import { registerCommunityPostRoutes } from './communityPosts.js';
 import { registerCommunityAccessRoutes } from './communityAccess.js';
+import { registerCommunityNoticeRoutes } from './communityNotices.js';
+import { registerCommunityModerationRoutes } from './communityModeration.js';
 
 /**
  * Everything under /api/v1 requires a valid Supabase Auth JWT — Home /
@@ -47,5 +49,11 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   await app.register(registerTechnicalRoutes);
   await app.register(registerReactionAnalysisRoutes);
   await app.register(registerCommunityPostRoutes);
+  await app.register(registerCommunityNoticeRoutes);
+  // WRITE-GUARD COMPOSITION POINT. The hooks run in registration order, so the order of these two lines is the contract:
+  // the kill switch (B5, registered by registerCommunityModerationRoutes) FIRST, the beta allow-list (B10b, registered by
+  // registerCommunityAccessRoutes) SECOND. When both would deny, the response is 503 WRITES_PAUSED, not 403 NOT_INVITED.
+  // tests/routes/communityWriteGuardOrder.test.ts fails if this order changes.
+  await app.register(registerCommunityModerationRoutes);
   await app.register(registerCommunityAccessRoutes);
 }

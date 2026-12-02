@@ -6,6 +6,7 @@ import { registerCommunityWriteHook } from '../../src/authorization/community.js
 import { loadEnv } from '../../src/config/env.js';
 import { encodeCursor } from '../../src/domain/communityPosts.js';
 import { ApiError } from '../../src/errors/ApiError.js';
+import * as moderationRepo from '../../src/repositories/communityModerationRepository.js';
 import * as repo from '../../src/repositories/communityPostsRepository.js';
 import {
   allKeys,
@@ -42,6 +43,13 @@ vi.mock('../../src/auth/jwt.js', async (importOriginal) => {
   };
 });
 vi.mock('../../src/repositories/communityPostsRepository.js');
+vi.mock('../../src/repositories/communityModerationRepository.js');
+// The kill switch (B5) is registered into the write guard by the app; these tests run with writes open.
+vi.mock('../../src/repositories/communitySettingsRepository.js', () => ({
+  WRITE_MODE_KEY: 'write_mode',
+  readWriteModeSetting: () => Promise.resolve('open'),
+  changeWriteMode: () => Promise.resolve(null),
+}));
 
 // The first import of the app loads the whole route graph, which can exceed the default 5 s test timeout.
 beforeAll(async () => {
@@ -76,6 +84,10 @@ const m = vi.mocked(repo);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // B5's filter (registered by the app) reads its vocabulary and the author's recent texts: nothing matches here.
+  vi.mocked(moderationRepo.loadFilterVocabulary).mockResolvedValue({ ngWords: [], urlAllow: [] });
+  vi.mocked(moderationRepo.listRecentAuthorTexts).mockResolvedValue([]);
+  vi.mocked(moderationRepo.recordHoldAction).mockResolvedValue(undefined);
   m.getAuthorByUserId.mockResolvedValue(authorRow());
   m.getLatestTermsVersion.mockResolvedValue(null);
   m.listBlockedAuthorIds.mockResolvedValue([]);
@@ -157,7 +169,13 @@ describe('POST /community/posts/:id/comments', () => {
     const response = await call('POST', `/community/posts/${POST_ID}/comments`, { body: ' いい分析ですね ' });
     expect(response.statusCode).toBe(201);
     expect(response.json()).toMatchObject({ id: COMMENT_ID, state: 'PUBLISHED', is_mine: true });
-    expect(m.insertComment).toHaveBeenCalledWith(expect.anything(), POST_ID, COMMUNITY_AUTHOR_ID, 'いい分析ですね');
+    expect(m.insertComment).toHaveBeenCalledWith(
+      expect.anything(),
+      POST_ID,
+      COMMUNITY_AUTHOR_ID,
+      'いい分析ですね',
+      'published',
+    );
   });
 
   it('enforces the 200 character limit (code points) and non-empty text; unknown keys (replies) are 422', async () => {
