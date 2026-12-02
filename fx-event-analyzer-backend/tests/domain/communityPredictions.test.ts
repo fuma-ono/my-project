@@ -67,10 +67,12 @@ describe('predictionRejection (deadline = release - X minutes, server clock)', (
 });
 
 describe('prediction settings', () => {
-  it('is enabled unless COMMUNITY_PREDICTIONS_ENABLED is exactly "false"', () => {
-    expect(parseCommunityPredictionsEnabled(undefined)).toBe(true);
-    expect(parseCommunityPredictionsEnabled('true')).toBe(true);
+  it('is disabled unless COMMUNITY_PREDICTIONS_ENABLED is exactly "true"', () => {
+    expect(parseCommunityPredictionsEnabled(undefined)).toBe(false);
+    expect(parseCommunityPredictionsEnabled('')).toBe(false);
+    expect(parseCommunityPredictionsEnabled('TRUE')).toBe(false);
     expect(parseCommunityPredictionsEnabled('false')).toBe(false);
+    expect(parseCommunityPredictionsEnabled('true')).toBe(true);
   });
 
   it('parses the deadline minutes and falls back to 15 for anything else', () => {
@@ -80,14 +82,14 @@ describe('prediction settings', () => {
     }
   });
 
-  it('loadEnv defaults to enabled with a 15 minute deadline and reads overrides', () => {
+  it('loadEnv defaults to disabled with a 15 minute deadline and reads overrides', () => {
     const base = { SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SERVICE_ROLE_KEY: 'k' };
     expect(loadEnv(base)).toMatchObject({
-      COMMUNITY_PREDICTIONS_ENABLED: true,
+      COMMUNITY_PREDICTIONS_ENABLED: false,
       COMMUNITY_PREDICTION_DEADLINE_MINUTES: 15,
     });
     expect(
-      loadEnv({ ...base, COMMUNITY_PREDICTIONS_ENABLED: 'false', COMMUNITY_PREDICTION_DEADLINE_MINUTES: '20' }),
-    ).toMatchObject({ COMMUNITY_PREDICTIONS_ENABLED: false, COMMUNITY_PREDICTION_DEADLINE_MINUTES: 20 });
+      loadEnv({ ...base, COMMUNITY_PREDICTIONS_ENABLED: 'true', COMMUNITY_PREDICTION_DEADLINE_MINUTES: '20' }),
+    ).toMatchObject({ COMMUNITY_PREDICTIONS_ENABLED: true, COMMUNITY_PREDICTION_DEADLINE_MINUTES: 20 });
   });
 });

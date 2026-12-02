@@ -69,7 +69,7 @@ describe.skipIf(!integration)('community: predictions', () => {
   });
 
   beforeAll(() => {
-    ctx = buildIntegrationContext(integration!);
+    ctx = buildIntegrationContext(integration!, { env: { COMMUNITY_PREDICTIONS_ENABLED: true } });
   });
 
   afterAll(async () => {

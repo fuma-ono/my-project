@@ -57,6 +57,7 @@ async function call(payload: unknown, envOverrides: Record<string, string> = {})
     env: loadEnv({
       SUPABASE_URL: 'http://127.0.0.1:54321',
       SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
+      COMMUNITY_PREDICTIONS_ENABLED: 'true', // the code default is off; these tests turn it on explicitly
       ...envOverrides,
     }),
     supabase: {} as unknown as SupabaseClient,
@@ -238,6 +239,13 @@ describe('uniqueness, rollback switch and the write guard', () => {
     const response = await call(valid);
     expect(response.statusCode).toBe(409);
     expect(response.json().error).toMatchObject({ code: 'CONFLICT', reason: 'PREDICTION_ALREADY_EXISTS' });
+  });
+
+  it('COMMUNITY_PREDICTIONS_ENABLED unset (the default) is off too', async () => {
+    const refused = await call(valid, { COMMUNITY_PREDICTIONS_ENABLED: '' });
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json().error.reason).toBe('PREDICTIONS_DISABLED');
+    expect(m.insertPost).not.toHaveBeenCalled();
   });
 
   it('COMMUNITY_PREDICTIONS_ENABLED=false: 422 PREDICTIONS_DISABLED for a prediction; analysis still works', async () => {
