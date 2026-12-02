@@ -298,6 +298,194 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
     });
   });
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // b5b: auto-restriction, filters and held content
+  // ---------------------------------------------------------------------------------------------------------------
+  describe('auto-restriction: 3 distinct reporters restrict a published post (state "under review")', () => {
+    it('2 reports do nothing; the 3rd restricts; nobody is notified; restore reverses and dismisses the reports', async () => {
+      const dave = (await newUserWithAuthor()).user;
+      const target = await insertPost(ctx, aliceAuthorId);
+      const report = (user: TestUser) =>
+        api(user, 'POST', '/community/reports', { target_type: 'post', target_id: target, reason: 'SPAM' });
+
+      expect((await report(bob)).statusCode).toBe(201);
+      expect((await report(carol)).statusCode).toBe(201);
+      const stillPublished = await ctx.serviceClient.from('posts').select('status').eq('id', target).single();
+      expect(stillPublished.data?.status).toBe('published');
+
+      expect((await report(dave)).statusCode).toBe(201);
+      const restricted = await ctx.serviceClient.from('posts').select('status').eq('id', target).single();
+      expect(restricted.data?.status).toBe('restricted');
+
+      // readers get a frame, not the text
+      const detail = await api(bob, 'GET', `/community/posts/${target}`);
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json()).toMatchObject({ id: target, state: 'UNDER_REVIEW' });
+      expect(detail.json().title).toBeUndefined();
+
+      const action = await ctx.serviceClient.from('moderation_actions').select('action, actor').eq('target_id', target);
+      expect(action.data).toEqual([{ action: 'auto_restrict', actor: 'auto-restrict' }]);
+      const notices = await ctx.serviceClient.from('moderation_notices').select('id').eq('target_id', target);
+      expect(notices.data).toEqual([]);
+      const reports = await ctx.serviceClient.from('reports').select('status').eq('target_id', target);
+      expect(reports.data?.every((row) => row.status === 'open')).toBe(true);
+
+      // an operator reverses it
+      const restore = await admin('POST', '/community/actions', {
+        action: 'restore',
+        target_type: 'post',
+        target_id: target,
+      });
+      expect(restore.json()).toMatchObject({ previous_status: 'restricted', new_status: 'published' });
+      const after = await ctx.serviceClient.from('reports').select('status').eq('target_id', target);
+      expect(after.data?.every((row) => row.status === 'dismissed')).toBe(true);
+    });
+
+    it('restricting a published comment lowers comment_count; a hidden post is not touched again', async () => {
+      const dave = (await newUserWithAuthor()).user;
+      const target = await insertPost(ctx, aliceAuthorId);
+      const inserted = await ctx.serviceClient
+        .from('comments')
+        .insert({ post_id: target, author_id: aliceAuthorId, body: 'c' })
+        .select('id')
+        .single();
+      const commentTarget = (inserted.data as { id: string }).id;
+      await ctx.serviceClient.from('posts').update({ comment_count: 1 }).eq('id', target);
+      for (const user of [bob, carol, dave]) {
+        await api(user, 'POST', '/community/reports', {
+          target_type: 'comment',
+          target_id: commentTarget,
+          reason: 'HARASSMENT',
+        });
+      }
+      const comment = await ctx.serviceClient.from('comments').select('status').eq('id', commentTarget).single();
+      expect(comment.data?.status).toBe('restricted');
+      const post = await ctx.serviceClient.from('posts').select('comment_count').eq('id', target).single();
+      expect(post.data?.comment_count).toBe(0);
+    });
+  });
+
+  describe('reports are limited per day', () => {
+    it('the 21st report within 24 hours is 429 RATE_LIMITED (DAILY_LIMIT)', async () => {
+      const spammer = (await newUserWithAuthor()).user;
+      for (let i = 0; i < 20; i += 1) {
+        const target = await insertPost(ctx, aliceAuthorId);
+        const response = await api(spammer, 'POST', '/community/reports', {
+          target_type: 'post',
+          target_id: target,
+          reason: 'OTHER',
+        });
+        expect(response.statusCode, `report ${i + 1}`).toBe(201);
+      }
+      const extra = await insertPost(ctx, aliceAuthorId);
+      const limited = await api(spammer, 'POST', '/community/reports', {
+        target_type: 'post',
+        target_id: extra,
+        reason: 'OTHER',
+      });
+      expect(limited.statusCode).toBe(429);
+      expect(limited.json().error).toMatchObject({ code: 'RATE_LIMITED', reason: 'DAILY_LIMIT' });
+    });
+  });
+
+  describe('filters: reject (422) and hold (202)', () => {
+    const NG_TERM = 'ngtermxyz-b5';
+    let writer: TestUser;
+    let writerUserId: string;
+
+    beforeAll(async () => {
+      writer = await createTestUser(ctx);
+      users.push(writer);
+      writerUserId = writer.id;
+      expect((await api(writer, 'POST', '/community/terms/accept', { version: 1 })).statusCode).toBe(200);
+      const term = await ctx.serviceClient
+        .from('community_filter_terms')
+        .upsert({ kind: 'NG_WORD', term: NG_TERM, is_active: true }, { onConflict: 'kind,term' });
+      expect(term.error).toBeNull();
+    });
+
+    afterAll(async () => {
+      await ctx.serviceClient.from('community_filter_terms').delete().eq('term', NG_TERM);
+    });
+
+    it('a contact or a URL is rejected with 422 and nothing is stored', async () => {
+      const before = await count('posts');
+      const contact = await api(writer, 'POST', '/community/posts', { title: '連絡', body: 'LINE ID は abc123 です' });
+      expect(contact.statusCode).toBe(422);
+      expect(contact.json().error.reason).toBe('FILTER_CONTACT');
+      const url = await api(writer, 'POST', '/community/posts', {
+        title: 'リンク',
+        body: '詳細は https://evil.example.org',
+      });
+      expect(url.json().error.reason).toBe('FILTER_URL');
+      expect(await count('posts')).toBe(before);
+    });
+
+    it('an NG word creates a HELD post (202): only the author sees it; moderation_actions and a notice are written', async () => {
+      const response = await api(writer, 'POST', '/community/posts', {
+        title: '保留のテスト',
+        body: `これは ${NG_TERM} を含みます`,
+      });
+      expect(response.statusCode).toBe(202);
+      const held = response.json<{ id: string; state: string }>();
+      expect(held.state).toBe('HELD');
+      const row = await ctx.serviceClient.from('posts').select('status').eq('id', held.id).single();
+      expect(row.data?.status).toBe('held');
+
+      // nobody else sees it
+      expect((await api(bob, 'GET', `/community/posts/${held.id}`)).statusCode).toBe(404);
+      const feed = await api(bob, 'GET', '/community/posts');
+      expect((feed.json().items as { id: string }[]).map((item) => item.id)).not.toContain(held.id);
+      expect((await api(writer, 'GET', `/community/posts/${held.id}`)).statusCode).toBe(200);
+
+      const action = await ctx.serviceClient
+        .from('moderation_actions')
+        .select('action, actor, reason')
+        .eq('target_id', held.id);
+      expect(action.data).toEqual([{ action: 'hold', actor: 'filter', reason: 'filter: NG_WORD' }]);
+      const notice = await ctx.serviceClient
+        .from('moderation_notices')
+        .select('notice_key, user_id')
+        .eq('target_id', held.id);
+      expect(notice.data).toEqual([{ notice_key: 'post_held.filter', user_id: writerUserId }]);
+
+      // an operator approves: it becomes public (an existing row changes state; nothing new is created)
+      const postsBefore = await count('posts');
+      const approve = await admin('POST', '/community/actions', {
+        action: 'approve',
+        target_type: 'post',
+        target_id: held.id,
+      });
+      expect(approve.json()).toMatchObject({ previous_status: 'held', new_status: 'published' });
+      expect(await count('posts')).toBe(postsBefore);
+      expect((await api(bob, 'GET', `/community/posts/${held.id}`)).statusCode).toBe(200);
+    });
+
+    it('the same post again is 422 FILTER_DUPLICATE (checked before the cooldown); edits and display names with a hit are 422', async () => {
+      const poster = await createTestUser(ctx); // a fresh account: the 60 s cooldown of `writer` is already running
+      users.push(poster);
+      expect((await api(poster, 'POST', '/community/terms/accept', { version: 1 })).statusCode).toBe(200);
+      const first = await api(poster, 'POST', '/community/posts', {
+        title: '繰り返し',
+        body: 'ドル円は上がると思います',
+      });
+      expect(first.statusCode).toBe(201);
+      const second = await api(poster, 'POST', '/community/posts', {
+        title: '繰り返し',
+        body: 'ドル円は 上がると 思います',
+      });
+      expect(second.statusCode).toBe(422);
+      expect(second.json().error.reason).toBe('FILTER_DUPLICATE');
+      const id = first.json<{ id: string }>().id;
+      const edit = await api(poster, 'PATCH', `/community/posts/${id}`, { body: 'LINE 交換しよう' });
+      expect(edit.statusCode).toBe(422);
+      expect(edit.json().error.reason).toBe('FILTER_CONTACT');
+      const name = await api(poster, 'PUT', '/community/me', { display_name: `名前${NG_TERM}` });
+      expect(name.statusCode).toBe(422);
+      expect(name.json().error.reason).toBe('FILTER_NG_WORD');
+    });
+  });
+
   describe('coverage test 6: no /admin/community/* route creates a user post or comment', () => {
     it('posts and comments row counts do not grow after calling every admin write route', async () => {
       const held = await insertPost(ctx, aliceAuthorId, { status: 'held' });

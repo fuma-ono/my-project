@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { registerCommunityWriteHook } from '../authorization/community.js';
-import { REPORT_DAILY_LIMIT } from '../domain/communityModeration.js';
+import { registerCommunityContentCheck, registerCommunityWriteHook } from '../authorization/community.js';
+import { AUTO_RESTRICT_THRESHOLD, REPORT_DAILY_LIMIT } from '../domain/communityModeration.js';
 import { toIso } from '../domain/communityPosts.js';
 import { assertOperationAllowed, writeAccessFor } from '../domain/communityWriteMode.js';
 import { ApiError } from '../errors/ApiError.js';
 import {
   addBlock,
+  autoRestrictIfThreshold,
   countRecentReports,
   getContentAuthor,
   insertReport,
@@ -14,6 +15,7 @@ import {
 } from '../repositories/communityModerationRepository.js';
 import { getAuthorById, getAuthorByUserId } from '../repositories/communityPostsRepository.js';
 import { blockParamsSchema, createReportBodySchema } from '../schemas/communityModeration.js';
+import { createCommunityContentCheck } from '../services/communityContentFilter.js';
 
 /**
  * Reports, blocks and the access / write-mode view (B5). Registered inside /api/v1 (JWT required).
@@ -42,8 +44,16 @@ export function registerCommunityModerationRoutes(app: FastifyInstance): void {
     }
     assertOperationAllowed(resolution, context.operation);
   });
+
+  // ----- filter: B2's content-check registry (422 reject / held) ----------------------------------------------------
+  const contentCheck = createCommunityContentCheck(app.log);
+  const unregisterContentCheck = registerCommunityContentCheck((context) =>
+    context.supabase === app.supabase ? contentCheck(context) : Promise.resolve(undefined),
+  );
+
   app.addHook('onClose', (_instance, done) => {
     unregisterWriteModeHook();
+    unregisterContentCheck();
     done();
   });
 
@@ -97,6 +107,18 @@ export function registerCommunityModerationRoutes(app: FastifyInstance): void {
       reason: body.reason,
       note: body.note === undefined || body.note === '' ? null : body.note,
     });
+    // Auto-restriction: >= 3 distinct reporters restrict a published post / comment (state "under review"). The reporter
+    // is told nothing about it, and a failure here never fails the report (the next report evaluates again).
+    if (body.target_type !== 'user') {
+      try {
+        await autoRestrictIfThreshold(app.supabase, body.target_type, body.target_id, AUTO_RESTRICT_THRESHOLD);
+      } catch (error) {
+        request.log.warn(
+          { event: 'community_auto_restrict_failed', err: error instanceof Error ? error.message : 'error' },
+          'auto-restriction check failed',
+        );
+      }
+    }
     reply.status(201);
     return { id, status: 'open' };
   });

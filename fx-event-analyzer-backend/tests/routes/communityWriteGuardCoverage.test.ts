@@ -107,6 +107,8 @@ const mm = vi.mocked(moderationRepo);
 beforeEach(() => {
   vi.resetAllMocks();
   settings.value = 'open';
+  mm.loadFilterVocabulary.mockResolvedValue({ ngWords: [], urlAllow: [] });
+  mm.listRecentAuthorTexts.mockResolvedValue([]);
   mm.countRecentReports.mockResolvedValue(0);
   mm.getContentAuthor.mockResolvedValue({ author_id: OTHER_AUTHOR_ID, status: 'published' });
   mm.insertReport.mockResolvedValue('99999999-0000-4000-8000-000000000001');

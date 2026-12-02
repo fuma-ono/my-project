@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { requireCommunityWriter } from '../authorization/community.js';
+import { checkCommunityContent, requireCommunityWriter } from '../authorization/community.js';
 import {
   generateDisplayName,
   pageOf,
@@ -73,6 +73,15 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
   app.put('/community/me', async (request) => {
     const userId = request.user!.id;
     const body = putMeBodySchema.parse(request.body);
+    // The display name goes through the content filter (B5): never published as a held name, so a hit is a 422.
+    await checkCommunityContent({
+      operation: 'profile.display_name',
+      userId,
+      author: await getAuthorByUserId(app.supabase, userId),
+      supabase: app.supabase,
+      texts: [body.display_name],
+      requestId: request.id,
+    });
     await ensureAuthor(app.supabase, userId, generateDisplayName());
     const author = await setAuthorDisplayName(app.supabase, userId, body.display_name);
     return toMeResponse(author, await getLatestTermsVersion(app.supabase));
@@ -123,6 +132,14 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
     // Guard first: a retried request is evaluated again, before any side effect.
     const author = await requireCommunityWriter(app.supabase, userId, 'post.create', request.id);
     const body = createPostBodySchema.parse(request.body);
+    const decision = await checkCommunityContent({
+      operation: 'post.create',
+      userId,
+      author,
+      supabase: app.supabase,
+      texts: [body.title, body.body],
+      requestId: request.id,
+    });
     if (body.fx_pair_id && !(await fxPairExists(app.supabase, body.fx_pair_id))) {
       throw new ApiError('VALIDATION_ERROR', 'Unknown fx_pair_id.', { reason: 'FX_PAIR_NOT_FOUND' });
     }
@@ -135,7 +152,9 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
       body: body.body,
       fxPairId: body.fx_pair_id ?? null,
       eventId: body.event_id ?? null,
+      status: decision.status,
     });
+    await decision.afterInsert({ type: 'post', id: postId });
     const row = await getPostById(app.supabase, postId);
     if (row === null) throw ApiError.internal();
     reply.status(row.status === 'held' ? 202 : 201);
@@ -160,6 +179,14 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
     const author = await requireCommunityWriter(app.supabase, userId, 'post.edit', request.id);
     const { id } = communityIdParamsSchema.parse(request.params);
     const body = editPostBodySchema.parse(request.body);
+    await checkCommunityContent({
+      operation: 'post.edit',
+      userId,
+      author,
+      supabase: app.supabase,
+      texts: [body.title, body.body].filter((text): text is string => text !== undefined),
+      requestId: request.id,
+    });
     await editPost(app.supabase, id, author.id, body);
     const row = await getPostById(app.supabase, id);
     if (row === null) throw ApiError.notFound('Post not found.');

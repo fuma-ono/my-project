@@ -86,6 +86,7 @@ beforeEach(() => {
   mm.countRecentReports.mockResolvedValue(0);
   mm.getContentAuthor.mockResolvedValue({ author_id: OTHER_AUTHOR_ID, status: 'published' });
   mm.insertReport.mockResolvedValue(REPORT_ID);
+  mm.autoRestrictIfThreshold.mockResolvedValue(false);
   mm.addBlock.mockResolvedValue(undefined);
   mm.removeBlock.mockResolvedValue(undefined);
   mm.listBlockedAuthors.mockResolvedValue([]);
@@ -206,6 +207,33 @@ describe('POST /community/reports', () => {
     expect(response.statusCode).toBe(429);
     expect(response.json().error).toMatchObject({ code: 'RATE_LIMITED', reason: 'DAILY_LIMIT' });
     expect(mm.insertReport).not.toHaveBeenCalled();
+  });
+});
+
+describe('auto-restriction (3 distinct reporters)', () => {
+  const valid = { target_type: 'post', target_id: POST_ID, reason: 'SPAM' };
+
+  it('every report asks the SQL function with threshold 3; the answer is NOT shown to the reporter', async () => {
+    mm.autoRestrictIfThreshold.mockResolvedValue(true);
+    const response = await call('POST', '/community/reports', valid);
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toEqual({ id: REPORT_ID, status: 'open' });
+    expect(mm.autoRestrictIfThreshold).toHaveBeenCalledWith(expect.anything(), 'post', POST_ID, 3);
+    await call('POST', '/community/reports', { target_type: 'comment', target_id: COMMENT_ID, reason: 'SPAM' });
+    expect(mm.autoRestrictIfThreshold).toHaveBeenLastCalledWith(expect.anything(), 'comment', COMMENT_ID, 3);
+  });
+
+  it('a report against a user never restricts content; a failed check never fails the report', async () => {
+    await call('POST', '/community/reports', { target_type: 'user', target_id: OTHER_AUTHOR_ID, reason: 'SPAM' });
+    expect(mm.autoRestrictIfThreshold).not.toHaveBeenCalled();
+    mm.autoRestrictIfThreshold.mockRejectedValue(new Error('rpc failed'));
+    expect((await call('POST', '/community/reports', valid)).statusCode).toBe(201);
+  });
+
+  it('a rejected duplicate does not count again (the check is not reached)', async () => {
+    mm.insertReport.mockRejectedValue(new ApiError('CONFLICT', 'dup', { reason: 'ALREADY_REPORTED' }));
+    await call('POST', '/community/reports', valid);
+    expect(mm.autoRestrictIfThreshold).not.toHaveBeenCalled();
   });
 });
 

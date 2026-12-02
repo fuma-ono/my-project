@@ -157,6 +157,12 @@ export function rejectReasonFor(categories: readonly FilterCategory[]): string {
   return rejecting === undefined ? 'FILTER_REJECTED' : `FILTER_${rejecting}`;
 }
 
+/** The 422 reason when ANY hit blocks (edits and display names are never held): the first matched category. */
+export function blockingReasonFor(categories: readonly FilterCategory[]): string {
+  const first = categories[0];
+  return first === undefined ? 'FILTER_REJECTED' : `FILTER_${first}`;
+}
+
 /** Same text posted again (after normalization), compared with the author's recent texts. */
 export function isDuplicateText(text: string, recentTexts: readonly string[]): boolean {
   const key = compactText(text);

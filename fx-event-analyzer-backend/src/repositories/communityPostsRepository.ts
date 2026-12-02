@@ -254,6 +254,8 @@ export interface NewPost {
   body: string;
   fxPairId: string | null;
   eventId: string | null;
+  /** Initial status: 'published' (default) or 'held' (the content check asked to hold it). */
+  status?: 'published' | 'held';
 }
 
 /**
@@ -270,7 +272,7 @@ export async function insertPost(supabase: SupabaseClient, post: NewPost): Promi
       p_body: post.body,
       p_fx_pair_id: post.fxPairId,
       p_event_id: post.eventId,
-      p_status: 'published',
+      p_status: post.status ?? 'published',
       p_prediction_direction: null,
       p_prediction_window_minutes: null,
       p_max_posts_per_day: COMMUNITY_POST_LIMITS.maxPerDay,
@@ -413,13 +415,14 @@ export async function insertComment(
   postId: string,
   authorId: string,
   body: string,
+  status: 'published' | 'held' = 'published',
 ): Promise<string> {
   const { data, error } = await supabase
     .rpc('community_insert_comment', {
       p_post_id: postId,
       p_author_id: authorId,
       p_body: body,
-      p_status: 'published',
+      p_status: status,
       p_max_per_day: COMMUNITY_COMMENT_LIMITS.maxPerDay,
       p_max_per_minute: COMMUNITY_COMMENT_LIMITS.maxPerMinute,
       p_cooldown_seconds: COMMUNITY_COMMENT_LIMITS.cooldownSeconds,

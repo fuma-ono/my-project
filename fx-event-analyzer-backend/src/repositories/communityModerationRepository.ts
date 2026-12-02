@@ -73,6 +73,23 @@ export async function listRecentAuthorTexts(
   return ((data ?? []) as { body: string }[]).map((row) => row.body);
 }
 
+/** The filter held a new post / comment: record it in moderation_actions (action 'hold', actor 'filter'). */
+export async function recordHoldAction(
+  supabase: SupabaseClient,
+  targetType: 'post' | 'comment',
+  targetId: string,
+  reason: string,
+): Promise<void> {
+  const { error } = await supabase.from('moderation_actions').insert({
+    action: 'hold',
+    target_type: targetType,
+    target_id: targetId,
+    reason: reason.slice(0, 300),
+    actor: 'filter',
+  });
+  if (error) throw error;
+}
+
 // ---------------------------------------------------------------------------
 // Reports
 // ---------------------------------------------------------------------------
