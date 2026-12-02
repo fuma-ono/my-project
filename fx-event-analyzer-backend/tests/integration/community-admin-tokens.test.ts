@@ -20,8 +20,9 @@ const PEPPER = 'integration-token-pepper-0123456789abcdef';
  * the SQL functions, the append-only audit log (actor_kind / actor_ref / before / after), the access log, no PII in
  * responses, no physical-delete path.
  *
- * WARNING: it changes the global community_settings.write_mode (like community-kill-switch.test.ts): run it on its
- * own (or with file parallelism off). Every step restores 'open' in afterAll.
+ * It does NOT touch the global community_settings.write_mode: the kill-switch role tests are in
+ * tests/integration-serial/community-admin-tokens-writemode.test.ts (npm run test:integration:serial).
+ * It owns the single active delegate token while it runs (revokes any active one first, revokes its own at the end).
  */
 describe.skipIf(!integration)('community: admin roles (delegate token, audit log)', () => {
   let ctx: IntegrationContext;
@@ -61,7 +62,6 @@ describe.skipIf(!integration)('community: admin roles (delegate token, audit log
 
   afterAll(async () => {
     if (!ctx) return;
-    await ctx.serviceClient.rpc('community_set_write_mode', { p_mode: 'open', p_actor: 'owner' });
     await ctx.serviceClient
       .from('community_admin_tokens')
       .update({ revoked_at: new Date().toISOString() })
@@ -113,41 +113,6 @@ describe.skipIf(!integration)('community: admin roles (delegate token, audit log
     expect(Object.keys(log.data?.[0] ?? {}).sort()).toEqual(
       ['created_at', 'id', 'request_id', 'route', 'target_id', 'target_type', 'token_id'].sort(),
     );
-  });
-
-  it('kill switch: the delegate pauses (200), cannot resume (403), the owner resumes; the audit rows have actor_kind / actor_ref / before / after', async () => {
-    const pause = await call('POST', '/community/kill-switch', delegate(), { write_mode: 'paused_all' });
-    expect(pause.statusCode).toBe(200);
-    expect((await call('POST', '/community/kill-switch', delegate(), { write_mode: 'open' })).statusCode).toBe(403);
-    const stored = await ctx.serviceClient.from('community_settings').select('value').eq('key', 'write_mode').single();
-    expect(stored.data?.value).toBe('paused_all');
-    expect((await call('POST', '/community/kill-switch', owner, { write_mode: 'open' })).statusCode).toBe(200);
-
-    const audit = await ctx.serviceClient
-      .from('moderation_actions')
-      .select('actor_kind, actor_ref, before_status, after_status, request_id, created_at')
-      .eq('action', 'kill_switch')
-      .order('created_at', { ascending: false })
-      .limit(2);
-    expect(audit.data?.[0]).toMatchObject({
-      actor_kind: 'OWNER',
-      actor_ref: 'owner',
-      before_status: 'paused_all',
-      after_status: 'open',
-    });
-    expect(audit.data?.[1]).toMatchObject({
-      actor_kind: 'DELEGATE',
-      actor_ref: tokenId,
-      before_status: 'open',
-      after_status: 'paused_all',
-    });
-    expect(audit.data?.[1]?.request_id).toBeTruthy();
-    // the SQL function itself refuses a delegate resume (defence in depth)
-    const direct = await ctx.serviceClient.rpc('community_set_write_mode', {
-      p_mode: 'open',
-      p_actor: `delegate:${tokenId}`,
-    });
-    expect(direct.error?.code).toBe('P0403');
   });
 
   it('delegate moderation: hide with a reason is audited with before / after; ban / remove are 403; owner-only rules hold in SQL', async () => {
