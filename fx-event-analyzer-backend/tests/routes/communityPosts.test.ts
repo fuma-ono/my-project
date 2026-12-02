@@ -212,9 +212,7 @@ describe('POST /community/posts', () => {
     expect((await call('POST', '/community/posts', { ...valid, title: '  ' })).statusCode).toBe(422);
   });
 
-  it('rejects unknown keys (strict). A prediction object is B4, not B2', async () => {
-    const prediction = { direction: 'UP', window_minutes: 30 };
-    expect((await call('POST', '/community/posts', { ...valid, prediction })).statusCode).toBe(422);
+  it('rejects unknown keys (strict). kind PREDICTION without a prediction is 422 (predictions: communityPredictions.test.ts)', async () => {
     expect((await call('POST', '/community/posts', { ...valid, kind: 'PREDICTION' })).statusCode).toBe(422);
     expect((await call('POST', '/community/posts', { ...valid, price: 150.1 })).statusCode).toBe(422);
     expect(m.insertPost).not.toHaveBeenCalled();

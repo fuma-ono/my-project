@@ -10,6 +10,7 @@ import {
   decodeCursor,
   isReservedDisplayName,
 } from '../domain/communityPosts.js';
+import { PREDICTION_DIRECTIONS } from '../domain/communityPredictions.js';
 
 const uuid = z.string().uuid();
 
@@ -50,19 +51,47 @@ export const listPostsQuerySchema = z
   })
   .strict();
 
+/** The prediction part of POST /community/posts (B4): direction + window only. The pair and the event are the post's own. */
+export const predictionInputSchema = z
+  .object({
+    direction: z.enum(PREDICTION_DIRECTIONS),
+    window_minutes: z.union([z.literal(15), z.literal(30), z.literal(60)]),
+  })
+  .strict();
+
 /**
- * POST /community/posts. Phase 1 B2 creates ANALYSIS posts only; creating a prediction (the `prediction`
- * object, direction + exact event + window) is B4, which extends this schema. fx_pair_id / event_id are optional tags.
+ * POST /community/posts. Without `prediction` it is an ANALYSIS post (fx_pair_id / event_id are optional tags).
+ * With `prediction` (B4) it is a PREDICTION post: fx_pair_id and event_id are required, kind may be omitted or
+ * 'PREDICTION'. Price / pips / result / status fields are not accepted (.strict). Deadline, EXACT and uniqueness
+ * are checked by the route and the DB, not here.
  */
 export const createPostBodySchema = z
   .object({
-    kind: z.literal('ANALYSIS').default('ANALYSIS'),
+    kind: z.enum(['ANALYSIS', 'PREDICTION']).optional(),
     title,
     body,
     fx_pair_id: uuid.nullish(),
     event_id: uuid.nullish(),
+    prediction: predictionInputSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.prediction === undefined) {
+      if (value.kind === 'PREDICTION') {
+        ctx.addIssue({ code: 'custom', path: ['prediction'], message: 'prediction is required for kind PREDICTION' });
+      }
+      return;
+    }
+    if (value.kind === 'ANALYSIS') {
+      ctx.addIssue({ code: 'custom', path: ['kind'], message: 'kind ANALYSIS cannot carry a prediction' });
+    }
+    if (!value.fx_pair_id) {
+      ctx.addIssue({ code: 'custom', path: ['fx_pair_id'], message: 'fx_pair_id is required with a prediction' });
+    }
+    if (!value.event_id) {
+      ctx.addIssue({ code: 'custom', path: ['event_id'], message: 'event_id is required with a prediction' });
+    }
+  });
 
 /** PATCH /community/posts/:id. Only the title / body can change; kind, pair, event and prediction fields are immutable. */
 export const editPostBodySchema = z
