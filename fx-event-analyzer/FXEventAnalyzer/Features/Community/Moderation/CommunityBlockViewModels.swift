@@ -88,7 +88,7 @@ final class CommunityBlockedListViewModel: ObservableObject {
         unblockFailure = nil
         do {
             try await service.unblock(userId: userId)
-            users = users.filter { $0.userId != userId }
+            users = users.filter { $0.id != userId }
             state = Self.state(for: users)
         } catch {
             unblockFailure = CommunityModerationFailure.from(error)

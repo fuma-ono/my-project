@@ -1,8 +1,8 @@
 import Foundation
 
 // 『みんなの分析』Phase 1 I4(通報・ブロック): API の値と DTO。
-// 【仮】= B5(通報・ブロックの API)がまだ統合されていないため、応答の項目名は設計書と B2 の実装(読み取り)から
-// 推定した仮置き。B5 の応答が確定したら突き合わせて直す(小さな修正)。
+// B5(fx-community-p1-b5 の routes/communityModeration.ts・schemas/communityModeration.ts)の実装を読み取りで確認した形。
+// B5 は統合ブランチ未反映のため、統合後にもう一度突き合わせる。
 // JSONDecoder の既定(キー変換なし)に合わせ、snake_case は CodingKeys で明示する。
 
 /// 通報の理由 6 種。raw value は API の値(POST /community/reports の reason。B5 の DoD)。
@@ -16,12 +16,11 @@ enum CommunityReportReason: String, Codable, CaseIterable, Equatable {
     case other = "OTHER"
 }
 
-/// 通報の対象の種類(reports.target_type の CHECK 制約: post / comment / user / poll)。
+/// 通報の対象の種類(B5 の REPORT_TARGET_TYPES: post / comment / user。poll は 422 になるため持たない)。
 enum CommunityReportTargetType: String, Codable, Equatable {
     case post
     case comment
     case user
-    case poll
 }
 
 /// POST /community/reports の body: { target_type, target_id, reason, note? }。
@@ -40,29 +39,22 @@ struct CommunityReportRequest: Encodable, Equatable {
     }
 }
 
-/// GET /community/me/blocks の 1 件。【仮】項目名(user_id・display_name・created_at)。
-/// user_id は PUT/DELETE /community/blocks/:user_id に渡す値(blocks.blocked_id = ユーザー ID)。
+/// GET /community/me/blocks の 1 件(B5: routes/communityModeration.ts の { id, display_name, blocked_at })。
+/// id は作者の公開 ID(community_authors.id)。PUT/DELETE /community/blocks/:user_id の :user_id にこの値を渡す
+/// (B5 の resolveBlockTarget が作者 ID をユーザー ID に解決する)。
 struct CommunityBlockedUser: Decodable, Equatable, Identifiable {
-    let userId: String
+    let id: String
     let displayName: String
     let blockedAt: Date?
 
-    var id: String { userId }
-
     enum CodingKeys: String, CodingKey {
-        case userId = "user_id"
+        case id
         case displayName = "display_name"
-        case blockedAt = "created_at"
+        case blockedAt = "blocked_at"
     }
 }
 
-/// GET /community/me/blocks の応答。【仮】{ items, next_cursor }(B2 の他の一覧と同じ形)。
+/// GET /community/me/blocks の応答: { items }。B5 は next_cursor を返さない(ページ送りなし。全件)。
 struct CommunityBlockedUsersResponse: Decodable, Equatable {
     let items: [CommunityBlockedUser]
-    let nextCursor: String?
-
-    enum CodingKeys: String, CodingKey {
-        case items
-        case nextCursor = "next_cursor"
-    }
 }

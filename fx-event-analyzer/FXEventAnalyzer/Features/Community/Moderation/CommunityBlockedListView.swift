@@ -77,17 +77,17 @@ struct CommunityBlockedListView: View {
             NotoText.text(user.displayName, size: 9.5)
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .accessibilityIdentifier("community.blocks.row.\(user.userId)")
+                .accessibilityIdentifier("community.blocks.row.\(user.id)")
             Spacer(minLength: 4)
             Button {
-                Task { await viewModel.unblock(userId: user.userId) }
+                Task { await viewModel.unblock(userId: user.id) }
             } label: {
                 NotoText.text(CommunityModerationText.unblock.text, size: 8.5)
                     .foregroundStyle(V5P.cyan)
             }
             .buttonStyle(.plain)
-            .disabled(viewModel.unblockingUserIds.contains(user.userId))
-            .accessibilityIdentifier("community.blocks.unblock.\(user.userId)")
+            .disabled(viewModel.unblockingUserIds.contains(user.id))
+            .accessibilityIdentifier("community.blocks.unblock.\(user.id)")
         }
         .padding(.horizontal, 10)
         .frame(width: 214, height: 30)

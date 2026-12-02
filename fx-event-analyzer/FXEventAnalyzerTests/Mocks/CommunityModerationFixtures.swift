@@ -2,7 +2,7 @@ import Foundation
 @testable import FXEventAnalyzer
 
 /// 『みんなの分析』I4 のテスト用 JSON と、デコード・順番に答えるモックの置き場。
-/// 注意: ブロック一覧(GET /community/me/blocks)の JSON は B5 の実装が未統合のため【仮】の形。
+/// ブロック一覧(GET /community/me/blocks)の JSON は B5 のブランチの実装(routes/communityModeration.ts)を読み取りで確認した形。
 /// 保存一覧(GET /community/me/saves)は B2 のブランチの実装(routes/communityReactions.ts、
 /// domain/communityPosts.ts の toCommunityPostItem)を読み取りで確認した形。
 enum CommunityModerationFixtures {
@@ -22,15 +22,14 @@ enum CommunityModerationFixtures {
     static let blockedUsersTwo = """
     {
       "items": [
-        { "user_id": "70000000-0000-0000-0000-000000000001", "display_name": "スパム太郎(サンプル)", "created_at": "2026-12-01T09:30:00.123456+00:00" },
-        { "user_id": "70000000-0000-0000-0000-000000000002", "display_name": "宣伝アカウント(サンプル)", "created_at": "2026-12-02T01:00:00Z" }
-      ],
-      "next_cursor": null
+        { "id": "70000000-0000-0000-0000-000000000001", "display_name": "スパム太郎(サンプル)", "blocked_at": "2026-12-01T09:30:00Z" },
+        { "id": "70000000-0000-0000-0000-000000000002", "display_name": "宣伝アカウント(サンプル)", "blocked_at": "2026-12-02T01:00:00Z" }
+      ]
     }
     """
 
     static let blockedUsersEmpty = """
-    { "items": [], "next_cursor": null }
+    { "items": [] }
     """
 
     // MARK: 保存一覧(B2 の形)
@@ -88,7 +87,7 @@ enum CommunityModerationFixtures {
     // MARK: 値のつくり
 
     static func blockedUser(_ id: String, name: String = "サンプル") -> CommunityBlockedUser {
-        CommunityBlockedUser(userId: id, displayName: name, blockedAt: nil)
+        CommunityBlockedUser(id: id, displayName: name, blockedAt: nil)
     }
 
     static func savedFrame(_ id: String, state: CommunitySavedItemState = .moderated) -> CommunitySavedItem {

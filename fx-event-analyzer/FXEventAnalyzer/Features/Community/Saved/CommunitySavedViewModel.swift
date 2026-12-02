@@ -62,7 +62,13 @@ final class CommunitySavedViewModel: ObservableObject {
 
     func loadMore() async {
         guard let cursor = nextCursor, !isLoadingMore else { return }
-        guard case .loaded = state else { return }
+        // .loaded のほか、空ページの読み飛ばしが上限に達して .empty のまま next_cursor が残った場合も続きを読める。
+        switch state {
+        case .loaded, .empty:
+            break
+        case .loading, .error:
+            return
+        }
         isLoadingMore = true
         loadMoreFailed = false
         do {

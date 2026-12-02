@@ -44,12 +44,22 @@ struct CommunitySavedListView: View {
             )
             .accessibilityIdentifier("community.saves.error")
         case .empty:
-            FXEmptyState(
-                icon: "bookmark",
-                title: CommunitySavedText.emptyTitle.text,
-                message: CommunitySavedText.emptyMessage.text
-            )
-            .accessibilityIdentifier("community.saves.empty")
+            VStack(spacing: 8) {
+                FXEmptyState(
+                    icon: "bookmark",
+                    title: CommunitySavedText.emptyTitle.text,
+                    message: CommunitySavedText.emptyMessage.text
+                )
+                .accessibilityIdentifier("community.saves.empty")
+                // 空のページが続いて読み飛ばしの上限に達したときは、続きを読む道を残す。
+                if viewModel.hasMore {
+                    AccountSecondaryButton(title: CommunitySavedText.loadMore.text) {
+                        Task { await viewModel.loadMore() }
+                    }
+                    .disabled(viewModel.isLoadingMore)
+                    .accessibilityIdentifier("community.saves.loadMore")
+                }
+            }
         case .loaded(let items):
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 6) {

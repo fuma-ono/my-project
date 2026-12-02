@@ -217,6 +217,24 @@ final class CommunitySavedViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.state, .empty)
     }
 
+    func testLoadMoreContinuesFromEmptyStateWhenSkipLimitWasReached() async {
+        var queue: [Any] = []
+        for _ in 0..<(CommunitySavedViewModel.maxEmptyPageSkips + 1) {
+            queue.append(CommunityModerationFixtures.savedPage([], nextCursor: "SKIP"))
+        }
+        queue.append(CommunityModerationFixtures.savedPage(["a"], nextCursor: nil))
+        let apiClient = SequentialMockAPIClient(queue)
+        let viewModel = makeViewModel(apiClient)
+        await viewModel.load()
+        XCTAssertEqual(viewModel.state, .empty)
+        XCTAssertTrue(viewModel.hasMore)
+
+        await viewModel.loadMore()
+
+        XCTAssertEqual(viewModel.state, .loaded([CommunityModerationFixtures.savedFrame("a", state: .published)]))
+        XCTAssertFalse(viewModel.hasMore)
+    }
+
     func testUnsaveRemovesTheItemAndEndsEmptyWhenLast() async {
         let apiClient = SequentialMockAPIClient([
             CommunityModerationFixtures.savedPage(["a"], nextCursor: nil),

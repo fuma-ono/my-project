@@ -47,12 +47,10 @@ final class CommunityModerationModelsTests: XCTestCase {
         let response = try CommunityModerationFixtures.decoder().decode(CommunityBlockedUsersResponse.self, from: data)
 
         XCTAssertEqual(response.items.count, 2)
-        XCTAssertEqual(response.items[0].userId, "70000000-0000-0000-0000-000000000001")
-        XCTAssertEqual(response.items[0].id, response.items[0].userId)
+        XCTAssertEqual(response.items[0].id, "70000000-0000-0000-0000-000000000001")
         XCTAssertEqual(response.items[0].displayName, "スパム太郎(サンプル)")
         XCTAssertNotNil(response.items[0].blockedAt)
         XCTAssertNotNil(response.items[1].blockedAt)
-        XCTAssertNil(response.nextCursor)
     }
 
     func testBlockedUsersDecodeEmptyList() throws {
@@ -103,7 +101,7 @@ final class CommunityModerationServiceTests: XCTestCase {
 
     func testFetchBlockedUsersGetsTheMyBlocksPath() async throws {
         let apiClient = MockAPIClient()
-        let expected = CommunityBlockedUsersResponse(items: [CommunityModerationFixtures.blockedUser("u1")], nextCursor: nil)
+        let expected = CommunityBlockedUsersResponse(items: [CommunityModerationFixtures.blockedUser("u1")])
         apiClient.result = .success(expected)
 
         let result = try await CommunityModerationService(apiClient: apiClient).fetchBlockedUsers()
@@ -397,7 +395,7 @@ final class CommunityBlockedListViewModelTests: XCTestCase {
     func testLoadShowsTheUsers() async {
         let apiClient = MockAPIClient()
         let users = [CommunityModerationFixtures.blockedUser("u1"), CommunityModerationFixtures.blockedUser("u2")]
-        apiClient.result = .success(CommunityBlockedUsersResponse(items: users, nextCursor: nil))
+        apiClient.result = .success(CommunityBlockedUsersResponse(items: users))
         let viewModel = makeViewModel(apiClient)
 
         await viewModel.load()
@@ -407,7 +405,7 @@ final class CommunityBlockedListViewModelTests: XCTestCase {
 
     func testLoadWithNoUsersIsEmpty() async {
         let apiClient = MockAPIClient()
-        apiClient.result = .success(CommunityBlockedUsersResponse(items: [], nextCursor: nil))
+        apiClient.result = .success(CommunityBlockedUsersResponse(items: []))
         let viewModel = makeViewModel(apiClient)
 
         await viewModel.load()
@@ -423,14 +421,14 @@ final class CommunityBlockedListViewModelTests: XCTestCase {
         await viewModel.load()
         XCTAssertEqual(viewModel.state, .error(.network))
 
-        apiClient.result = .success(CommunityBlockedUsersResponse(items: [], nextCursor: nil))
+        apiClient.result = .success(CommunityBlockedUsersResponse(items: []))
         await viewModel.load()
         XCTAssertEqual(viewModel.state, .empty)
     }
 
     func testUnblockRemovesTheRowAndEndsEmptyWhenLast() async {
         let apiClient = SequentialMockAPIClient([
-            CommunityBlockedUsersResponse(items: [CommunityModerationFixtures.blockedUser("u1")], nextCursor: nil),
+            CommunityBlockedUsersResponse(items: [CommunityModerationFixtures.blockedUser("u1")]),
             EmptyResponse()
         ])
         let viewModel = makeViewModel(apiClient)
@@ -448,7 +446,7 @@ final class CommunityBlockedListViewModelTests: XCTestCase {
     func testUnblockFailureKeepsTheListAndReportsTheFailure() async {
         let users = [CommunityModerationFixtures.blockedUser("u1"), CommunityModerationFixtures.blockedUser("u2")]
         let apiClient = SequentialMockAPIClient([
-            CommunityBlockedUsersResponse(items: users, nextCursor: nil),
+            CommunityBlockedUsersResponse(items: users),
             APIError.transport("offline")
         ])
         let viewModel = makeViewModel(apiClient)
@@ -464,9 +462,9 @@ final class CommunityBlockedListViewModelTests: XCTestCase {
     func testReloadClearsAnUnblockFailure() async {
         let users = [CommunityModerationFixtures.blockedUser("u1")]
         let apiClient = SequentialMockAPIClient([
-            CommunityBlockedUsersResponse(items: users, nextCursor: nil),
+            CommunityBlockedUsersResponse(items: users),
             APIError.transport("offline"),
-            CommunityBlockedUsersResponse(items: users, nextCursor: nil)
+            CommunityBlockedUsersResponse(items: users)
         ])
         let viewModel = makeViewModel(apiClient)
         await viewModel.load()
