@@ -7,12 +7,19 @@ import { describe, expect, it } from 'vitest';
  * DB に適用したときの確認(db reset・RLS・trigger・制約)は tests/integration/community-*.test.ts(CI の db ジョブ)。
  */
 const path = fileURLToPath(new URL('../../supabase/migrations/20261202000001_community_core.sql', import.meta.url));
-const raw = readFileSync(path, 'utf8');
+// チェックアウトの改行(Windows の autocrlf = CRLF / Linux の CI = LF)に依存しないよう、先に LF へ正規化する。
+function normalize(text: string): string {
+  return text.replace(/\r\n?/g, '\n');
+}
 // コメント(-- 以降)を除いた SQL。コメントには設計の説明として「墓標」「erase」などの語が出る。
-const sql = raw
-  .split('\n')
-  .map((line) => line.replace(/--.*$/, ''))
-  .join('\n');
+function stripComments(text: string): string {
+  return normalize(text)
+    .split('\n')
+    .map((line) => line.replace(/--.*$/, ''))
+    .join('\n');
+}
+const raw = normalize(readFileSync(path, 'utf8'));
+const sql = stripComments(raw);
 
 const EXPECTED_TABLES = [
   'community_authors',
@@ -43,8 +50,11 @@ function tableBlock(table: string): string {
 }
 
 describe('community core migration (static)', () => {
-  it('uses LF line endings only', () => {
+  it('gives the same executable SQL whether the file is checked out with LF or CRLF', () => {
     expect(raw.includes('\r')).toBe(false);
+    const crlf = raw.replace(/\n/g, '\r\n');
+    expect(stripComments(crlf)).toBe(sql);
+    expect(normalize(crlf)).toBe(raw);
   });
 
   it('creates exactly the 18 tables (no mutes)', () => {
