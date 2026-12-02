@@ -46,9 +46,9 @@ struct CommunityMeProfileSheetView: View {
             LoadingView(caption: CommunityMeProfileStrings.loadingCaption)
                 .accessibilityIdentifier(CommunityMeProfileAccessibility.loading)
         case .failed(let failure):
-            ErrorView(title: CommunityMeProfileStrings.title, message: failure.message) {
+            ErrorView(title: CommunityMeProfileStrings.title, message: failure.message, onRetry: {
                 Task { await viewModel.retryLoad() }
-            }
+            })
             .accessibilityIdentifier(CommunityMeProfileAccessibility.loadError)
         case .loaded, .noProfileYet:
             form
