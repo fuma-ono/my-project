@@ -164,7 +164,9 @@ final class CommunityMeProfileViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.loadState, .loaded)
         XCTAssertEqual(viewModel.draftName, "ユーザー4821")
         XCTAssertEqual(viewModel.savedName, "ユーザー4821")
-        XCTAssertEqual(viewModel.counterText, "9 / 24")
+        // ユ・ー・ザ・ー + 4821 = 8 コードポイント(unicodeScalars。検証・カウンターと同じ単位)。
+        XCTAssertEqual(CommunityMeProfileValidation.count(of: "ユーザー4821"), 8)
+        XCTAssertEqual(viewModel.counterText, "8 / 24")
         XCTAssertTrue(viewModel.canKeepAutoName)
     }
 

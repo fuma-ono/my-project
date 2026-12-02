@@ -13,7 +13,7 @@ enum CommunityMeProfileValidation: Equatable {
     /// COMMUNITY_DISPLAY_NAME_MAX_CHARS(backend src/domain/communityPosts.ts)と同じ。
     static let maxLength = 24
 
-    /// 文字数。バックエンドの charLength と同じく、コードポイントの数で数える。
+    /// 文字数。バックエンドの charLength と同じく、コードポイント(unicodeScalars)の数で数える。検証・カウンター表示・テストは全てこの単位。
     static func count(of name: String) -> Int {
         name.unicodeScalars.count
     }
