@@ -1,0 +1,339 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  COMMUNITY_EDIT_WINDOW_MINUTES,
+  COMMUNITY_POST_LIMITS,
+  type CommunityPostRow,
+} from '../domain/communityPosts.js';
+import { ApiError } from '../errors/ApiError.js';
+
+/**
+ * Community authors, terms and posts (service_role only; every community table is closed to anon / authenticated).
+ * Counters and rate-limited inserts live in SQL functions (20261202000001_community_core.sql,
+ * 20261202000002_community_posts_api.sql); this module only calls them.
+ */
+
+export interface CommunityAuthorRow {
+  id: string;
+  user_id: string;
+  handle: string | null;
+  display_name: string;
+  status: 'active' | 'muted' | 'suspended' | 'banned';
+  terms_version: number | null;
+  terms_accepted_at: string | null;
+  created_at: string;
+}
+
+const AUTHOR_COLUMNS = 'id, user_id, handle, display_name, status, terms_version, terms_accepted_at, created_at';
+
+/** Raised by the community_insert_* functions when a limit is exceeded; the hint says which one. */
+const RATE_LIMITED = 'P0429';
+/** Raised by community_edit_post / community_delete_comment (not found, or not the author's). */
+const NOT_FOUND = 'P0404';
+/** Raised by community_edit_post when the edit is not allowed; the hint says why. */
+const NOT_ALLOWED = 'P0403';
+
+interface SqlError {
+  code?: string;
+  hint?: string | null;
+}
+
+/** Maps the community SQL functions' custom errors to ApiError; anything else is rethrown (-> 500). */
+export function throwMappedCommunityError(error: SqlError): never {
+  if (error.code === RATE_LIMITED) {
+    throw new ApiError('RATE_LIMITED', 'Too many requests. Please try again later.', {
+      reason: error.hint ?? 'RATE_LIMITED',
+    });
+  }
+  if (error.code === NOT_FOUND) throw ApiError.notFound();
+  if (error.code === NOT_ALLOWED) {
+    throw new ApiError('FORBIDDEN', 'This action is not allowed.', { reason: error.hint ?? 'NOT_ALLOWED' });
+  }
+  throw error as Error;
+}
+
+// ---------------------------------------------------------------------------
+// Authors and terms
+// ---------------------------------------------------------------------------
+
+export async function getAuthorByUserId(supabase: SupabaseClient, userId: string): Promise<CommunityAuthorRow | null> {
+  const { data, error } = await supabase
+    .from('community_authors')
+    .select(AUTHOR_COLUMNS)
+    .eq('user_id', userId)
+    .maybeSingle<CommunityAuthorRow>();
+  if (error) throw error;
+  return data;
+}
+
+/** Creates the author row if missing (race-safe: a concurrent insert is ignored), then returns it. */
+export async function ensureAuthor(
+  supabase: SupabaseClient,
+  userId: string,
+  displayName: string,
+): Promise<CommunityAuthorRow> {
+  const { error } = await supabase
+    .from('community_authors')
+    .upsert({ user_id: userId, display_name: displayName }, { onConflict: 'user_id', ignoreDuplicates: true });
+  if (error) throw error;
+  const author = await getAuthorByUserId(supabase, userId);
+  if (author === null) throw ApiError.internal();
+  return author;
+}
+
+export async function setAuthorDisplayName(
+  supabase: SupabaseClient,
+  userId: string,
+  displayName: string,
+): Promise<CommunityAuthorRow> {
+  const { data, error } = await supabase
+    .from('community_authors')
+    .update({ display_name: displayName })
+    .eq('user_id', userId)
+    .select(AUTHOR_COLUMNS)
+    .single<CommunityAuthorRow>();
+  if (error) throw error;
+  return data;
+}
+
+export async function setAuthorTerms(
+  supabase: SupabaseClient,
+  userId: string,
+  version: number,
+): Promise<CommunityAuthorRow> {
+  const { data, error } = await supabase
+    .from('community_authors')
+    .update({ terms_version: version, terms_accepted_at: new Date().toISOString() })
+    .eq('user_id', userId)
+    .select(AUTHOR_COLUMNS)
+    .single<CommunityAuthorRow>();
+  if (error) throw error;
+  return data;
+}
+
+/** Highest published terms version, or null when terms_versions is empty. */
+export async function getLatestTermsVersion(supabase: SupabaseClient): Promise<number | null> {
+  const { data, error } = await supabase
+    .from('terms_versions')
+    .select('version')
+    .order('version', { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  const row = (data as { version: number }[] | null)?.[0];
+  return row?.version ?? null;
+}
+
+/**
+ * community_authors.id of everyone the user has blocked (blocks.blocked_id is a user id, posts.author_id an author id).
+ * Used to exclude their posts / comments on the server side.
+ */
+export async function listBlockedAuthorIds(supabase: SupabaseClient, userId: string): Promise<string[]> {
+  const { data: blocks, error } = await supabase.from('blocks').select('blocked_id').eq('blocker_id', userId);
+  if (error) throw error;
+  const blockedUserIds = ((blocks ?? []) as { blocked_id: string }[]).map((row) => row.blocked_id);
+  if (blockedUserIds.length === 0) return [];
+  const { data: authors, error: authorsError } = await supabase
+    .from('community_authors')
+    .select('id')
+    .in('user_id', blockedUserIds);
+  if (authorsError) throw authorsError;
+  return ((authors ?? []) as { id: string }[]).map((row) => row.id);
+}
+
+/** Whether `blockerUserId` has blocked `blockedUserId`. */
+export async function hasBlocked(
+  supabase: SupabaseClient,
+  blockerUserId: string,
+  blockedUserId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('blocks')
+    .select('blocker_id')
+    .eq('blocker_id', blockerUserId)
+    .eq('blocked_id', blockedUserId)
+    .maybeSingle();
+  if (error) throw error;
+  return data !== null;
+}
+
+// ---------------------------------------------------------------------------
+// Posts
+// ---------------------------------------------------------------------------
+
+export const POST_SELECT =
+  'id, author_id, kind, title, body, status, fx_pair_id, event_id, like_count, comment_count, save_count, created_at, edited_at, ' +
+  'author:community_authors(id, handle, display_name), ' +
+  'fx_pair:fx_pairs(id, symbol), ' +
+  'event:economic_events(id, release_datetime, indicator:economic_indicators(name, display_name)), ' +
+  'prediction:post_predictions(direction, window_minutes)';
+
+/** The one-to-one embed can arrive as an object or a one-element array depending on PostgREST's relationship detection. */
+export function normalizePostRow(raw: unknown): CommunityPostRow {
+  const row = raw as CommunityPostRow & { prediction: unknown };
+  const prediction = Array.isArray(row.prediction) ? (row.prediction[0] ?? null) : (row.prediction ?? null);
+  return { ...row, prediction: prediction as CommunityPostRow['prediction'] };
+}
+
+export interface ListPostsParams {
+  viewerAuthorId: string | null;
+  excludeAuthorIds: readonly string[];
+  fxPairId?: string | undefined;
+  eventId?: string | undefined;
+  kind?: 'ANALYSIS' | 'PREDICTION' | undefined;
+  cursor?: { createdAt: string; id: string } | undefined;
+  /** Page size; limit + 1 rows are fetched. */
+  limit: number;
+}
+
+/**
+ * Newest first, keyset-paged on (created_at desc, id desc). Other users' held posts are never returned;
+ * the viewer's own held posts are. Posts by authors the viewer blocked are excluded.
+ */
+export async function listPosts(supabase: SupabaseClient, params: ListPostsParams): Promise<CommunityPostRow[]> {
+  let query = supabase
+    .from('posts')
+    .select(POST_SELECT)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(params.limit + 1);
+  query = params.viewerAuthorId
+    ? query.or(`status.neq.held,author_id.eq.${params.viewerAuthorId}`)
+    : query.neq('status', 'held');
+  if (params.excludeAuthorIds.length > 0) {
+    query = query.not('author_id', 'in', `(${params.excludeAuthorIds.join(',')})`);
+  }
+  if (params.fxPairId) query = query.eq('fx_pair_id', params.fxPairId);
+  if (params.eventId) query = query.eq('event_id', params.eventId);
+  if (params.kind) query = query.eq('kind', params.kind);
+  if (params.cursor) {
+    const { createdAt, id } = params.cursor;
+    query = query.or(`created_at.lt.${createdAt},and(created_at.eq.${createdAt},id.lt.${id})`);
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data ?? []).map(normalizePostRow);
+}
+
+export async function getPostById(supabase: SupabaseClient, postId: string): Promise<CommunityPostRow | null> {
+  const { data, error } = await supabase.from('posts').select(POST_SELECT).eq('id', postId).maybeSingle();
+  if (error) throw error;
+  return data === null ? null : normalizePostRow(data);
+}
+
+export async function fxPairExists(supabase: SupabaseClient, fxPairId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('fx_pairs')
+    .select('id')
+    .eq('id', fxPairId)
+    .eq('is_active', true)
+    .maybeSingle();
+  if (error) throw error;
+  return data !== null;
+}
+
+export async function eventExists(supabase: SupabaseClient, eventId: string): Promise<boolean> {
+  const { data, error } = await supabase.from('economic_events').select('id').eq('id', eventId).maybeSingle();
+  if (error) throw error;
+  return data !== null;
+}
+
+export interface NewPost {
+  authorId: string;
+  title: string;
+  body: string;
+  fxPairId: string | null;
+  eventId: string | null;
+}
+
+/**
+ * Creates an ANALYSIS post through community_insert_post (advisory lock + 24 h count + cooldown, atomically).
+ * Over a limit -> 429 RATE_LIMITED (details.reason = DAILY_LIMIT / COOLDOWN). `status` is 'published';
+ * B5 decides held vs published later. Returns the new post's id.
+ */
+export async function insertPost(supabase: SupabaseClient, post: NewPost): Promise<string> {
+  const { data, error } = await supabase
+    .rpc('community_insert_post', {
+      p_author_id: post.authorId,
+      p_kind: 'ANALYSIS',
+      p_title: post.title,
+      p_body: post.body,
+      p_fx_pair_id: post.fxPairId,
+      p_event_id: post.eventId,
+      p_status: 'published',
+      p_prediction_direction: null,
+      p_prediction_window_minutes: null,
+      p_max_posts_per_day: COMMUNITY_POST_LIMITS.maxPerDay,
+      p_max_predictions_per_day: COMMUNITY_POST_LIMITS.maxPredictionsPerDay,
+      p_cooldown_seconds: COMMUNITY_POST_LIMITS.cooldownSeconds,
+    })
+    .single<{ id: string }>();
+  if (error) throwMappedCommunityError(error);
+  return data.id;
+}
+
+/**
+ * Edits title / body through community_edit_post: row lock, ownership, status, edit window and (prediction posts)
+ * event-not-yet-released checks, the old text is kept in post_revisions, edited_at is set. Prediction fields are
+ * never touched. Not found / not own -> 404; not allowed -> 403 (details.reason EDIT_WINDOW_EXPIRED / POST_NOT_EDITABLE).
+ */
+export async function editPost(
+  supabase: SupabaseClient,
+  postId: string,
+  authorId: string,
+  changes: { title?: string | undefined; body?: string | undefined },
+): Promise<void> {
+  const { error } = await supabase.rpc('community_edit_post', {
+    p_post_id: postId,
+    p_author_id: authorId,
+    p_title: changes.title ?? null,
+    p_body: changes.body ?? null,
+    p_edit_window_minutes: COMMUNITY_EDIT_WINDOW_MINUTES,
+  });
+  if (error) throwMappedCommunityError(error);
+}
+
+/** Soft delete (status deleted_by_author). Only published / held posts change; moderated ones are left alone. */
+export async function softDeletePost(supabase: SupabaseClient, postId: string, authorId: string): Promise<boolean> {
+  const { data: own, error: ownError } = await supabase
+    .from('posts')
+    .select('id')
+    .eq('id', postId)
+    .eq('author_id', authorId)
+    .maybeSingle();
+  if (ownError) throw ownError;
+  if (own === null) return false;
+  const { error } = await supabase
+    .from('posts')
+    .update({ status: 'deleted_by_author', deleted_at: new Date().toISOString() })
+    .eq('id', postId)
+    .eq('author_id', authorId)
+    .in('status', ['published', 'held']);
+  if (error) throw error;
+  return true;
+}
+
+/** Which of the given posts the user has liked / saved. */
+export async function getViewerPostFlags(
+  supabase: SupabaseClient,
+  userId: string,
+  postIds: readonly string[],
+): Promise<{ likedPostIds: Set<string>; savedPostIds: Set<string> }> {
+  if (postIds.length === 0) return { likedPostIds: new Set(), savedPostIds: new Set() };
+  const [likes, saves] = await Promise.all([
+    supabase
+      .from('likes')
+      .select('post_id')
+      .eq('user_id', userId)
+      .in('post_id', [...postIds]),
+    supabase
+      .from('saves')
+      .select('post_id')
+      .eq('user_id', userId)
+      .in('post_id', [...postIds]),
+  ]);
+  if (likes.error) throw likes.error;
+  if (saves.error) throw saves.error;
+  return {
+    likedPostIds: new Set(((likes.data ?? []) as { post_id: string }[]).map((row) => row.post_id)),
+    savedPostIds: new Set(((saves.data ?? []) as { post_id: string }[]).map((row) => row.post_id)),
+  };
+}

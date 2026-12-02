@@ -1,0 +1,52 @@
+/**
+ * Write-path classification registry for the community API (first_batch_task_cards.txt, "write-path guard
+ * coverage"). Every non-GET route under /api/v1/community/* (and /admin/community/*) MUST be listed here, with a
+ * class and a reason. tests/routes/communityWriteGuardCoverage.test.ts fails for an unclassified route (deny by
+ * default) and for a registry entry that no longer exists.
+ *
+ *   STOPPED      - creates new content; must call requireCommunityWriter() (which runs the write-guard hooks that the
+ *                  kill switch / allow-list register later). Only post.create, post.edit, comment.create.
+ *   NOT_STOPPED  - never stopped by write_mode (reason is mandatory).
+ *   ADMIN        - operator route; never stopped; requires operator authentication. Must not create user posts/comments.
+ *
+ * Key = "METHOD /path" without the /api/v1 prefix, with the Fastify parameter syntax (":id").
+ * Whoever adds a write route (B3 polls, B5 reports/blocks/admin, B8 notices, phase 2 follows) adds it here in the same PR.
+ */
+
+export type CommunityRouteClass = 'STOPPED' | 'NOT_STOPPED' | 'ADMIN';
+
+/** The only operations the write-mode kill switch may stop. */
+export type CommunityWriteOperation = 'post.create' | 'post.edit' | 'comment.create';
+
+export interface CommunityRouteClassEntry {
+  class: CommunityRouteClass;
+  /** STOPPED only: the guard operation name. */
+  operation?: CommunityWriteOperation;
+  reason: string;
+}
+
+export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClassEntry>> = {
+  'POST /community/posts': {
+    class: 'STOPPED',
+    operation: 'post.create',
+    reason: 'A new post. Stopped by paused_posts / paused_all.',
+  },
+  'PATCH /community/posts/:id': {
+    class: 'STOPPED',
+    operation: 'post.edit',
+    reason: 'An edit creates new content. Stopped by paused_posts / paused_all.',
+  },
+  'DELETE /community/posts/:id': {
+    class: 'NOT_STOPPED',
+    reason: "Deleting one's own post reduces harm; works while writes are paused.",
+  },
+  'PUT /community/me': {
+    class: 'NOT_STOPPED',
+    reason: 'Display name change; the owner must be able to fix an inappropriate name while paused.',
+  },
+  'POST /community/terms/accept': { class: 'NOT_STOPPED', reason: 'Records consent.' },
+};
+
+export function routeKey(method: string, path: string): string {
+  return `${method.toUpperCase()} ${path}`;
+}

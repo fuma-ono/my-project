@@ -1,0 +1,177 @@
+import type { FastifyInstance } from 'fastify';
+import { requireCommunityWriter } from '../authorization/community.js';
+import {
+  generateDisplayName,
+  pageOf,
+  decodeCursor,
+  toCommunityPostItem,
+  toIso,
+  type CommunityPostRow,
+} from '../domain/communityPosts.js';
+import { ApiError } from '../errors/ApiError.js';
+import {
+  ensureAuthor,
+  eventExists,
+  editPost,
+  fxPairExists,
+  getAuthorByUserId,
+  getLatestTermsVersion,
+  getPostById,
+  getViewerPostFlags,
+  insertPost,
+  listBlockedAuthorIds,
+  listPosts,
+  setAuthorDisplayName,
+  setAuthorTerms,
+  softDeletePost,
+  type CommunityAuthorRow,
+} from '../repositories/communityPostsRepository.js';
+import {
+  acceptTermsBodySchema,
+  communityIdParamsSchema,
+  createPostBodySchema,
+  editPostBodySchema,
+  listPostsQuerySchema,
+  putMeBodySchema,
+} from '../schemas/communityPosts.js';
+
+function toMeResponse(author: CommunityAuthorRow, latestTermsVersion: number | null) {
+  return {
+    id: author.id,
+    handle: author.handle,
+    display_name: author.display_name,
+    status: author.status,
+    terms_version: author.terms_version,
+    terms_accepted_at: author.terms_accepted_at === null ? null : toIso(author.terms_accepted_at),
+    latest_terms_version: latestTermsVersion,
+  };
+}
+
+/**
+ * 『みんなの分析』posts, own profile and terms (B2a). All routes require a valid JWT (registered inside /api/v1).
+ * Write routes that create new content (POST /community/posts, PATCH /community/posts/:id) call
+ * requireCommunityWriter() BEFORE any side effect; their class is recorded in src/domain/communityRouteClasses.ts.
+ * No price / chart data in any response (attachments is always []).
+ */
+export function registerCommunityPostRoutes(app: FastifyInstance): void {
+  /** One viewer-shaped post item (a frame, a full item, or null = 404 for someone else's held post). */
+  async function postItemFor(row: CommunityPostRow, userId: string, viewerAuthorId: string | null) {
+    const flags = await getViewerPostFlags(app.supabase, userId, [row.id]);
+    return toCommunityPostItem(row, viewerAuthorId, flags);
+  }
+
+  // ----- profile and terms -------------------------------------------------
+
+  app.get('/community/me', async (request) => {
+    const author = await getAuthorByUserId(app.supabase, request.user!.id);
+    if (author === null) throw ApiError.notFound('Community profile not found.');
+    return toMeResponse(author, await getLatestTermsVersion(app.supabase));
+  });
+
+  app.put('/community/me', async (request) => {
+    const userId = request.user!.id;
+    const body = putMeBodySchema.parse(request.body);
+    await ensureAuthor(app.supabase, userId, generateDisplayName());
+    const author = await setAuthorDisplayName(app.supabase, userId, body.display_name);
+    return toMeResponse(author, await getLatestTermsVersion(app.supabase));
+  });
+
+  app.post('/community/terms/accept', async (request) => {
+    const userId = request.user!.id;
+    const body = acceptTermsBodySchema.parse(request.body);
+    const latest = await getLatestTermsVersion(app.supabase);
+    if (latest !== null && body.version !== latest) {
+      throw new ApiError('VALIDATION_ERROR', 'Unknown terms version.', { reason: 'TERMS_VERSION_MISMATCH' });
+    }
+    await ensureAuthor(app.supabase, userId, generateDisplayName());
+    const author = await setAuthorTerms(app.supabase, userId, body.version);
+    return toMeResponse(author, latest);
+  });
+
+  // ----- posts -------------------------------------------------------------
+
+  app.get('/community/posts', async (request) => {
+    const userId = request.user!.id;
+    const query = listPostsQuerySchema.parse(request.query);
+    const author = await getAuthorByUserId(app.supabase, userId);
+    const excludeAuthorIds = await listBlockedAuthorIds(app.supabase, userId);
+    const rows = await listPosts(app.supabase, {
+      viewerAuthorId: author?.id ?? null,
+      excludeAuthorIds,
+      fxPairId: query.fx_pair_id,
+      eventId: query.event_id,
+      kind: query.kind === undefined ? undefined : query.kind === 'analysis' ? 'ANALYSIS' : 'PREDICTION',
+      cursor: query.cursor === undefined ? undefined : (decodeCursor(query.cursor) ?? undefined),
+      limit: query.limit,
+    });
+    const { items, nextCursor } = pageOf(rows, query.limit);
+    const flags = await getViewerPostFlags(
+      app.supabase,
+      userId,
+      items.map((row) => row.id),
+    );
+    return {
+      items: items.map((row) => toCommunityPostItem(row, author?.id ?? null, flags)).filter((item) => item !== null),
+      next_cursor: nextCursor,
+    };
+  });
+
+  app.post('/community/posts', async (request, reply) => {
+    const userId = request.user!.id;
+    // Guard first: a retried request is evaluated again, before any side effect.
+    const author = await requireCommunityWriter(app.supabase, userId, 'post.create');
+    const body = createPostBodySchema.parse(request.body);
+    if (body.fx_pair_id && !(await fxPairExists(app.supabase, body.fx_pair_id))) {
+      throw new ApiError('VALIDATION_ERROR', 'Unknown fx_pair_id.', { reason: 'FX_PAIR_NOT_FOUND' });
+    }
+    if (body.event_id && !(await eventExists(app.supabase, body.event_id))) {
+      throw new ApiError('VALIDATION_ERROR', 'Unknown event_id.', { reason: 'EVENT_NOT_FOUND' });
+    }
+    const postId = await insertPost(app.supabase, {
+      authorId: author.id,
+      title: body.title,
+      body: body.body,
+      fxPairId: body.fx_pair_id ?? null,
+      eventId: body.event_id ?? null,
+    });
+    const row = await getPostById(app.supabase, postId);
+    if (row === null) throw ApiError.internal();
+    reply.status(row.status === 'held' ? 202 : 201);
+    return postItemFor(row, userId, author.id);
+  });
+
+  app.get('/community/posts/:id', async (request) => {
+    const userId = request.user!.id;
+    const { id } = communityIdParamsSchema.parse(request.params);
+    const author = await getAuthorByUserId(app.supabase, userId);
+    const row = await getPostById(app.supabase, id);
+    if (row === null) throw ApiError.notFound('Post not found.');
+    const blocked = await listBlockedAuthorIds(app.supabase, userId);
+    if (blocked.includes(row.author_id)) throw ApiError.notFound('Post not found.');
+    const item = await postItemFor(row, userId, author?.id ?? null);
+    if (item === null) throw ApiError.notFound('Post not found.');
+    return item;
+  });
+
+  app.patch('/community/posts/:id', async (request) => {
+    const userId = request.user!.id;
+    const author = await requireCommunityWriter(app.supabase, userId, 'post.edit');
+    const { id } = communityIdParamsSchema.parse(request.params);
+    const body = editPostBodySchema.parse(request.body);
+    await editPost(app.supabase, id, author.id, body);
+    const row = await getPostById(app.supabase, id);
+    if (row === null) throw ApiError.notFound('Post not found.');
+    const item = await postItemFor(row, userId, author.id);
+    if (item === null) throw ApiError.notFound('Post not found.');
+    return item;
+  });
+
+  app.delete('/community/posts/:id', async (request, reply) => {
+    const { id } = communityIdParamsSchema.parse(request.params);
+    const author = await getAuthorByUserId(app.supabase, request.user!.id);
+    if (author === null || !(await softDeletePost(app.supabase, id, author.id))) {
+      throw ApiError.notFound('Post not found.');
+    }
+    return reply.status(204).send();
+  });
+}
