@@ -1,3 +1,9 @@
+-- ############################################################################
+-- # 警告(HQ ルール): この migration を B7a(退会用の例外フラグ)より先に DEV へ適用しない。
+-- # post_predictions / poll_votes の「常に拒否」trigger は CASCADE の削除にも効くため、予想・投票を持つ
+-- # 利用者の DELETE /account が DB に拒否される。B1 と B7a は G2 で一緒に適用する。本番にも単独では適用しない。
+-- ############################################################################
+--
 -- 『みんなの分析』(コミュニティ) Phase 1 / タスク B1: スキーマ・trigger・索引・RLS (追加のみ)
 -- 設計: design_v2_data.txt 2.2 / A.6 / G.2、first_batch_task_cards.txt 1 章 (B1)、admin_design.txt 4.1 / 6.1。
 --
@@ -91,7 +97,6 @@ create table posts (
   like_count int not null default 0 check (like_count >= 0),
   comment_count int not null default 0 check (comment_count >= 0),
   save_count int not null default 0 check (save_count >= 0),
-  popularity_score double precision not null default 0,
   created_at timestamptz not null default now(),
   edited_at timestamptz,
   deleted_at timestamptz
@@ -102,7 +107,6 @@ create index idx_posts_created_at_id on posts(created_at desc, id desc);
 create index idx_posts_fx_pair_created_at_id on posts(fx_pair_id, created_at desc, id desc);
 create index idx_posts_event_created_at_id on posts(event_id, created_at desc, id desc);
 create index idx_posts_author_created_at on posts(author_id, created_at desc);
-create index idx_posts_popularity on posts(popularity_score desc, id) where status = 'published';
 
 -- ---------------------------------------------------------------------------
 -- 予想 (投稿 1 件につき最大 1 件。不変。価格・基準価格の列は持たない)

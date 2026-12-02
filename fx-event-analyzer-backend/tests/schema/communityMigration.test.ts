@@ -90,6 +90,11 @@ describe('community core migration (static)', () => {
     expect(sql).not.toMatch(/auth\.users/);
   });
 
+  it('has no popularity column or index (stage 2) and warns not to apply before B7a', () => {
+    expect(sql).not.toMatch(/popularity/i);
+    expect(raw.split('\n').slice(0, 5).join('\n')).toContain('B7a');
+  });
+
   it('seeds community_settings with write_mode = open only', () => {
     expect(sql).toMatch(
       /insert into community_settings \(key, value, updated_by\) values \('write_mode', 'open', 'migration'\)/,
