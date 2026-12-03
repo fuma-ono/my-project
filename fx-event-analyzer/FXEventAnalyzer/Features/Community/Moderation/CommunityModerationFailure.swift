@@ -2,12 +2,12 @@ import Foundation
 
 /// 『みんなの分析』の通報・ブロック・保存一覧で起きうる失敗の分類(画面の状態への対応づけを 1 か所に置く)。
 ///
-/// 既存の `APIError` は `error.code`(APIErrorCode)と HTTP ステータスだけを持ち、サーバーが `error` に足す
-/// `details`(reason: NOT_INVITED / WRITES_PAUSED / WRITE_MODE_UNAVAILABLE / ACCOUNT_RESTRICTED /
-/// TERMS_NOT_ACCEPTED / PREDICTION_* など)は共有コード(APIClient の APIErrorBody)が読み捨てている。
+/// 既存の `APIError` は `error.code`(APIErrorCode)と HTTP ステータスだけを持つ。サーバーが `error` 直下に足す
+/// `reason`(NOT_INVITED / WRITES_PAUSED / WRITE_MODE_UNAVAILABLE / ACCOUNT_RESTRICTED /
+/// TERMS_NOT_ACCEPTED / PREDICTION_* など)は、APIClient が community/ の経路でだけ
+/// `APIErrorWithReason`(`APIError` を包んで reason を運ぶ)として投げる。
+/// `from(_:reason:)` は先頭でそれを unwrap し、`underlying` と `reason` で分類する(`as? APIError` は素通りするため)。
 /// I4 の API(通報・ブロック・保存・一覧)は止めない設計(NOT_STOPPED)のため、reason が無くても画面は成立する。
-/// reason を使う画面(I1〜I3・I7)のために、`from(_:reason:)` は reason を受け取れる形にしてある。
-/// reason の受け渡し(APIClient の変更)は I4 の範囲外 = 報告書の質問。
 enum CommunityModerationFailure: Equatable {
     /// API_BASE_URL 未設定(既存の APIError.notConfigured)。
     case notConfigured
@@ -40,8 +40,11 @@ enum CommunityModerationFailure: Equatable {
     /// 上のどれでもないサーバー側の失敗(5xx・読み取れない応答)。
     case server
 
-    /// 任意のエラー → 分類。`reason` は error.details.reason(取得できるときだけ)。
+    /// 任意のエラー → 分類。`reason` は error.reason(取得できるときだけ)。
     static func from(_ error: Error, reason: String? = nil) -> CommunityModerationFailure {
+        if let wrapped = error as? APIErrorWithReason {
+            return from(wrapped.underlying, reason: wrapped.reason)
+        }
         guard let apiError = error as? APIError else { return .network }
         switch apiError {
         case .notConfigured:
@@ -66,7 +69,7 @@ enum CommunityModerationFailure: Equatable {
         }
     }
 
-    /// reason 文字列(サーバーの details.reason)→ 分類。知らない reason は nil。
+    /// reason 文字列(サーバーの error.reason)→ 分類。知らない reason は nil。
     static func failure(forReason reason: String?) -> CommunityModerationFailure? {
         guard let reason else { return nil }
         if reason.hasPrefix("PREDICTION_") { return .predictionRejected }

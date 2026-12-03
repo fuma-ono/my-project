@@ -476,3 +476,183 @@ final class CommunityBlockedListViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.unblockFailure)
     }
 }
+
+// MARK: - reason つきラッパー(APIErrorWithReason)の分類
+
+/// 基盤の APIClient は community/ の経路で reason があるとき `APIErrorWithReason` を投げる。
+/// `CommunityModerationFailure.from(_:)` は先頭で unwrap するため、ラッパーを `.network` に誤分類しない。
+/// 行は計画書(apiclient_option_c_final_plan.txt)7.1 の「ラッパーする」行と「導入後・unwrap あり」列に 1 対 1。
+final class CommunityModerationWrappedFailureTests: XCTestCase {
+    struct Row {
+        let code: APIErrorCode
+        let status: Int
+        let reason: String
+        let expected: CommunityModerationFailure
+    }
+
+    static let rows: [Row] = [
+        Row(code: .forbidden, status: 403, reason: "NOT_INVITED", expected: .notInvited),
+        Row(code: .forbidden, status: 403, reason: "ACCOUNT_RESTRICTED", expected: .accountRestricted),
+        Row(code: .forbidden, status: 403, reason: "TERMS_NOT_ACCEPTED", expected: .termsNotAccepted),
+        Row(code: .forbidden, status: 403, reason: "EDIT_WINDOW_EXPIRED", expected: .forbidden),
+        Row(code: .forbidden, status: 403, reason: "POST_NOT_EDITABLE", expected: .forbidden),
+        Row(code: .forbidden, status: 403, reason: "NOT_ALLOWED", expected: .forbidden),
+        Row(code: .forbidden, status: 403, reason: "COMMUNITY_AUTHOR_REQUIRED", expected: .forbidden),
+        Row(code: .conflict, status: 409, reason: "ALREADY_REPORTED", expected: .conflict),
+        Row(code: .conflict, status: 409, reason: "ALREADY_VOTED", expected: .conflict),
+        Row(code: .conflict, status: 409, reason: "POLL_CLOSED", expected: .conflict),
+        Row(code: .conflict, status: 409, reason: "PREDICTION_ALREADY_EXISTS", expected: .predictionRejected),
+        Row(code: .validationError, status: 422, reason: "CANNOT_REPORT_OWN", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "CANNOT_BLOCK_SELF", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "FILTER_CONTACT", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "FILTER_URL", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "FILTER_DUPLICATE", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "FILTER_NG_WORD", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "FILTER_ASSERTION", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "FILTER_REJECTED", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "TERMS_VERSION_MISMATCH", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "FX_PAIR_NOT_FOUND", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "EVENT_NOT_FOUND", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "PREDICTIONS_DISABLED", expected: .invalid),
+        Row(code: .validationError, status: 422, reason: "PREDICTION_EVENT_NOT_EXACT", expected: .predictionRejected),
+        Row(code: .validationError, status: 422, reason: "PREDICTION_EVENT_NOT_AVAILABLE", expected: .predictionRejected),
+        Row(code: .validationError, status: 422, reason: "PREDICTION_DEADLINE_PASSED", expected: .predictionRejected),
+        Row(code: .rateLimited, status: 429, reason: "DAILY_LIMIT", expected: .rateLimited),
+        Row(code: .rateLimited, status: 429, reason: "COOLDOWN", expected: .rateLimited),
+        Row(code: .rateLimited, status: 429, reason: "MINUTE_LIMIT", expected: .rateLimited),
+        Row(code: .rateLimited, status: 429, reason: "PREDICTION_DAILY_LIMIT", expected: .predictionRejected),
+        Row(code: .serviceUnavailable, status: 503, reason: "WRITES_PAUSED", expected: .writesPaused),
+        Row(code: .serviceUnavailable, status: 503, reason: "WRITE_MODE_UNAVAILABLE", expected: .writeModeUnavailable),
+        Row(code: .serviceUnavailable, status: 503, reason: "FILTER_UNAVAILABLE", expected: .server),
+    ]
+
+    private static func wrapper(_ row: Row) -> APIErrorWithReason {
+        APIErrorWithReason(
+            underlying: .server(code: row.code, message: "m", httpStatus: row.status),
+            reason: row.reason,
+            writeMode: nil
+        )
+    }
+
+    // M4-1
+    func testWrappedErrorsFollowTheTruthTable() {
+        for row in Self.rows {
+            let failure = CommunityModerationFailure.from(Self.wrapper(row))
+            XCTAssertEqual(failure, row.expected, "\(row.status) \(row.reason)")
+            // 有効化後に誤分類(.network)へ落ちないこと。
+            XCTAssertNotEqual(failure, .network, "\(row.status) \(row.reason) must not be misclassified as network")
+        }
+    }
+
+    // M4-2
+    func testWrapperAndExplicitReasonAreEquivalent() {
+        for row in Self.rows {
+            let wrapper = Self.wrapper(row)
+            XCTAssertEqual(
+                CommunityModerationFailure.from(wrapper),
+                CommunityModerationFailure.from(wrapper.underlying, reason: wrapper.reason),
+                "\(row.status) \(row.reason)"
+            )
+        }
+    }
+
+    func testReasonlessErrorsKeepTheirMapping() {
+        // reason なしのエラー(ラッパーにならない)は従来どおり code / HTTP で分類される。
+        XCTAssertEqual(
+            CommunityModerationFailure.from(APIError.server(code: .conflict, message: "m", httpStatus: 409)), .conflict
+        )
+        XCTAssertEqual(
+            CommunityModerationFailure.from(APIError.server(code: .unauthorized, message: "m", httpStatus: 401)), .loginRequired
+        )
+        XCTAssertEqual(CommunityModerationFailure.from(APIError.unexpectedStatus(404)), .notFound)
+    }
+}
+
+// MARK: - 通報シート: ラッパー経由(M4-4・M4-5)
+
+@MainActor
+final class CommunityReportViewModelWrappedErrorTests: XCTestCase {
+    private func makeViewModel(_ apiClient: MockAPIClient) -> CommunityReportViewModel {
+        CommunityReportViewModel(
+            service: CommunityModerationService(apiClient: apiClient), targetType: .post, targetId: "p1"
+        )
+    }
+
+    // M4-4
+    func testReportDuplicateViaWrapperBecomesDuplicate() async {
+        let apiClient = MockAPIClient()
+        apiClient.result = .failure(APIErrorWithReason(
+            underlying: .server(code: .conflict, message: "dup", httpStatus: 409),
+            reason: "ALREADY_REPORTED",
+            writeMode: nil
+        ))
+        let viewModel = makeViewModel(apiClient)
+        viewModel.select(.spam)
+
+        await viewModel.submit()
+
+        XCTAssertEqual(viewModel.state, .duplicate)
+        XCTAssertFalse(viewModel.canSubmit)
+    }
+
+    // M4-5
+    func testReportDailyLimitViaWrapperIsRateLimited() async {
+        let apiClient = MockAPIClient()
+        apiClient.result = .failure(APIErrorWithReason(
+            underlying: .server(code: .rateLimited, message: "slow", httpStatus: 429),
+            reason: "DAILY_LIMIT",
+            writeMode: nil
+        ))
+        let viewModel = makeViewModel(apiClient)
+        viewModel.select(.other)
+
+        await viewModel.submit()
+
+        XCTAssertEqual(viewModel.state, .failed(.rateLimited))
+    }
+}
+
+// MARK: - 実クライアント(スタブ)経由(E1。基盤の S2 を取り込んだ後に成立する)
+
+/// URLProtocol で応答を返し、基盤の `URLSessionAPIClient` → サービス → VM → 状態まで通す。
+/// 他のテストファイルの URLProtocol(private)とは別の名前にしてある。
+private final class ModerationStubURLProtocol: URLProtocol {
+    static var handler: ((URLRequest) -> (Int, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let (status, body) = Self.handler?(request) ?? (200, Data("{}".utf8))
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@MainActor
+final class CommunityModerationThroughRealClientTests: XCTestCase {
+    // E1
+    func testReportDuplicateThroughRealClient() async {
+        let body = Data(#"{"error":{"code":"CONFLICT","message":"dup","reason":"ALREADY_REPORTED"}}"#.utf8)
+        ModerationStubURLProtocol.handler = { _ in (409, body) }
+        let store = DiagnosticsStore(defaults: UserDefaults(suiteName: "CommunityModerationThroughRealClientTests-\(UUID().uuidString)")!)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ModerationStubURLProtocol.self]
+        let client = URLSessionAPIClient(
+            session: URLSession(configuration: configuration),
+            baseURLProvider: { URL(string: "https://api.example.invalid/api/v1") },
+            authTokenProvider: { "test-token" },
+            diagnosticsStore: { store }
+        )
+        let viewModel = CommunityReportViewModel(
+            service: CommunityModerationService(apiClient: client), targetType: .post, targetId: "p1"
+        )
+        viewModel.select(.spam)
+
+        await viewModel.submit()
+
+        XCTAssertEqual(viewModel.state, .duplicate)
+    }
+}
