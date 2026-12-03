@@ -220,6 +220,7 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
         action: 'hide',
         target_type: 'comment',
         target_id: commentId,
+        reason_code: 'other',
       });
       expect(hiddenAgain.statusCode).toBe(409);
 
@@ -236,8 +237,14 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
     it('a deleted_by_author post cannot be changed (409); an unknown target is 404', async () => {
       const gone = await insertPost(ctx, aliceAuthorId, { status: 'deleted_by_author' });
       expect(
-        (await admin('POST', '/community/actions', { action: 'hide', target_type: 'post', target_id: gone }))
-          .statusCode,
+        (
+          await admin('POST', '/community/actions', {
+            action: 'hide',
+            target_type: 'post',
+            target_id: gone,
+            reason_code: 'other',
+          })
+        ).statusCode,
       ).toBe(409);
       expect(
         (
@@ -245,6 +252,7 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
             action: 'hide',
             target_type: 'post',
             target_id: '00000000-0000-4000-8000-000000000000',
+            reason_code: 'other',
           })
         ).statusCode,
       ).toBe(404);
@@ -492,10 +500,25 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
       const postsBefore = await count('posts');
       const commentsBefore = await count('comments');
       await admin('POST', '/community/actions', { action: 'approve', target_type: 'post', target_id: held });
-      await admin('POST', '/community/actions', { action: 'hide', target_type: 'post', target_id: held });
+      await admin('POST', '/community/actions', {
+        action: 'hide',
+        target_type: 'post',
+        target_id: held,
+        reason_code: 'other',
+      });
       await admin('POST', '/community/actions', { action: 'restore', target_type: 'post', target_id: held });
-      await admin('POST', '/community/actions', { action: 'remove', target_type: 'comment', target_id: commentId });
-      await admin('POST', '/community/actions', { action: 'warn', target_type: 'user', target_id: aliceAuthorId });
+      await admin('POST', '/community/actions', {
+        action: 'remove',
+        target_type: 'comment',
+        target_id: commentId,
+        reason_code: 'other',
+      });
+      await admin('POST', '/community/actions', {
+        action: 'warn',
+        target_type: 'user',
+        target_id: aliceAuthorId,
+        reason_code: 'other',
+      });
       await admin('POST', '/community/actions', {
         action: 'dismiss_report',
         report_id: '00000000-0000-4000-8000-000000000000',

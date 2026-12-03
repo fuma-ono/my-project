@@ -13,6 +13,8 @@ const UNIQUE_VIOLATION = '23505';
 /** Raised by the moderation SQL functions: target not found / the status transition is not allowed. */
 const NOT_FOUND = 'P0404';
 const INVALID_TRANSITION = 'P0409';
+/** Raised when the actor's role may not do this (a delegate calling an owner-only operation). */
+const NOT_ALLOWED = 'P0403';
 
 interface SqlError {
   code?: string;
@@ -21,6 +23,11 @@ interface SqlError {
 
 function mapModerationError(error: SqlError): never {
   if (error.code === NOT_FOUND) throw ApiError.notFound();
+  if (error.code === NOT_ALLOWED) {
+    throw new ApiError('FORBIDDEN', 'This action is not allowed for this role.', {
+      reason: error.hint ?? 'OWNER_ONLY',
+    });
+  }
   if (error.code === INVALID_TRANSITION) {
     throw new ApiError('CONFLICT', 'This action is not possible in the current state.', {
       reason: error.hint ?? 'INVALID_TRANSITION',
@@ -272,6 +279,9 @@ export async function applyContentAction(
     actor: string;
     reason: string;
     reportId: string | null;
+    requestId?: string | undefined;
+    /** true = owner. false (default) = delegate: owner-only operations are refused by the SQL function. */
+    isOwner?: boolean | undefined;
   },
 ): Promise<ContentActionResult> {
   const { data, error } = await supabase.rpc('community_apply_content_action', {
@@ -281,6 +291,8 @@ export async function applyContentAction(
     p_actor: input.actor,
     p_reason: input.reason,
     p_report_id: input.reportId,
+    p_request_id: input.requestId ?? null,
+    p_is_owner: input.isOwner ?? false,
   });
   if (error) mapModerationError(error);
   const row = (Array.isArray(data) ? data[0] : data) as ContentActionResult | undefined;
@@ -298,7 +310,17 @@ export interface UserActionResult {
 
 export async function applyUserAction(
   supabase: SupabaseClient,
-  input: { action: UserAction; authorId: string; actor: string; reason: string; reportId: string | null },
+  input: {
+    action: UserAction;
+    authorId: string;
+    actor: string;
+    reason: string;
+    reportId: string | null;
+    requestId?: string | undefined;
+    isOwner?: boolean | undefined;
+    /** mute / suspend only. A delegate must give 1 to 7; the owner may omit it (no expiry). */
+    durationDays?: number | undefined;
+  },
 ): Promise<UserActionResult> {
   const { data, error } = await supabase.rpc('community_apply_user_action', {
     p_action: input.action,
@@ -306,6 +328,9 @@ export async function applyUserAction(
     p_actor: input.actor,
     p_reason: input.reason,
     p_report_id: input.reportId,
+    p_request_id: input.requestId ?? null,
+    p_is_owner: input.isOwner ?? false,
+    p_duration_days: input.durationDays ?? null,
   });
   if (error) mapModerationError(error);
   const row = (Array.isArray(data) ? data[0] : data) as UserActionResult | undefined;
@@ -318,11 +343,13 @@ export async function dismissReport(
   reportId: string,
   actor: string,
   reason: string,
+  requestId?: string,
 ): Promise<void> {
   const { error } = await supabase.rpc('community_dismiss_report', {
     p_report_id: reportId,
     p_actor: actor,
     p_reason: reason,
+    p_request_id: requestId ?? null,
   });
   if (error) mapModerationError(error);
 }

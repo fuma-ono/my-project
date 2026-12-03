@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access -- response bodies are read as untyped JSON on purpose */
+/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment -- response bodies are read as untyped JSON on purpose */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -176,6 +176,8 @@ describe('POST /admin/community/actions on posts and comments', () => {
       actor: 'owner',
       reason: 'spam: 宣伝',
       reportId: REPORT_ID,
+      requestId: expect.any(String),
+      isOwner: true,
     });
     expect(mn.createModerationNotice).toHaveBeenCalledWith(expect.anything(), {
       userId: AUTH_USER_OF_AUTHOR, // profiles.id, NOT community_authors.id
@@ -232,6 +234,7 @@ describe('POST /admin/community/actions on posts and comments', () => {
       action: 'hide',
       target_type: 'post',
       target_id: POST_ID,
+      reason_code: 'other',
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().notice_sent).toBe(false);
@@ -246,8 +249,14 @@ describe('POST /admin/community/actions on posts and comments', () => {
     ).toBe(409);
     mm.applyContentAction.mockRejectedValue(ApiError.notFound());
     expect(
-      (await admin(app, 'POST', '/community/actions', { action: 'hide', target_type: 'post', target_id: POST_ID }))
-        .statusCode,
+      (
+        await admin(app, 'POST', '/community/actions', {
+          action: 'hide',
+          target_type: 'post',
+          target_id: POST_ID,
+          reason_code: 'other',
+        })
+      ).statusCode,
     ).toBe(404);
     expect(mn.createModerationNotice).not.toHaveBeenCalled();
   });
@@ -294,6 +303,8 @@ describe('POST /admin/community/actions on users and reports', () => {
       actor: 'owner',
       reason: 'harassment',
       reportId: null,
+      requestId: expect.any(String),
+      isOwner: true,
     });
     expect(mn.createModerationNotice).toHaveBeenCalledWith(expect.anything(), {
       userId: AUTH_USER_OF_AUTHOR,
@@ -327,7 +338,13 @@ describe('POST /admin/community/actions on users and reports', () => {
       note: '問題なし',
     });
     expect(response.statusCode).toBe(200);
-    expect(mm.dismissReport).toHaveBeenCalledWith(expect.anything(), REPORT_ID, 'owner', 'other: 問題なし');
+    expect(mm.dismissReport).toHaveBeenCalledWith(
+      expect.anything(),
+      REPORT_ID,
+      'owner',
+      'other: 問題なし',
+      expect.any(String),
+    );
     expect(mn.createModerationNotice).not.toHaveBeenCalled();
   });
 });

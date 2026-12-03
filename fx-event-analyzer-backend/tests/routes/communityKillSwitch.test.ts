@@ -291,6 +291,7 @@ describe('K-4 admin operations work while paused', () => {
       action: 'hide',
       target_type: 'post',
       target_id: POST_ID,
+      reason_code: 'other',
     });
     expect(hide.statusCode).toBe(200);
     const dismiss = await admin(app, 'POST', '/community/actions', {
@@ -339,8 +340,14 @@ describe('K-6 fail closed: only the three operations stop', () => {
     }
     // admin still works, so the operator can repair the row
     expect(
-      (await admin(app, 'POST', '/community/actions', { action: 'hide', target_type: 'post', target_id: POST_ID }))
-        .statusCode,
+      (
+        await admin(app, 'POST', '/community/actions', {
+          action: 'hide',
+          target_type: 'post',
+          target_id: POST_ID,
+          reason_code: 'other',
+        })
+      ).statusCode,
     ).toBe(200);
     expect((await admin(app, 'GET', '/community/kill-switch')).json().state).toBe('unavailable');
   });

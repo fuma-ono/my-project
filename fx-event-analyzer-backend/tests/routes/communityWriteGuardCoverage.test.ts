@@ -45,6 +45,16 @@ vi.mock('../../src/repositories/communityAllowlistRepository.js', () => ({
   addBetaMember: () => Promise.resolve(true),
   removeBetaMember: () => Promise.resolve(true),
 }));
+vi.mock('../../src/repositories/communityAdminTokensRepository.js', () => ({
+  createAdminToken: () =>
+    Promise.resolve({ id: '99999999-0000-4000-8000-0000000000aa', expires_at: '2027-01-01T00:00:00Z' }),
+  revokeAdminToken: () => Promise.resolve(undefined),
+  listAdminTokens: () => Promise.resolve([]),
+  listAuditLog: () => Promise.resolve([]),
+  recordAdminAccess: () => Promise.resolve(undefined),
+  findAdminTokenByHash: () => Promise.resolve(null),
+  touchAdminToken: () => Promise.resolve(undefined),
+}));
 vi.mock('../../src/repositories/communityNoticesRepository.js', () => ({
   markModerationNoticeRead: () =>
     Promise.resolve({ id: '00000000-0000-4000-8000-000000000001', read_at: '2026-12-02T00:00:00Z' }),
@@ -79,6 +89,7 @@ async function collectRoutes(): Promise<{ app: FastifyInstance; routes: Collecte
       SUPABASE_URL: 'http://127.0.0.1:54321',
       SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
       ADMIN_API_KEY_OWNER: ADMIN_KEY,
+      ADMIN_TOKEN_PEPPER: 'p'.repeat(40),
     }),
     supabase: {} as unknown as SupabaseClient,
     logger: false,
@@ -158,6 +169,8 @@ function payloadFor(key: string): object | undefined {
       return { write_mode: 'open' };
     case 'POST /admin/community/allowlist':
       return { user_id: ID };
+    case 'POST /admin/community/tokens':
+      return { label: 'helper' };
     default:
       return undefined;
   }
