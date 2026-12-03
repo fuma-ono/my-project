@@ -1,0 +1,29 @@
+# 改行コードを LF に固定する最小の範囲(CI の Linux ランナーと同じ形にそろえる)。
+# core.autocrlf=true の Windows でも、この範囲は作業ツリーも LF になる(CRLF 混入による Prettier・静的テストの不一致を防ぐ)。
+# text=auto: 内容がテキストと判定されたファイルだけ変換する(画像などのバイナリは触らない)。
+# 全体への `* text=auto eol=lf` は適用しない(Swift・docs・他プロジェクトの作業ツリーを一斉に変えないため)。
+
+# backend(ソース・テスト・migration・scripts)
+/fx-event-analyzer-backend/** text=auto eol=lf
+
+# GitHub Actions の workflow・scripts
+/.github/** text=auto eol=lf
+
+# シェルスクリプト(CRLF だと bash で実行できない)
+*.sh text eol=lf
+
+# バイナリ(念のための明示。上の text=auto より後に書いて優先させる)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.mp3 binary
+*.m4a binary
+*.mp4 binary
+*.ttf binary
+*.otf binary
+*.pdf binary
+
+# このファイル自身
+.gitattributes text eol=lf
