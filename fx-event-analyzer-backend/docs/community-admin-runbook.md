@@ -38,3 +38,8 @@
 - `moderation_actions` は追記専用(UPDATE・DELETE・TRUNCATE は trigger が拒否)。保持は 12 か月。期間経過後の削除は `community_purge_old_audit_log()`(システムの定期ジョブ。管理 API からは呼べない)だけ。
 - `admin_access_log`: 代行者が通報・保留の本文を読んだ事実(トークン ID・経路・時刻)。IP は保存しない。
 - 月次で、オーナーが代行者の操作を確認する。
+
+## 6 ベータ許可リストの編集(オーナー専用)
+
+- `/admin/community/allowlist`(GET/POST/DELETE)は **オーナー鍵(`X-Admin-Api-Key`)だけ** で操作できる。代行者トークンでは 401 になる(`allowlist:edit` スコープは定義だけが残り、この route には配線していない)。
+- 履歴は `moderation_actions` の `target_type = 'beta_member'`(`action` は `allowlist_add` / `allowlist_remove`、`actor` は `owner`、`target_id` は対象の user id、`request_id` で API 呼び出しと突き合わせる)で読む。

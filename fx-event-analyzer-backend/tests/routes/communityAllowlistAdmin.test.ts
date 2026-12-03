@@ -7,7 +7,7 @@ import { ApiError } from '../../src/errors/ApiError.js';
 import * as tokensRepo from '../../src/repositories/communityAdminTokensRepository.js';
 import * as allowlist from '../../src/repositories/communityAllowlistRepository.js';
 
-/** B10b-2: /admin/community/allowlist behind the B11 authentication: owner key (X-Admin-Api-Key) or delegate token with allowlist:edit. */
+/** B10b-2: /admin/community/allowlist is OWNER ONLY (X-Admin-Api-Key). A B11 delegate token is rejected (owner decision 2026-12-03). */
 const KEY = 'k'.repeat(32) + '-owner-secret';
 const USER = 'aaaaaaaa-1111-4222-8333-555555555555';
 const PEPPER = 'p'.repeat(40);
@@ -160,46 +160,31 @@ describe('DELETE /admin/community/allowlist/:user_id', () => {
   });
 });
 
-describe('delegate token (B11 authentication; actor goes to the audit row)', () => {
-  const delegate = () => ({ 'x-community-admin-token': token });
+describe('delegate token (B11) is NOT accepted: the allow-list is owner only', () => {
+  it.each([
+    ['GET', ''],
+    ['POST', ''],
+    ['DELETE', `/${USER}`],
+  ] as const)(
+    '%s with a valid delegate token holding every scope is rejected (401) and touches nothing',
+    async (method, url) => {
+      const response = await call(method, url, {
+        headers: { 'x-community-admin-token': token },
+        payload: { user_id: USER },
+      });
+      expect(response.statusCode).toBe(401);
+      expect(mt.findAdminTokenByHash).not.toHaveBeenCalled();
+      expect(m.listBetaMembers).not.toHaveBeenCalled();
+      expect(m.addBetaMember).not.toHaveBeenCalled();
+      expect(m.removeBetaMember).not.toHaveBeenCalled();
+    },
+  );
 
-  it('a delegate with allowlist:edit can list, add and remove; the actor is delegate:<token id>', async () => {
-    expect((await call('GET', '', { headers: delegate() })).statusCode).toBe(200);
-    const added = await call('POST', '', { headers: delegate(), payload: { user_id: USER } });
-    expect(added.statusCode).toBe(200);
-    expect(m.addBetaMember).toHaveBeenCalledWith(expect.anything(), {
-      user_id: USER,
-      added_by: `delegate:${TOKEN_ID}`,
-      note: null,
-      request_id: expect.any(String) as string,
+  it('a delegate token cannot stand in for a wrong owner key either', async () => {
+    const response = await call('GET', '', {
+      headers: { 'x-admin-api-key': 'x'.repeat(40), 'x-community-admin-token': token },
     });
-    expect((await call('DELETE', `/${USER}`, { headers: delegate() })).statusCode).toBe(200);
-    expect(m.removeBetaMember).toHaveBeenCalledWith(
-      expect.anything(),
-      USER,
-      `delegate:${TOKEN_ID}`,
-      expect.any(String),
-    );
-  });
-
-  it('a delegate token WITHOUT allowlist:edit is 403 FORBIDDEN_FOR_ROLE and touches nothing', async () => {
-    scopes = ['reports:read'];
-    for (const [method, url] of [
-      ['GET', ''],
-      ['POST', ''],
-      ['DELETE', `/${USER}`],
-    ] as const) {
-      const response = await call(method, url, { headers: delegate(), payload: { user_id: USER } });
-      expect(response.statusCode).toBe(403);
-      expect(response.json<{ error: { reason?: string } }>().error.reason).toBe('FORBIDDEN_FOR_ROLE');
-    }
-    expect(m.listBetaMembers).not.toHaveBeenCalled();
-    expect(m.addBetaMember).not.toHaveBeenCalled();
-    expect(m.removeBetaMember).not.toHaveBeenCalled();
-  });
-
-  it('an unknown delegate token is 401', async () => {
-    const response = await call('GET', '', { headers: { 'x-community-admin-token': generateDelegateToken() } });
     expect(response.statusCode).toBe(401);
+    expect(m.listBetaMembers).not.toHaveBeenCalled();
   });
 });
