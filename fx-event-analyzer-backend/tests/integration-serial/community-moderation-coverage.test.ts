@@ -18,7 +18,7 @@ const OWNER_KEY = 'integration-owner-secret-0123456789abcdef';
  * the one global community_settings.write_mode row, so it must not run in parallel with other integration files.
  *
  * SERIAL ONLY: same convention as community-kill-switch.test.ts in this directory (outside the general
- * tests/integration glob; run with `npm run test:integration:killswitch`, which uses --no-file-parallelism).
+ * tests/integration glob; run with `npm run test:integration:serial`, which uses --no-file-parallelism).
  * The write_mode found at the start is restored in afterAll.
  */
 describe.skipIf(!integration)('community: moderation coverage test 6 (serial: rewrites write_mode)', () => {

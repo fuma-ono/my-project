@@ -15,7 +15,7 @@
     "format:fix": "prettier --write src tests",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:integration:killswitch": "vitest run tests/integration-serial --no-file-parallelism --testTimeout=30000 --hookTimeout=60000",
+    "test:integration:serial": "vitest run tests/integration-serial --no-file-parallelism --testTimeout=30000 --hookTimeout=60000",
     "jobs:cleanup-notifications": "tsx src/jobs/cleanupNotifications.ts",
     "jobs:evaluate-rate-alerts": "tsx src/jobs/evaluateRateAlerts.ts",
     "ingest:official": "tsx src/jobs/ingestOfficial.ts",

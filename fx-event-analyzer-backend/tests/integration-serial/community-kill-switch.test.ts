@@ -22,7 +22,7 @@ const OWNER_KEY = 'integration-owner-secret-0123456789abcdef';
  * integration files would get 503. So this file lives OUTSIDE tests/integration/ (the general glob never sees it) and
  * must run in its own CI step, after the general integration step:
  *   general:      npx vitest run tests/integration --testTimeout=30000 --hookTimeout=60000        (unchanged)
- *   kill switch:  npm run test:integration:killswitch   (= vitest run tests/integration-serial --no-file-parallelism ...)
+ *   kill switch:  npm run test:integration:serial     (= vitest run tests/integration-serial --no-file-parallelism ...)
  * Both steps need the same SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY env. Without them the file is skipped.
  * The value found at the start is restored in afterAll and in every test's finally, also when a test fails.
  * MARKER (unique per run) tags the posts and the updated_by value this file writes.
