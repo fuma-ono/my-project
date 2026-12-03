@@ -12,6 +12,8 @@ struct Endpoint {
         case put = "PUT"
         case patch = "PATCH"
         case delete = "DELETE"
+        /// 『みんなの分析』(PUT /community/blocks/:user_id など)。末尾に追加(Method を switch で列挙している箇所は無いことを grep で確認済み)。
+        case put = "PUT"
     }
 
     let path: String
