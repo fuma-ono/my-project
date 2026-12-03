@@ -40,10 +40,20 @@ describe('communityAllowlistRepository (writes, via SQL functions)', () => {
     return { client, calls };
   }
 
-  it('addBetaMember calls community_allowlist_add (profile, insert and audit are one SQL transaction)', async () => {
+  it('addBetaMember calls community_allowlist_add (profile, insert and the moderation_actions audit row are one SQL transaction)', async () => {
     const { client, calls } = rpcClient({ data: true });
     expect(await addBetaMember(client, { user_id: A, added_by: 'owner', note: 'n' })).toBe(true);
-    expect(calls).toEqual([['community_allowlist_add', { p_user_id: A, p_actor: 'owner', p_note: 'n' }]]);
+    expect(calls).toEqual([
+      ['community_allowlist_add', { p_user_id: A, p_actor: 'owner', p_note: 'n', p_request_id: null }],
+    ]);
+  });
+
+  it('addBetaMember passes the actor (owner / delegate:<id>) and the request id for the audit row', async () => {
+    const { client, calls } = rpcClient({ data: true });
+    await addBetaMember(client, { user_id: A, added_by: `delegate:${B}`, request_id: 'req-1' });
+    expect(calls).toEqual([
+      ['community_allowlist_add', { p_user_id: A, p_actor: `delegate:${B}`, p_note: null, p_request_id: 'req-1' }],
+    ]);
   });
 
   it('addBetaMember is idempotent: false when already a member', async () => {
@@ -61,7 +71,12 @@ describe('communityAllowlistRepository (writes, via SQL functions)', () => {
   it('removeBetaMember calls community_allowlist_remove and reports whether a row was removed', async () => {
     const hit = rpcClient({ data: true });
     expect(await removeBetaMember(hit.client, A, 'owner')).toBe(true);
-    expect(hit.calls).toEqual([['community_allowlist_remove', { p_user_id: A, p_actor: 'owner' }]]);
+    expect(hit.calls).toEqual([['community_allowlist_remove', { p_user_id: A, p_actor: 'owner', p_request_id: null }]]);
+    await removeBetaMember(hit.client, A, `delegate:${B}`, 'req-2');
+    expect(hit.calls[1]).toEqual([
+      'community_allowlist_remove',
+      { p_user_id: A, p_actor: `delegate:${B}`, p_request_id: 'req-2' },
+    ]);
     expect(await removeBetaMember(rpcClient({ data: false }).client, A, 'owner')).toBe(false);
   });
 
