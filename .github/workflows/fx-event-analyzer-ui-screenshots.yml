@@ -38,10 +38,16 @@ on:
       - "fx-event-analyzer-backend/scripts/ui-screenshot-mock-server.mjs"
       - ".github/workflows/fx-event-analyzer-ui-screenshots.yml"
       - ".github/scripts/update-ci-screenshots.sh"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "true の時だけ、撮影した iPhone の画像を ci-screenshots/iPhone に commit する(選んだブランチへ bot が push)"
+        type: boolean
+        default: false
 
+# 書き込み権限は commit-screenshots ジョブだけに付ける(ジョブ単位)。
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   screenshots:
@@ -270,7 +276,7 @@ jobs:
       # 成功したときだけ(以前の commit の条件と同じ)。
       - name: Keep iPhone screenshots for the commit job
         if: >-
-          success() && github.event_name == 'push'
+          success() && github.event_name == 'workflow_dispatch' && inputs.commit == true
           && steps.ui_iphone.outcome == 'success'
           && (steps.ui_ipad.outcome == 'success' || steps.ui_ipad.outcome == 'skipped')
         uses: actions/upload-artifact@v4
@@ -308,9 +314,14 @@ jobs:
   # 枚数が減ったら失敗。HQ指示 2026-11-04「UI Screenshots workflow の安全対策」)。
   commit-screenshots:
     needs: screenshots
-    if: needs.screenshots.result == 'success' && github.event_name == 'push'
+    if: needs.screenshots.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.commit == true
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: ui-screenshots-commit-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
