@@ -15,8 +15,10 @@ const OWNER_KEY = 'integration-owner-secret-0123456789abcdef';
 /**
  * B5 moderation against a real local Supabase (CI db-and-integration only; the sandbox has no Docker):
  * reports (duplicates, six reasons), blocks (list, enforcement on feed / detail / comments), the admin API
- * (authentication, state changes + moderation_actions + comment counter + notices, 409 transitions) and
- * coverage test 6: no /admin/community/* route creates a user's post or comment.
+ * (authentication, state changes + moderation_actions + comment counter + notices, 409 transitions).
+ * Coverage test 6 (no /admin/community/* route creates a user's post or comment) lives in
+ * tests/integration-serial/community-moderation-coverage.test.ts: it calls POST /admin/community/kill-switch, which rewrites
+ * the global community_settings.write_mode row and so must not run in parallel with the other files.
  * (Auto-restriction, filters and held content: the b5b sections at the end of this file.)
  */
 describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', () => {
@@ -483,28 +485,6 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
       const name = await api(poster, 'PUT', '/community/me', { display_name: `名前${NG_TERM}` });
       expect(name.statusCode).toBe(422);
       expect(name.json().error.reason).toBe('FILTER_NG_WORD');
-    });
-  });
-
-  describe('coverage test 6: no /admin/community/* route creates a user post or comment', () => {
-    it('posts and comments row counts do not grow after calling every admin write route', async () => {
-      const held = await insertPost(ctx, aliceAuthorId, { status: 'held' });
-      const postsBefore = await count('posts');
-      const commentsBefore = await count('comments');
-      await admin('POST', '/community/actions', { action: 'approve', target_type: 'post', target_id: held });
-      await admin('POST', '/community/actions', { action: 'hide', target_type: 'post', target_id: held });
-      await admin('POST', '/community/actions', { action: 'restore', target_type: 'post', target_id: held });
-      await admin('POST', '/community/actions', { action: 'remove', target_type: 'comment', target_id: commentId });
-      await admin('POST', '/community/actions', { action: 'warn', target_type: 'user', target_id: aliceAuthorId });
-      await admin('POST', '/community/actions', {
-        action: 'dismiss_report',
-        report_id: '00000000-0000-4000-8000-000000000000',
-      });
-      await admin('POST', '/community/kill-switch', { write_mode: 'open' });
-      await admin('GET', '/community/reports');
-      await admin('GET', '/community/held');
-      expect(await count('posts')).toBe(postsBefore);
-      expect(await count('comments')).toBe(commentsBefore);
     });
   });
 });
