@@ -56,6 +56,13 @@ final class URLSessionAPIClient: APIClient {
         return url
     }
 
+    /// 『みんなの分析』のパス(`community` ちょうど、または `community/` 前方一致。先頭の `/` は無視)か。
+    /// 大文字小文字は区別する(バックエンドは小文字)。
+    static func isCommunityPath(_ path: String) -> Bool {
+        let trimmed = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        return trimmed == "community" || trimmed.hasPrefix("community/")
+    }
+
     func send<T: Decodable>(_ endpoint: Endpoint) async throws -> T {
         guard let baseURL = baseURLProvider() else {
             throw APIError.notConfigured
@@ -208,7 +215,15 @@ final class URLSessionAPIClient: APIClient {
             }
             if let body = try? decoder.decode(APIErrorBody.self, from: data),
                let code = APIErrorCode(rawValue: body.error.code) {
-                throw APIError.server(code: code, message: body.error.message, httpStatus: httpResponse.statusCode)
+                let serverError = APIError.server(code: code, message: body.error.message, httpStatus: httpResponse.statusCode)
+                // 『みんなの分析』: community/ の経路で reason があるときだけ、reason を運ぶラッパーを投げる。
+                // 非 community のパスは isCommunityPath が false で短絡し、従来の APIError.server のまま。
+                if URLSessionAPIClient.isCommunityPath(endpoint.path),
+                   let extra = try? decoder.decode(APIErrorReasonBody.self, from: data),
+                   let reason = extra.error.reason, !reason.isEmpty {
+                    throw APIErrorWithReason(underlying: serverError, reason: reason, writeMode: extra.error.writeMode)
+                }
+                throw serverError
             }
             throw APIError.unexpectedStatus(httpResponse.statusCode)
         }
