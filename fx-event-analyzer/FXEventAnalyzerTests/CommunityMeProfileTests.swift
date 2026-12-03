@@ -288,3 +288,147 @@ final class CommunityMeProfileViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.saveState, .saved)
     }
 }
+
+// MARK: - reason つきラッパー(APIErrorWithReason)の分類
+
+/// 基盤の APIClient は community/ の経路で reason があるとき `APIErrorWithReason` を投げる。
+/// `CommunityMeProfileFailure.from(_:)` は先頭で unwrap し、reason は見ず code と HTTP だけで分類する。
+/// 行は計画書(apiclient_option_c_final_plan.txt)7.2 の「ラッパーする」行と「導入後・unwrap あり」列に 1 対 1。
+final class CommunityMeProfileWrappedFailureTests: XCTestCase {
+    private func wrapped(_ code: APIErrorCode, _ status: Int, _ reason: String) -> APIErrorWithReason {
+        APIErrorWithReason(
+            underlying: .server(code: code, message: "x", httpStatus: status),
+            reason: reason,
+            writeMode: nil
+        )
+    }
+
+    // M7-1
+    func testWrappedFilterRejectionsAreNameNotAvailable() {
+        for reason in ["FILTER_CONTACT", "FILTER_URL", "FILTER_NG_WORD", "FILTER_ASSERTION", "FILTER_REJECTED"] {
+            XCTAssertEqual(
+                CommunityMeProfileFailure.from(wrapped(.validationError, 422, reason)),
+                .nameNotAvailable,
+                reason
+            )
+        }
+        XCTAssertEqual(
+            CommunityMeProfileFailure.from(wrapped(.serviceUnavailable, 503, "FILTER_UNAVAILABLE")),
+            .server
+        )
+    }
+
+    func testWrappedErrorIsNeverMisclassifiedAsServerForFilterRejections() {
+        // 有効化後(基盤 S2)に FILTER_* の 422 が .server に誤分類されないこと(unwrap の有無で変わる行)。
+        let failure = CommunityMeProfileFailure.from(wrapped(.validationError, 422, "FILTER_NG_WORD"))
+        XCTAssertNotEqual(failure, .server)
+    }
+
+    func testReasonlessErrorsKeepTheirMapping() {
+        func failure(_ code: APIErrorCode, _ status: Int) -> CommunityMeProfileFailure {
+            CommunityMeProfileFailure.from(APIError.server(code: code, message: "x", httpStatus: status))
+        }
+        XCTAssertEqual(failure(.validationError, 422), .nameNotAvailable)
+        XCTAssertEqual(failure(.notFound, 404), .profileNotFound)
+        XCTAssertEqual(failure(.rateLimited, 429), .rateLimited)
+        XCTAssertEqual(failure(.unauthorized, 401), .unauthorized)
+        XCTAssertEqual(failure(.internalError, 500), .server)
+    }
+}
+
+@MainActor
+final class CommunityMeProfileViewModelWrappedErrorTests: XCTestCase {
+    private func makeLoaded(_ apiClient: MockAPIClient) async throws -> CommunityMeProfileViewModel {
+        apiClient.result = .success(try CommunityMeProfileFixtures.decode(CommunityMeProfileFixtures.meJSON))
+        let viewModel = CommunityMeProfileViewModel(apiClient: apiClient)
+        await viewModel.load()
+        return viewModel
+    }
+
+    // M7-2
+    func testSaveRejectedByContentFilterShowsNameNotAvailable() async throws {
+        let apiClient = MockAPIClient()
+        let viewModel = try await makeLoaded(apiClient)
+        apiClient.result = .failure(APIErrorWithReason(
+            underlying: .server(code: .validationError, message: "this display name is not available", httpStatus: 422),
+            reason: "FILTER_NG_WORD",
+            writeMode: nil
+        ))
+        viewModel.draftName = "禁止語を含む名前"
+
+        let updated = await viewModel.save()
+
+        XCTAssertNil(updated)
+        XCTAssertEqual(viewModel.saveState, .failed(.nameNotAvailable))
+        XCTAssertEqual(viewModel.errorMessage, CommunityMeProfileStrings.nameNotAvailableError)
+        XCTAssertEqual(viewModel.draftName, "禁止語を含む名前")
+        XCTAssertEqual(viewModel.savedName, "ユーザー4821")
+    }
+
+    // M7-3
+    func testSaveFilterUnavailableShowsServerError() async throws {
+        let apiClient = MockAPIClient()
+        let viewModel = try await makeLoaded(apiClient)
+        apiClient.result = .failure(APIErrorWithReason(
+            underlying: .server(code: .serviceUnavailable, message: "filter unavailable", httpStatus: 503),
+            reason: "FILTER_UNAVAILABLE",
+            writeMode: nil
+        ))
+        viewModel.draftName = "新しい名前"
+
+        let updated = await viewModel.save()
+
+        XCTAssertNil(updated)
+        XCTAssertEqual(viewModel.saveState, .failed(.server))
+        XCTAssertEqual(viewModel.draftName, "新しい名前")
+    }
+}
+
+// MARK: - 実クライアント(スタブ)経由(E2。基盤の S2 を取り込んだ後に成立する)
+
+/// URLProtocol で応答を返し、基盤の `URLSessionAPIClient` → VM → 状態まで通す。
+/// 他のテストファイルの URLProtocol(private)とは別の名前にしてある。
+private final class MeProfileStubURLProtocol: URLProtocol {
+    static var handler: ((URLRequest) -> (Int, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let (status, body) = Self.handler?(request) ?? (200, Data("{}".utf8))
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@MainActor
+final class CommunityMeProfileThroughRealClientTests: XCTestCase {
+    // E2
+    func testSaveRejectedByContentFilterThroughRealClient() async {
+        let meBody = Data(CommunityMeProfileFixtures.meJSON.utf8)
+        let rejectBody = Data(#"{"error":{"code":"VALIDATION_ERROR","message":"this display name is not available","reason":"FILTER_NG_WORD"}}"#.utf8)
+        MeProfileStubURLProtocol.handler = { request in
+            request.httpMethod == "PUT" ? (422, rejectBody) : (200, meBody)
+        }
+        let store = DiagnosticsStore(defaults: UserDefaults(suiteName: "CommunityMeProfileThroughRealClientTests-\(UUID().uuidString)")!)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MeProfileStubURLProtocol.self]
+        let client = URLSessionAPIClient(
+            session: URLSession(configuration: configuration),
+            baseURLProvider: { URL(string: "https://api.example.invalid/api/v1") },
+            authTokenProvider: { "test-token" },
+            diagnosticsStore: { store }
+        )
+        let viewModel = CommunityMeProfileViewModel(apiClient: client)
+        await viewModel.load()
+        XCTAssertEqual(viewModel.loadState, .loaded)
+        viewModel.draftName = "禁止語を含む名前"
+
+        let updated = await viewModel.save()
+
+        XCTAssertNil(updated)
+        XCTAssertEqual(viewModel.saveState, .failed(.nameNotAvailable))
+    }
+}

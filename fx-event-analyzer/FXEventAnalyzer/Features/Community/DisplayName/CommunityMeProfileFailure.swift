@@ -16,6 +16,10 @@ enum CommunityMeProfileFailure: Equatable {
     case server
 
     static func from(_ error: Error) -> CommunityMeProfileFailure {
+        // community/ の経路で reason があるとき、APIClient は APIErrorWithReason を投げる(reason は使わず code と HTTP で分類する)。
+        if let wrapped = error as? APIErrorWithReason {
+            return from(wrapped.underlying)
+        }
         guard let apiError = error as? APIError else { return .server }
         switch apiError {
         case .notConfigured:
