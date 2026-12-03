@@ -155,7 +155,7 @@ final class APIClientReasonTests: XCTestCase {
 
     func testNonCommunityPathNeverWraps() async {
         let body = errorBody(code: "FORBIDDEN", reason: "NOT_INVITED")
-        for path in ["events/1/strategy-analysis", "home"] {
+        for path in ["events/1/strategy-analysis", "settings"] {
             ReasonStubURLProtocol.handler = { _ in (403, body) }
             let error = await thrownError(path: path)
             expectServer(error, code: .forbidden, status: 403)
