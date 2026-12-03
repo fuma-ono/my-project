@@ -64,3 +64,29 @@ enum APIError: Error, Equatable {
         return false
     }
 }
+
+/// 『みんなの分析』: `error.reason`(error 直下)を運ぶ本文。`APIErrorBody` は変えず、
+/// community/ の経路で reason があるときだけ 2 回目のデコードで読む。
+/// サーバーは `{ "error": { "code", "message", "reason", "write_mode", ... } }` の形で返す。
+struct APIErrorReasonBody: Decodable {
+    struct Detail: Decodable {
+        let reason: String?
+        let writeMode: String?
+
+        enum CodingKeys: String, CodingKey {
+            case reason
+            case writeMode = "write_mode"
+        }
+    }
+    let error: Detail
+}
+
+/// 『みんなの分析』: reason つきのサーバーエラー。`APIError` 自体は変えず、
+/// community/ の経路で reason があるときだけ `APIError.server` を包んで投げる。
+/// 受け側は `error as? APIError` では取れないため、community の失敗の分類は
+/// 必ず各 Failure の mapper(先頭で `underlying` に unwrap する)を通すこと。
+struct APIErrorWithReason: Error, Equatable {
+    let underlying: APIError
+    let reason: String
+    let writeMode: String?
+}
