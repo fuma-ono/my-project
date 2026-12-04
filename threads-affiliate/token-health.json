@@ -1,6 +1,6 @@
 {
   "ok": false,
-  "checked_at": "2026-12-02T21:34:31.891513+00:00",
-  "error": "HTTP 400 Bad Request: {\"error\":{\"message\":\"Error validating access token: Session key is malformed because of invalid user id.\",\"code\":190,\"type\":\"OAuthException\",\"error_subcode\":0,\"fbtrace_id\":\"A8_QnSnU-Bsz7KTGX50Cihf\"}}",
+  "checked_at": "2026-12-04T01:05:54.347706+00:00",
+  "error": "HTTP 400 Bad Request: {\"error\":{\"message\":\"Error validating access token: Session has expired on Monday, 09-Nov-26 17:32:17 PST. The current time is Thursday, 03-Dec-26 17:05:54 PST.\",\"code\":190,\"type\":\"OAuthException\",\"error_subcode\":0,\"fbtrace_id\":\"AQY-Wp0aaIUm7qV7fKAyUhX\"}}",
   "notified": true
 }
