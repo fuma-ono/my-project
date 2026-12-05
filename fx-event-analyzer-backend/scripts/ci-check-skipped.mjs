@@ -45,11 +45,17 @@ const rows = new Map(); // 相対パス -> { passed, skipped, failed }
 const total = { files: 0, filesFailed: 0, passed: 0, skipped: 0, failed: 0, todo: 0 };
 for (const file of json.testResults) {
   const key = relative(cwd, resolve(file.name)).split(sep).join('/');
-  const row = { passed: 0, skipped: 0, failed: 0 };
+  const row = { passed: 0, skipped: 0, failed: 0, failedTests: [] };
   for (const t of file.assertionResults ?? []) {
     if (t.status === 'passed') row.passed += 1;
-    else if (t.status === 'failed') row.failed += 1;
-    else {
+    else if (t.status === 'failed') {
+      row.failed += 1;
+      // 失敗したテスト名と先頭 1 行の理由(ログを認証なしで取れないため、注釈で原因を特定できるようにする)
+      const reason = String((t.failureMessages ?? [])[0] ?? '')
+        .split('\n')[0]
+        .slice(0, 160);
+      row.failedTests.push(`${t.fullName ?? t.title ?? '(unnamed)'}${reason ? ` => ${reason}` : ''}`);
+    } else {
       row.skipped += 1; // pending / skipped / todo / disabled(保守的に全部 skipped 扱い)
       if (t.status === 'todo') total.todo += 1;
     }
@@ -92,7 +98,11 @@ for (const f of required) {
   if (r.passed < 1) problems.push(`passed=${r.passed} (must be >= 1)`);
   const counts = `passed=${r.passed} skipped=${r.skipped} failed=${r.failed}`;
   if (problems.length > 0) {
-    errLines.push(`${f}: ${counts} -> ${problems.join(', ')}`);
+    const detail = r.failedTests
+      .slice(0, 4)
+      .map((x) => `\n  - ${x}`)
+      .join('');
+    errLines.push(`${f}: ${counts} -> ${problems.join(', ')}${detail}`);
     bad += 1;
   } else {
     okLines.push(`${f}: ${counts}`);
