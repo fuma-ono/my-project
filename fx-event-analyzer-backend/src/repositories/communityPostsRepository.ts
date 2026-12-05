@@ -270,6 +270,8 @@ export interface NewPost {
   eventId: string | null;
   /** B4: present = a PREDICTION post (the post row and the post_predictions row are inserted in one SQL function call). */
   prediction?: PredictionInput | undefined;
+  /** Initial status: 'published' (default) or 'held' (the content check asked to hold it). */
+  status?: 'published' | 'held';
 }
 
 /** The facts that decide whether an event can be predicted; null when the event does not exist. */
@@ -291,7 +293,7 @@ export async function getPredictionEventFacts(
  * (advisory lock + 24 h count + cooldown, and for a prediction the post_predictions row, all in one transaction:
  * if either insert fails neither remains). Over a limit -> 429 RATE_LIMITED (details.reason = DAILY_LIMIT /
  * COOLDOWN / PREDICTION_DAILY_LIMIT). A second prediction for the same (author, event, pair, window) -> 409 CONFLICT
- * (details.reason = PREDICTION_ALREADY_EXISTS). `status` is 'published'; B5 decides held vs published later.
+ * (details.reason = PREDICTION_ALREADY_EXISTS). `status` is 'published' (default) or 'held' (B5 content check).
  * Returns the new post's id.
  */
 export async function insertPost(supabase: SupabaseClient, post: NewPost): Promise<string> {
@@ -303,7 +305,7 @@ export async function insertPost(supabase: SupabaseClient, post: NewPost): Promi
       p_body: post.body,
       p_fx_pair_id: post.fxPairId,
       p_event_id: post.eventId,
-      p_status: 'published',
+      p_status: post.status ?? 'published',
       p_prediction_direction: post.prediction?.direction ?? null,
       p_prediction_window_minutes: post.prediction?.window_minutes ?? null,
       p_max_posts_per_day: COMMUNITY_POST_LIMITS.maxPerDay,
@@ -446,13 +448,14 @@ export async function insertComment(
   postId: string,
   authorId: string,
   body: string,
+  status: 'published' | 'held' = 'published',
 ): Promise<string> {
   const { data, error } = await supabase
     .rpc('community_insert_comment', {
       p_post_id: postId,
       p_author_id: authorId,
       p_body: body,
-      p_status: 'published',
+      p_status: status,
       p_max_per_day: COMMUNITY_COMMENT_LIMITS.maxPerDay,
       p_max_per_minute: COMMUNITY_COMMENT_LIMITS.maxPerMinute,
       p_cooldown_seconds: COMMUNITY_COMMENT_LIMITS.cooldownSeconds,

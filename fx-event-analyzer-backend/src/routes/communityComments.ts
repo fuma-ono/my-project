@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { requireCommunityWriter } from '../authorization/community.js';
+import { checkCommunityContent, requireCommunityWriter } from '../authorization/community.js';
 import { decodeCursor, pageOf, toCommunityCommentItem, type CommunityPostRow } from '../domain/communityPosts.js';
 import { ApiError } from '../errors/ApiError.js';
 import {
@@ -59,9 +59,17 @@ export function registerCommunityCommentRoutes(app: FastifyInstance): void {
   app.post('/community/posts/:id/comments', async (request, reply) => {
     const userId = request.user!.id;
     // Guard first: a retried request is evaluated again, before any side effect.
-    const author = await requireCommunityWriter(app.supabase, userId, 'comment.create');
+    const author = await requireCommunityWriter(app.supabase, userId, 'comment.create', request.id);
     const { id } = communityIdParamsSchema.parse(request.params);
     const body = createCommentBodySchema.parse(request.body);
+    const decision = await checkCommunityContent({
+      operation: 'comment.create',
+      userId,
+      author,
+      supabase: app.supabase,
+      texts: [body.body],
+      requestId: request.id,
+    });
 
     const post = await getPostById(app.supabase, id);
     // Commenting is for published posts only. A post whose author blocked the commenter looks like a missing post
@@ -74,7 +82,8 @@ export function registerCommunityCommentRoutes(app: FastifyInstance): void {
       throw ApiError.notFound('Post not found.');
     }
 
-    const commentId = await insertComment(app.supabase, id, author.id, body.body);
+    const commentId = await insertComment(app.supabase, id, author.id, body.body, decision.status);
+    await decision.afterInsert({ type: 'comment', id: commentId });
     const row = await getCommentById(app.supabase, commentId);
     if (row === null) throw ApiError.internal();
     reply.status(row.status === 'held' ? 202 : 201);

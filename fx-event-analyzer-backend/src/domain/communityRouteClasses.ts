@@ -63,6 +63,30 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
     class: 'NOT_STOPPED',
     reason: 'Idempotent read receipt; creates no new content.',
   },
+  'POST /community/reports': {
+    class: 'NOT_STOPPED',
+    reason: 'Reporting is a required safety feature (1.2); it creates no post or comment and works while paused.',
+  },
+  'PUT /community/blocks/:user_id': {
+    class: 'NOT_STOPPED',
+    reason: 'Blocking is a required safety feature (1.2); it creates no post or comment and works while paused.',
+  },
+  'DELETE /community/blocks/:user_id': {
+    class: 'NOT_STOPPED',
+    reason: 'Unblocking; creates no content and works while paused.',
+  },
+  'POST /admin/community/actions': {
+    class: 'ADMIN',
+    reason:
+      'Operator actions (hide / remove / restore / approve a held post, warn / restrict / reinstate a user, dismiss a report). ' +
+      'Run while writes are paused. They change the status of an EXISTING row only (approving a held post publishes ' +
+      'content that already exists); they never create a user post or comment. Requires the owner secret.',
+  },
+  'POST /admin/community/kill-switch': {
+    class: 'ADMIN',
+    reason:
+      'Changes write_mode (stop and resume). Owner secret required; works while paused (it is how writes resume).',
+  },
   'POST /community/polls/:id/vote': {
     class: 'NOT_STOPPED',
     reason:

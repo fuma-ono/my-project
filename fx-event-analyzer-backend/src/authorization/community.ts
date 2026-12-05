@@ -26,11 +26,86 @@ export interface CommunityWriteContext {
   userId: string;
   author: CommunityAuthorRow;
   supabase: SupabaseClient;
+  /** The HTTP request id, for log lines of a hook (optional: callers outside a request omit it). */
+  requestId?: string | undefined;
 }
 
 export type CommunityWriteHook = (context: CommunityWriteContext) => void | Promise<void>;
 
 const writeHooks: CommunityWriteHook[] = [];
+
+// ---------------------------------------------------------------------------
+// Content checks (the filter, B5). Same one-way shape as the write hooks: B2 defines the registry, B5 registers.
+// A check sees the text of a write (post / comment / display name) BEFORE the side effect and either throws an
+// ApiError (e.g. 422 FILTER_URL) or says "hold it for review". With no check registered (B2 alone) nothing is held.
+// ---------------------------------------------------------------------------
+
+export type CommunityContentOperation = CommunityWriteOperation | 'profile.display_name';
+
+export interface CommunityContentContext {
+  operation: CommunityContentOperation;
+  userId: string;
+  /** null only for profile.display_name by someone who has no author row yet. */
+  author: CommunityAuthorRow | null;
+  supabase: SupabaseClient;
+  /** The user-written texts of this write (title + body, comment body, display name). */
+  texts: string[];
+  requestId?: string | undefined;
+}
+
+export interface CommunityContentTarget {
+  type: 'post' | 'comment';
+  id: string;
+}
+
+export interface CommunityContentVerdict {
+  /** 'held' = the new post / comment is created held (202) and waits for an operator. */
+  status: 'published' | 'held';
+  /** Runs after the row exists (e.g. to record the hold and notify the author). Must not throw. */
+  afterInsert?: (target: CommunityContentTarget) => Promise<void>;
+}
+
+export type CommunityContentCheck = (context: CommunityContentContext) => Promise<CommunityContentVerdict | void>;
+
+const contentChecks: CommunityContentCheck[] = [];
+
+/** Registers a content check; returns a function that removes it. */
+export function registerCommunityContentCheck(check: CommunityContentCheck): () => void {
+  contentChecks.push(check);
+  return () => {
+    const index = contentChecks.indexOf(check);
+    if (index >= 0) contentChecks.splice(index, 1);
+  };
+}
+
+/** Number of registered content checks (0 at shipment). */
+export function communityContentCheckCount(): number {
+  return contentChecks.length;
+}
+
+export interface CommunityContentDecision {
+  status: 'published' | 'held';
+  /** Call with the created row; runs every check's afterInsert (failures are the check's own business). */
+  afterInsert: (target: CommunityContentTarget) => Promise<void>;
+}
+
+/** Runs every check. Any throw denies; any 'held' verdict holds. */
+export async function checkCommunityContent(context: CommunityContentContext): Promise<CommunityContentDecision> {
+  let status: 'published' | 'held' = 'published';
+  const followUps: NonNullable<CommunityContentVerdict['afterInsert']>[] = [];
+  for (const check of [...contentChecks]) {
+    const verdict = await check(context);
+    if (verdict === undefined) continue;
+    if (verdict.status === 'held') status = 'held';
+    if (verdict.afterInsert !== undefined) followUps.push(verdict.afterInsert);
+  }
+  return {
+    status,
+    afterInsert: async (target) => {
+      for (const followUp of followUps) await followUp(target);
+    },
+  };
+}
 
 /** Registers a hook; returns a function that removes it (used by tests). Hooks run in registration order. */
 export function registerCommunityWriteHook(hook: CommunityWriteHook): () => void {
@@ -54,6 +129,7 @@ export async function requireCommunityWriter(
   supabase: SupabaseClient,
   userId: string,
   operation: CommunityWriteOperation,
+  requestId?: string,
 ): Promise<CommunityAuthorRow> {
   const author = await getAuthorByUserId(supabase, userId);
   if (author === null || author.terms_version === null) {
@@ -73,7 +149,7 @@ export async function requireCommunityWriter(
     });
   }
 
-  const context: CommunityWriteContext = { operation, userId, author, supabase };
+  const context: CommunityWriteContext = { operation, userId, author, supabase, requestId };
   for (const hook of [...writeHooks]) {
     await hook(context);
   }

@@ -22,6 +22,7 @@ import { registerCommunityNoticeRoutes } from './communityNotices.js';
 import { registerCommunityPollRoutes } from './communityPolls.js';
 import { registerCommunityFilterRoutes } from './communityFilters.js';
 import { registerCommunityAccessRoutes } from './communityAccess.js';
+import { registerCommunityModerationRoutes } from './communityModeration.js';
 
 /**
  * Everything under /api/v1 requires a valid Supabase Auth JWT — Home /
@@ -54,4 +55,5 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   await app.register(registerCommunityPollRoutes);
   await app.register(registerCommunityFilterRoutes);
   await app.register(registerCommunityAccessRoutes);
+  await app.register(registerCommunityModerationRoutes);
 }
