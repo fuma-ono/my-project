@@ -32,6 +32,10 @@ on:
       - "fx-event-analyzer-backend/**"
   workflow_dispatch: {}
 
+# D6: 読み取り専用の権限だけにする(checkout・キャッシュ・artifact のアップロードは contents: read で足りる)。
+permissions:
+  contents: read
+
 jobs:
   lint-typecheck-unit:
     runs-on: ubuntu-latest
@@ -194,17 +198,29 @@ jobs:
           npx vitest run tests/integration/ --testTimeout=30000 --hookTimeout=60000
           --reporter=default --reporter=json --outputFile.json=reports/integration.json
 
+      # 直列テスト(tests/integration-serial/ の 2 ファイル)。community_settings.write_mode(全体で 1 行)を書き換えるので、
+      # 必ず一般の統合 step の後・単独・直列(--no-file-parallelism)で走らせる。並列に走ると他テストの投稿が 503 になる。
+      # npm script test:integration:serial は package.json にある(--testTimeout=30000 --hookTimeout=60000 付き)。
+      # JSON レポートは reports/serial.json。skip 検出 step が読む。
+      - name: Integration tests - serial (community kill switch, moderation coverage)
+        # D8: 2 ファイル・各テスト 30 秒の上限。止まったときに job 全体の 25 分まで待たない。
+        timeout-minutes: 10
+        run: >-
+          npm run test:integration:serial --
+          --reporter=default --reporter=json --outputFile.json=reports/serial.json
+
       # skip が緑に見える問題を潰す。必須ファイルが「在る・passed が 1 以上・skipped 0・failed 0」でなければ job を失敗にする。
       # 各ファイルと合計の件数は ::notice / ::error の注釈に出す(公開 API の check-runs/{id}/annotations で認証なしに読める)。
       # 前の step が失敗しても(if: always())結果を出す。レポートが無ければ失敗。
-      # 必須ファイルは --require で渡す。W3 の統合テスト(B3 polls / B4 predictions / B9 filters)は merge 後にここへ追記する。
-      # 直列テスト(tests/integration-serial/)の step は、B5 が持ち込んだ後の W4b で足す。
+      # 必須ファイルは --require で渡す。統合 step(reports/integration.json)と直列 step(reports/serial.json)の両方を検査する。
+      # 片方が赤でももう片方の検査は実行し(rc 方式)、最後にまとめて失敗にする。
       - name: Fail if required community tests were skipped (skip detection)
         if: always()
         timeout-minutes: 2
         run: |
           rc=0
           node scripts/ci-check-skipped.mjs --report reports/integration.json             --require tests/integration/community-erase-structure.test.ts             --require tests/integration/community-constraints.test.ts             --require tests/integration/community-prediction-immutability.test.ts             --require tests/integration/community-schema-access.test.ts             --require tests/integration/community-posts.test.ts             --require tests/integration/community-comments.test.ts             --require tests/integration/community-reactions.test.ts             --require tests/integration/community-notices.test.ts             --require tests/integration/community-polls.test.ts             --require tests/integration/community-predictions.test.ts             --require tests/integration/community-filters.test.ts             --require tests/integration/community-moderation.test.ts             --require tests/integration/community-settings.test.ts             --require tests/integration/community-permissions.test.ts             --require tests/integration/community-consistency.test.ts             || rc=1
+          node scripts/ci-check-skipped.mjs --report reports/serial.json --require tests/integration-serial/community-kill-switch.test.ts --require tests/integration-serial/community-moderation-coverage.test.ts || rc=1
           exit $rc
 
       - name: Upload vitest JSON report
