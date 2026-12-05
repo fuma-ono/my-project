@@ -439,7 +439,16 @@ describe('community polls routes', () => {
       expect(response.statusCode).toBe(201);
       expect(db.poll_votes).toHaveLength(1);
     });
-    it.each(['muted', 'suspended', 'banned'])(
+    it('a muted author can vote (201) and the vote is stored', async () => {
+      const db = baseDb();
+      db.community_authors[0] = author(AUTHOR_ID, USER_ID, 'muted');
+      const { response } = await call(db, 'POST', `/community/polls/${POLL_OPEN}/vote`, {
+        option_id: opt(1, POLL_OPEN),
+      });
+      expect(response.statusCode).toBe(201);
+      expect(db.poll_votes).toHaveLength(1);
+    });
+    it.each(['suspended', 'banned'])(
       'plan A: a %s author gets 403 ACCOUNT_RESTRICTED and nothing is stored',
       async (status) => {
         const db = baseDb();

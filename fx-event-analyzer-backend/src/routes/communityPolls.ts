@@ -86,13 +86,14 @@ function parsePollId(raw: string): string {
 /**
  * Tentative plan A (HQ decision, W3): voting does NOT require terms consent and does not go through
  * requireCommunityWriter() (no write-guard hooks, no allow-list). The author row (poll_votes.voter_id) is created
- * lazily by B2's ensureAuthor() (auto display name, terms_version stays NULL). A user whose account is not 'active'
- * (muted / suspended / banned) is refused with 403 ACCOUNT_RESTRICTED, the reason B2 already uses.
+ * lazily by B2's ensureAuthor() (auto display name, terms_version stays NULL). A suspended or banned user is refused
+ * with 403 ACCOUNT_RESTRICTED, the reason B2 already uses. active and muted can vote (HQ decision, W4: muted is a
+ * posting restriction; voting is not posting).
  * Route class: NOT_STOPPED (communityRouteClasses.ts). Revisit when legal answers whether voting needs terms consent.
  */
 async function ensureVoterAuthorId(app: FastifyInstance, userId: string): Promise<string> {
   const author = await ensureAuthor(app.supabase, userId, generateDisplayName());
-  if (author.status !== 'active') {
+  if (author.status === 'suspended' || author.status === 'banned') {
     throw new ApiError('FORBIDDEN', 'Your community account is restricted.', { reason: 'ACCOUNT_RESTRICTED' });
   }
   return author.id;

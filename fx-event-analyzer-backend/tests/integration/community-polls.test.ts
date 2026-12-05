@@ -138,7 +138,18 @@ describe.skipIf(!integration)('community polls (integration)', () => {
     expect(authors.data).toHaveLength(1);
   });
 
-  it.each(['muted', 'suspended', 'banned'])(
+  it('a muted author can vote (201) and the vote is stored', async () => {
+    const poll = await createPoll();
+    const a = await voter();
+    const update = await ctx.serviceClient.from('community_authors').update({ status: 'muted' }).eq('id', a.authorId);
+    expect(update.error).toBeNull();
+    const res = await vote(a.headers, poll.id, poll.up);
+    expect(res.statusCode).toBe(201);
+    const rows = await ctx.serviceClient.from('poll_votes').select('id').eq('poll_id', poll.id);
+    expect(rows.data).toHaveLength(1);
+  });
+
+  it.each(['suspended', 'banned'])(
     'plan A: a %s author gets 403 ACCOUNT_RESTRICTED; no vote is stored',
     async (status) => {
       const poll = await createPoll();
