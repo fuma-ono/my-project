@@ -58,6 +58,10 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
     reason: 'Display name change; the owner must be able to fix an inappropriate name while paused.',
   },
   'POST /community/terms/accept': { class: 'NOT_STOPPED', reason: 'Records consent.' },
+  'PUT /community/me/notices/:id/read': {
+    class: 'NOT_STOPPED',
+    reason: 'Idempotent read receipt; creates no new content.',
+  },
 };
 
 export function routeKey(method: string, path: string): string {
