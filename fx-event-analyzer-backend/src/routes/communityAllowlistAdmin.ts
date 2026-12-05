@@ -18,7 +18,8 @@ import { addBetaMember, listBetaMembers, removeBetaMember } from '../repositorie
  * - DELETE /:user_id: removes (idempotent), audited the same way.
  * These routes only edit the allow-list; they never create posts or comments (class ADMIN, never stopped by write_mode).
  */
-const userIdSchema = z.string().uuid();
+// z.guid() (not z.string().uuid()): the allow-list user_id is profiles.id, which need not carry the RFC version bits (W2 precedent).
+const userIdSchema = z.guid();
 const addBodySchema = z
   .object({
     user_id: userIdSchema,
