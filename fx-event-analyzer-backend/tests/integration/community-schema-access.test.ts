@@ -41,8 +41,11 @@ describe.skipIf(!integration)('community tables: no client access, service_role 
       const result = await ctx.serviceClient.from(table).select('*', { head: true, count: 'exact' });
       expect(result.error, table).toBeNull();
     }
-    const mutes = await ctx.serviceClient.from('mutes').select('*', { head: true, count: 'exact' });
+    // 存在しないテーブルの確認は、HEAD ではなく GET で行う。postgrest-js は HEAD の失敗を error: null
+    // (status 204) として返すため、head: true だと「テーブルが無い」ことを検出できない。
+    const mutes = await ctx.serviceClient.from('mutes').select('*').limit(1);
     expect(mutes.error).not.toBeNull();
+    expect(mutes.data).toBeNull();
   });
 
   it('service_role reads and writes (select / update)', async () => {
