@@ -11,7 +11,7 @@ import {
   isReservedDisplayName,
 } from '../domain/communityPosts.js';
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 /** Trimmed, non-empty, at most `max` code points (what the DB CHECK counts). */
 export function communityText(max: number) {

@@ -77,7 +77,7 @@ describe.skipIf(!integration)('community: posts API', () => {
       fx_pair_id: USDJPY_FX_PAIR_ID,
       event_id: eventId,
     });
-    expect(created.statusCode).toBe(201);
+    expect(created.statusCode, `POST /community/posts -> ${created.statusCode} ${created.body}`).toBe(201);
     const post = created.json();
     expect(post).toMatchObject({
       state: 'PUBLISHED',
@@ -98,7 +98,8 @@ describe.skipIf(!integration)('community: posts API', () => {
       body: 'b',
       fx_pair_id: '00000000-0000-4000-8000-00000000dead',
     });
-    expect(unknownPair.statusCode).toBe(422);
+    expect(unknownPair.statusCode, unknownPair.body).toBe(422);
+    expect(unknownPair.json().error).toMatchObject({ code: 'VALIDATION_ERROR', reason: 'FX_PAIR_NOT_FOUND' });
   });
 
   it('keyset paging is stable for posts with the same created_at', async () => {

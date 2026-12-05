@@ -7,7 +7,8 @@ export const COMMUNITY_AUTHOR_ID = 'aaaaaaaa-0000-4000-8000-000000000001';
 export const OTHER_AUTHOR_ID = 'aaaaaaaa-0000-4000-8000-000000000002';
 export const POST_ID = 'bbbbbbbb-0000-4000-8000-000000000001';
 export const COMMENT_ID = 'cccccccc-0000-4000-8000-000000000001';
-export const FX_PAIR_ID = 'dddddddd-0000-4000-8000-000000000001';
+// seed.sql の USDJPY と同じ形(第 3 群が 0000 = RFC の版なし)。z.string().uuid() では拒否される形で、z.guid() で通ることを単体テストでも確かめる。
+export const FX_PAIR_ID = '20000000-0000-0000-0000-000000000001';
 export const EVENT_ID = 'eeeeeeee-0000-4000-8000-000000000001';
 
 export function authorRow(overrides: Partial<CommunityAuthorRow> = {}): CommunityAuthorRow {
