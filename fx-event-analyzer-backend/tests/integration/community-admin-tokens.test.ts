@@ -248,10 +248,16 @@ describe.skipIf(!integration)('community: admin roles (delegate token, audit log
   });
 
   it('expiry: an expired token is 401 (even if not revoked)', async () => {
-    await ctx.serviceClient
+    // The table has check (expires_at > created_at): moving only expires_at into the past is rejected (and the error
+    // was ignored, so the token stayed valid and the call below returned 200). Move created_at back first, in the same update.
+    const expired = await ctx.serviceClient
       .from('community_admin_tokens')
-      .update({ expires_at: new Date(Date.now() - 1000).toISOString() })
+      .update({
+        created_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+        expires_at: new Date(Date.now() - 1000).toISOString(),
+      })
       .eq('id', tokenId);
+    expect(expired.error).toBeNull();
     expect((await call('GET', '/community/reports', delegate())).statusCode).toBe(401);
     // an expired, unrevoked token does not block a new one (it is retired first)
     const again = await call('POST', '/community/tokens', owner, { label: 'helper-2' });
