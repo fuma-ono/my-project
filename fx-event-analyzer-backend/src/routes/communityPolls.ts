@@ -6,8 +6,10 @@ import {
   type PollPublicStatus,
   type PollResults,
 } from '../domain/communityPolls.js';
+import { generateDisplayName } from '../domain/communityPosts.js';
 import { formatIsoSeconds } from '../domain/notifications.js';
 import { ApiError } from '../errors/ApiError.js';
+import { ensureAuthor } from '../repositories/communityPostsRepository.js';
 import {
   countVotesByOption,
   findAuthorId,
@@ -82,19 +84,18 @@ function parsePollId(raw: string): string {
 }
 
 /**
- * TEMPORARY (B3): voting needs a community_authors row (poll_votes.voter_id). Until B2's lazy author creation
- * (ensure-author helper, auto display name per K7) exists, a user without a row gets 403 COMMUNITY_AUTHOR_REQUIRED.
- * TODO('switch to ensureCommunityAuthor from B2 at integration'): replace the body of this function only, so that
- * every signed-in user can vote (K1-1b). The 403 test in tests/routes/communityPolls.test.ts must then be flipped.
+ * Tentative plan A (HQ decision, W3): voting does NOT require terms consent and does not go through
+ * requireCommunityWriter() (no write-guard hooks, no allow-list). The author row (poll_votes.voter_id) is created
+ * lazily by B2's ensureAuthor() (auto display name, terms_version stays NULL). A user whose account is not 'active'
+ * (muted / suspended / banned) is refused with 403 ACCOUNT_RESTRICTED, the reason B2 already uses.
+ * Route class: NOT_STOPPED (communityRouteClasses.ts). Revisit when legal answers whether voting needs terms consent.
  */
-async function requireAuthorForVote(app: FastifyInstance, userId: string): Promise<string> {
-  const authorId = await findAuthorId(app.supabase, userId);
-  if (authorId === null) {
-    throw new ApiError('FORBIDDEN', 'A community profile is required to vote.', {
-      reason: 'COMMUNITY_AUTHOR_REQUIRED',
-    });
+async function ensureVoterAuthorId(app: FastifyInstance, userId: string): Promise<string> {
+  const author = await ensureAuthor(app.supabase, userId, generateDisplayName());
+  if (author.status !== 'active') {
+    throw new ApiError('FORBIDDEN', 'Your community account is restricted.', { reason: 'ACCOUNT_RESTRICTED' });
   }
-  return authorId;
+  return author.id;
 }
 
 /**
@@ -154,7 +155,7 @@ export function registerCommunityPollRoutes(app: FastifyInstance): void {
     const options = await listOptions(app.supabase, [pollId]);
     if (!options.some((o) => o.id === body.option_id)) throw ApiError.notFound('Poll option not found.');
 
-    const authorId = await requireAuthorForVote(app, request.user!.id);
+    const authorId = await ensureVoterAuthorId(app, request.user!.id);
     await insertVote(app.supabase, pollId, authorId, body.option_id);
 
     reply.status(201);

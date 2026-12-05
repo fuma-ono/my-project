@@ -6,6 +6,7 @@ import { loadEnv } from '../../src/config/env.js';
 import { buildPollResults, pollPublicStatus, resultsVisible } from '../../src/domain/communityPolls.js';
 
 const USER_ID = '11111111-2222-3333-4444-555555555555';
+const NO_AUTHOR_USER_ID = '77777777-2222-3333-4444-555555555555';
 const OTHER_USER_ID = '99999999-2222-3333-4444-555555555555';
 const AUTHOR_ID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const OTHER_AUTHOR_ID = 'aaaaaaaa-0000-4000-8000-000000000002';
@@ -55,8 +56,24 @@ interface Db {
   polls: ReturnType<typeof poll>[];
   poll_options: { id: string; poll_id: string; label: string; position: number }[];
   poll_votes: { id: string; poll_id: string; voter_id: string; option_id: string }[];
-  community_authors: { id: string; user_id: string }[];
+  community_authors: {
+    id: string;
+    user_id: string;
+    display_name: string;
+    status: string;
+    terms_version: number | null;
+    terms_accepted_at: string | null;
+  }[];
 }
+
+const author = (id: string, user_id: string, status = 'active') => ({
+  id,
+  user_id,
+  display_name: 'Trader 1',
+  status,
+  terms_version: null,
+  terms_accepted_at: null,
+});
 
 function baseDb(): Db {
   const polls = [
@@ -74,10 +91,7 @@ function baseDb(): Db {
       { id: opt(2, p.id), poll_id: p.id, label: 'Down', position: 1 },
     ]),
     poll_votes: [],
-    community_authors: [
-      { id: AUTHOR_ID, user_id: USER_ID },
-      { id: OTHER_AUTHOR_ID, user_id: OTHER_USER_ID },
-    ],
+    community_authors: [author(AUTHOR_ID, USER_ID), author(OTHER_AUTHOR_ID, OTHER_USER_ID)],
   };
 }
 
@@ -117,6 +131,13 @@ function fakeDb(db: Db, log: { selectedVoteColumns: string[] }): SupabaseClient 
         return chain;
       },
       maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
+      // ensureAuthor(): upsert on user_id with ignoreDuplicates (an existing row is left untouched).
+      upsert: (row: { user_id: string; display_name: string }) => {
+        if (!db.community_authors.some((a) => a.user_id === row.user_id)) {
+          db.community_authors.push({ ...author(`new-author-${db.community_authors.length}`, row.user_id), ...row });
+        }
+        return Promise.resolve({ error: null });
+      },
       insert: (row: Record<string, string>) => {
         if (db.poll_votes.some((v) => v.poll_id === row.poll_id && v.voter_id === row.voter_id)) {
           return Promise.resolve({ error: { code: '23505', message: 'duplicate' } });
@@ -385,8 +406,12 @@ describe('community polls routes', () => {
       expect(post.response.statusCode).toBe(401);
       expect(db.poll_votes).toHaveLength(0);
     });
-    it('TEMPORARY (flip at B2 integration): a user without a community author row cannot vote (403) but can read', async () => {
+    it('plan A: a user without an author row can read without creating one, then vote (201) and gets a terms-less row', async () => {
       const db = baseDb();
+      const read = await call(db, 'GET', `/community/polls/${POLL_OPEN}`, undefined, 'no-author-token');
+      expect(read.response.statusCode).toBe(200);
+      expect(read.body.my_option_id).toBeNull();
+      expect(db.community_authors).toHaveLength(2);
       const vote = await call(
         db,
         'POST',
@@ -394,11 +419,51 @@ describe('community polls routes', () => {
         { option_id: opt(1, POLL_OPEN) },
         'no-author-token',
       );
-      expect(vote.response.statusCode).toBe(403);
-      expect(vote.body.error.reason).toBe('COMMUNITY_AUTHOR_REQUIRED');
-      const read = await call(db, 'GET', `/community/polls/${POLL_OPEN}`, undefined, 'no-author-token');
-      expect(read.response.statusCode).toBe(200);
-      expect(read.body.my_option_id).toBeNull();
+      expect(vote.response.statusCode).toBe(201);
+      expect(vote.body.my_option_id).toBe(opt(1, POLL_OPEN));
+      const created = db.community_authors.find((a) => a.user_id === NO_AUTHOR_USER_ID);
+      expect(created).toBeDefined();
+      expect(created?.terms_version).toBeNull();
+      expect(created?.terms_accepted_at).toBeNull();
+      expect(created?.status).toBe('active');
+      expect(created?.display_name.length).toBeGreaterThan(0);
+      expect(db.poll_votes).toHaveLength(1);
+      expect(db.poll_votes[0]?.voter_id).toBe(created?.id);
+    });
+    it('plan A: an existing author who has not accepted the terms can vote (no terms check)', async () => {
+      const db = baseDb();
+      expect(db.community_authors[0]?.terms_version).toBeNull();
+      const { response } = await call(db, 'POST', `/community/polls/${POLL_OPEN}/vote`, {
+        option_id: opt(1, POLL_OPEN),
+      });
+      expect(response.statusCode).toBe(201);
+      expect(db.poll_votes).toHaveLength(1);
+    });
+    it.each(['muted', 'suspended', 'banned'])(
+      'plan A: a %s author gets 403 ACCOUNT_RESTRICTED and nothing is stored',
+      async (status) => {
+        const db = baseDb();
+        db.community_authors[0] = author(AUTHOR_ID, USER_ID, status);
+        const { response, body } = await call(db, 'POST', `/community/polls/${POLL_OPEN}/vote`, {
+          option_id: opt(1, POLL_OPEN),
+        });
+        expect(response.statusCode).toBe(403);
+        expect(body.error.code).toBe('FORBIDDEN');
+        expect(body.error.reason).toBe('ACCOUNT_RESTRICTED');
+        expect(db.poll_votes).toHaveLength(0);
+      },
+    );
+    it('plan A: a vote on a missing poll does not create an author row', async () => {
+      const db = baseDb();
+      const { response } = await call(
+        db,
+        'POST',
+        `/community/polls/${MISSING}/vote`,
+        { option_id: opt(1, POLL_OPEN) },
+        'no-author-token',
+      );
+      expect(response.statusCode).toBe(404);
+      expect(db.community_authors).toHaveLength(2);
     });
   });
 });

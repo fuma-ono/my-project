@@ -104,6 +104,55 @@ describe.skipIf(!integration)('community polls (integration)', () => {
     expect(rows.data).toHaveLength(1);
   });
 
+  // 暫定案 A(W3): 投票は規約同意なし。作者行がなければ ensureAuthor が作る(terms_version は NULL のまま)。
+  it('plan A: a user with no author row votes (201); the author row is created without terms consent', async () => {
+    const poll = await createPoll();
+    const user = await createTestUser(ctx);
+    const headers = { authorization: `Bearer ${user.accessToken}` };
+    const res = await vote(headers, poll.id, poll.up);
+    expect(res.statusCode).toBe(201);
+    const author = await ctx.serviceClient
+      .from('community_authors')
+      .select('id, status, terms_version, terms_accepted_at')
+      .eq('user_id', user.id)
+      .single();
+    expect(author.error).toBeNull();
+    expect(author.data?.status).toBe('active');
+    expect(author.data?.terms_version).toBeNull();
+    expect(author.data?.terms_accepted_at).toBeNull();
+    const rows = await ctx.serviceClient.from('poll_votes').select('voter_id').eq('poll_id', poll.id);
+    expect(rows.data).toEqual([{ voter_id: author.data?.id }]);
+  });
+
+  it('plan A: concurrent first votes from a user with no author row: one 201, the rest 409, one author row', async () => {
+    const poll = await createPoll();
+    const user = await createTestUser(ctx);
+    const headers = { authorization: `Bearer ${user.accessToken}` };
+    const results = await Promise.all([
+      vote(headers, poll.id, poll.up),
+      vote(headers, poll.id, poll.down),
+      vote(headers, poll.id, poll.up),
+    ]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([201, 409, 409]);
+    const authors = await ctx.serviceClient.from('community_authors').select('id').eq('user_id', user.id);
+    expect(authors.data).toHaveLength(1);
+  });
+
+  it.each(['muted', 'suspended', 'banned'])(
+    'plan A: a %s author gets 403 ACCOUNT_RESTRICTED; no vote is stored',
+    async (status) => {
+      const poll = await createPoll();
+      const a = await voter();
+      const update = await ctx.serviceClient.from('community_authors').update({ status }).eq('id', a.authorId);
+      expect(update.error).toBeNull();
+      const res = await vote(a.headers, poll.id, poll.up);
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.reason).toBe('ACCOUNT_RESTRICTED');
+      const rows = await ctx.serviceClient.from('poll_votes').select('id').eq('poll_id', poll.id);
+      expect(rows.data).toHaveLength(0);
+    },
+  );
+
   it('concurrent votes from the same user: exactly one succeeds', async () => {
     const poll = await createPoll();
     const a = await voter();

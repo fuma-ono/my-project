@@ -63,6 +63,12 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
     class: 'NOT_STOPPED',
     reason: 'Idempotent read receipt; creates no new content.',
   },
+  'POST /community/polls/:id/vote': {
+    class: 'NOT_STOPPED',
+    reason:
+      'An official-poll vote is not user-authored content (one vote per poll, no text). Tentative plan A: no terms consent, ' +
+      'not behind requireCommunityWriter(); the author row is created by ensureAuthor and a non-active author gets 403 ACCOUNT_RESTRICTED.',
+  },
 };
 
 export function routeKey(method: string, path: string): string {
