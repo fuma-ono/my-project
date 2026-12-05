@@ -203,6 +203,8 @@ jobs:
       # npm script test:integration:serial は package.json にある(--testTimeout=30000 --hookTimeout=60000 付き)。
       # JSON レポートは reports/serial.json。skip 検出 step が読む。
       - name: Integration tests - serial (community kill switch, moderation coverage)
+        # 一般の統合 step が赤でも直列の結果を取る(skip 検出が serial.json を読むため。DB の stack は後の Stop step まで生きている)。
+        if: always()
         # D8: 2 ファイル・各テスト 30 秒の上限。止まったときに job 全体の 25 分まで待たない。
         timeout-minutes: 10
         run: >-
