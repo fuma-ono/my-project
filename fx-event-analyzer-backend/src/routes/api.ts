@@ -21,7 +21,6 @@ import { registerCommunityPostRoutes } from './communityPosts.js';
 import { registerCommunityNoticeRoutes } from './communityNotices.js';
 import { registerCommunityPollRoutes } from './communityPolls.js';
 import { registerCommunityFilterRoutes } from './communityFilters.js';
-import { registerCommunityAccessRoutes } from './communityAccess.js';
 import { registerCommunityModerationRoutes } from './communityModeration.js';
 
 /**
@@ -54,6 +53,8 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   await app.register(registerCommunityNoticeRoutes);
   await app.register(registerCommunityPollRoutes);
   await app.register(registerCommunityFilterRoutes);
-  await app.register(registerCommunityAccessRoutes);
+  // registerCommunityAccessRoutes (B10a skeleton, communityAccess.ts) is NOT registered in W4: B5's registerCommunityModerationRoutes
+  // already serves GET /community/me/access (kill switch + account state), and registering both makes Fastify refuse to start
+  // (duplicate route). B10b (W5) replaces communityAccess.ts with the merged handler and registers it after the moderation routes.
   await app.register(registerCommunityModerationRoutes);
 }

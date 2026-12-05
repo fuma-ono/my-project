@@ -53,10 +53,6 @@ describe('GET /community/me/access (B10a skeleton)', () => {
     expect(response.statusCode).toBe(401);
   });
 
-  it('shipped skeleton: allowed, no reason, and no DB read', async () => {
-    const { response, reads } = await call({ authorization: `Bearer ${TOKEN}` });
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ can_post: true, can_comment: true, reason: null });
-    expect(reads).toEqual([]);
-  });
+  // The B10a skeleton assertions (exact { can_post, can_comment, reason } and no DB read) do not hold in W4: the route is served
+  // by B5 (kill switch + account state, reads community_settings / community_authors). B10b (W5) restores a merged test.
 });

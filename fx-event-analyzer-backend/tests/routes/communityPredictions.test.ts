@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { registerCommunityWriteHook } from '../../src/authorization/community.js';
 import { loadEnv } from '../../src/config/env.js';
 import { ApiError } from '../../src/errors/ApiError.js';
+import * as moderationRepo from '../../src/repositories/communityModerationRepository.js';
 import * as repo from '../../src/repositories/communityPostsRepository.js';
 import {
   allKeys,
@@ -37,6 +38,13 @@ vi.mock('../../src/auth/jwt.js', async (importOriginal) => {
   };
 });
 vi.mock('../../src/repositories/communityPostsRepository.js');
+vi.mock('../../src/repositories/communityModerationRepository.js');
+// The kill switch (B5) is registered into the write guard by the app; these tests run with writes open.
+vi.mock('../../src/repositories/communitySettingsRepository.js', () => ({
+  WRITE_MODE_KEY: 'write_mode',
+  readWriteModeSetting: () => Promise.resolve('open'),
+  changeWriteMode: () => Promise.resolve(null),
+}));
 
 // The first import of the app loads the whole route graph, which can exceed the default 5 s test timeout.
 beforeAll(async () => {
@@ -98,6 +106,10 @@ function eventAt(minutesFromNow: number, overrides: Record<string, unknown> = {}
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // B5's filter (registered by the app) reads its vocabulary and the author's recent texts: nothing matches here.
+  vi.mocked(moderationRepo.loadFilterVocabulary).mockResolvedValue({ ngWords: [], urlAllow: [] });
+  vi.mocked(moderationRepo.listRecentAuthorTexts).mockResolvedValue([]);
+  vi.mocked(moderationRepo.recordHoldAction).mockResolvedValue(undefined);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   m.getAuthorByUserId.mockResolvedValue(authorRow());
@@ -136,6 +148,7 @@ describe('POST /community/posts with a prediction', () => {
       fxPairId: FX_PAIR_ID,
       eventId: EVENT_ID,
       prediction: { direction: 'UP', window_minutes: 30 },
+      status: 'published', // B5: the content check's decision is always passed on
     });
   });
 
