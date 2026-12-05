@@ -2,7 +2,7 @@ import Foundation
 
 // 『みんなの分析』Phase 1 I4(通報・ブロック): API の値と DTO。
 // B5(fx-community-p1-b5 の routes/communityModeration.ts・schemas/communityModeration.ts)の実装を読み取りで確認した形。
-// B5 は統合ブランチ未反映のため、統合後にもう一度突き合わせる。
+// B5 の route・スキーマは統合ブランチ(backend の W4)に反映済み。W7 の準備で backend の応答の形と突き合わせた(w7_prep_plan.txt)。実 API との decode は未確認。
 // JSONDecoder の既定(キー変換なし)に合わせ、snake_case は CodingKeys で明示する。
 
 /// 通報の理由 6 種。raw value は API の値(POST /community/reports の reason。B5 の DoD)。

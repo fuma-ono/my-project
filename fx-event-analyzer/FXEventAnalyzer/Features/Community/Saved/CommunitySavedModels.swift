@@ -4,7 +4,7 @@ import Foundation
 // domain/communityPosts.ts の toCommunityPostItem を読み取りで確認した形)。
 // 公開・確認中の投稿は全項目、非表示・削除済みは枠(id・state・created_at)だけが返る。
 // 価格・チャートの項目は存在しない(attachments は常に空配列。ここでは読まない)。
-// 注意: B2 の応答は B2 のブランチ上の実装で、統合ブランチへは未反映。実際の応答と突き合わせるまで【仮】。
+// 注意: B2 の応答は統合ブランチ(backend の W2)に反映済み。W7 の準備で backend の応答の形と突き合わせた(w7_prep_plan.txt)。実 API との decode は未確認のため、画面の最終仕様まで【仮】。
 
 /// 投稿の表示状態。知らない値は `.unknown`(将来の追加で壊れないように)。
 enum CommunitySavedItemState: String, Decodable, Equatable {
