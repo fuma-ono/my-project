@@ -13,3 +13,6 @@ supabase/.temp/
 
 # npm run eval:providers output (may contain licensed provider data — never commit)
 eval-reports/
+
+# CI vitest JSON reports (generated in CI only)
+reports/
