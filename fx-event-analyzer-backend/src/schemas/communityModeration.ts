@@ -9,7 +9,8 @@ import { DEFAULT_TOKEN_TTL_DAYS, MAX_RESTRICT_DAYS, MAX_TOKEN_TTL_DAYS } from '.
 import { WRITE_MODES } from '../domain/communityWriteMode.js';
 import { charLength } from '../domain/communityPosts.js';
 
-const uuid = z.string().uuid();
+// z.guid() (not z.string().uuid()): seed / DEV ids lack the RFC version bits and would be rejected (W2 precedent).
+const uuid = z.guid();
 
 const note = z
   .string()
