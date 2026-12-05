@@ -1,0 +1,251 @@
+import { formatIsoSeconds } from './notifications.js';
+
+/**
+ * Community posts: pure functions only (limits, visibility/state mapping, cursors, response shaping).
+ * No DB access, no price/chart data anywhere. Predictions are direction + exact event + pair + window only
+ * and are never evaluated here (status is always "UNVERIFIED"). Design: design_v2_data.txt B / D(b) DC-4.
+ */
+
+/** Character limits. Must match community_limit() in 20261202000001_community_core.sql (the DB CHECKs). */
+export const COMMUNITY_TITLE_MAX_CHARS = 40;
+export const COMMUNITY_BODY_MAX_CHARS = 400;
+export const COMMUNITY_COMMENT_MAX_CHARS = 200;
+export const COMMUNITY_DISPLAY_NAME_MAX_CHARS = 24;
+
+/** Rate limits passed to community_insert_post / community_insert_comment (null = no limit). Settings values (B.3 / B.4). */
+export const COMMUNITY_POST_LIMITS = {
+  maxPerDay: 5,
+  maxPredictionsPerDay: 3,
+  cooldownSeconds: 60,
+} as const;
+export const COMMUNITY_COMMENT_LIMITS = {
+  maxPerDay: 30,
+  maxPerMinute: 10,
+  cooldownSeconds: 15,
+} as const;
+
+/** Edit window (B.2 plan b): the body may be edited for this long after posting. Prediction fields are never editable. */
+export const COMMUNITY_EDIT_WINDOW_MINUTES = 15;
+
+export const COMMUNITY_PAGE_DEFAULT_LIMIT = 10;
+export const COMMUNITY_PAGE_MAX_LIMIT = 20;
+
+/** Posts and comments share the same status vocabulary (see the B1 migration). */
+export type CommunityContentStatus = 'published' | 'held' | 'restricted' | 'hidden' | 'deleted_by_author' | 'removed';
+
+/** What a viewer is told about a post/comment. Everything except PUBLISHED / HELD is a "frame" (no body, no author). */
+export type CommunityContentState = 'PUBLISHED' | 'HELD' | 'MODERATED' | 'UNDER_REVIEW' | 'DELETED_BY_AUTHOR';
+
+/**
+ * Maps the stored status to the state a viewer sees. held is visible only to its author (null for everyone else =
+ * not found). hidden / removed look the same from outside (MODERATED); restricted = auto-restricted by reports.
+ */
+export function contentStateFor(status: CommunityContentStatus, isOwn: boolean): CommunityContentState | null {
+  switch (status) {
+    case 'published':
+      return 'PUBLISHED';
+    case 'held':
+      return isOwn ? 'HELD' : null;
+    case 'restricted':
+      return 'UNDER_REVIEW';
+    case 'hidden':
+    case 'removed':
+      return 'MODERATED';
+    case 'deleted_by_author':
+      return 'DELETED_BY_AUTHOR';
+  }
+}
+
+/** Number of code points, which is what Postgres char_length() counts (not UTF-16 units). */
+export function charLength(value: string): number {
+  return [...value].length;
+}
+
+/** Display names that look like the operator (impersonation). Substring match on the lower-cased name. */
+const RESERVED_NAME_PARTS = ['admin', 'official', 'moderator', 'support', '運営', '公式', '管理者', '事務局'];
+
+export function isReservedDisplayName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return RESERVED_NAME_PARTS.some((part) => lower.includes(part));
+}
+
+/** Initial auto-generated display name ("ユーザー" + 4 digits). `random` is injectable for tests. */
+export function generateDisplayName(random: () => number = Math.random): string {
+  const n = Math.floor(random() * 10000);
+  return `ユーザー${String(n).padStart(4, '0')}`;
+}
+
+// ---------------------------------------------------------------------------
+// Cursor paging: (created_at, id) keyset. created_at is kept as the exact string the DB returned
+// (microsecond precision) so the next page boundary is exact; it is never round-tripped through Date.
+// ---------------------------------------------------------------------------
+
+export interface CommunityCursor {
+  createdAt: string;
+  id: string;
+}
+
+const CURSOR_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function encodeCursor(cursor: CommunityCursor): string {
+  return Buffer.from(JSON.stringify({ c: cursor.createdAt, i: cursor.id }), 'utf8').toString('base64url');
+}
+
+/** null when the cursor is malformed (the route turns that into 422). */
+export function decodeCursor(value: string): CommunityCursor | null {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const { c, i } = parsed as { c?: unknown; i?: unknown };
+    if (typeof c !== 'string' || typeof i !== 'string') return null;
+    if (!CURSOR_TIMESTAMP.test(c) || !UUID.test(i)) return null;
+    return { createdAt: c, id: i };
+  } catch {
+    return null;
+  }
+}
+
+/** Keyset page from `limit + 1` fetched rows: the extra row only tells whether there is a next page. */
+export function pageOf<T extends { created_at: string; id: string }>(
+  rows: readonly T[],
+  limit: number,
+): { items: T[]; nextCursor: string | null } {
+  const items = rows.slice(0, limit);
+  const last = items[items.length - 1];
+  const nextCursor = rows.length > limit && last ? encodeCursor({ createdAt: last.created_at, id: last.id }) : null;
+  return { items, nextCursor };
+}
+
+// ---------------------------------------------------------------------------
+// Response shaping
+// ---------------------------------------------------------------------------
+
+export interface CommunityAuthorSummary {
+  id: string;
+  handle: string | null;
+  display_name: string;
+}
+
+/** A posts row with its joins, as the repository returns it. */
+export interface CommunityPostRow {
+  id: string;
+  author_id: string;
+  kind: 'ANALYSIS' | 'PREDICTION';
+  title: string;
+  body: string;
+  status: CommunityContentStatus;
+  fx_pair_id: string | null;
+  event_id: string | null;
+  like_count: number;
+  comment_count: number;
+  save_count: number;
+  created_at: string;
+  edited_at: string | null;
+  author: CommunityAuthorSummary | null;
+  fx_pair: { id: string; symbol: string } | null;
+  event: {
+    id: string;
+    release_datetime: string;
+    indicator: { name: string; display_name: string | null } | null;
+  } | null;
+  prediction: { direction: 'UP' | 'DOWN'; window_minutes: 15 | 30 | 60 } | null;
+}
+
+export interface CommunityViewerPostFlags {
+  likedPostIds: ReadonlySet<string>;
+  savedPostIds: ReadonlySet<string>;
+}
+
+export interface CommunityFrameItem {
+  id: string;
+  state: Exclude<CommunityContentState, 'PUBLISHED' | 'HELD'>;
+  created_at: string;
+}
+
+export function toIso(value: string): string {
+  return formatIsoSeconds(new Date(value));
+}
+
+/** null = the viewer must get 404 (someone else's held post). Frames carry no body and no author. */
+export function toCommunityPostItem(
+  row: CommunityPostRow,
+  viewerAuthorId: string | null,
+  flags: CommunityViewerPostFlags,
+) {
+  const isOwn = viewerAuthorId !== null && row.author_id === viewerAuthorId;
+  const state = contentStateFor(row.status, isOwn);
+  if (state === null) return null;
+  if (state !== 'PUBLISHED' && state !== 'HELD') {
+    const frame: CommunityFrameItem = { id: row.id, state, created_at: toIso(row.created_at) };
+    return frame;
+  }
+  return {
+    id: row.id,
+    state,
+    kind: row.kind,
+    title: row.title,
+    body: row.body,
+    author: row.author ? { id: row.author.id, handle: row.author.handle, display_name: row.author.display_name } : null,
+    is_mine: isOwn,
+    fx_pair: row.fx_pair ? { id: row.fx_pair.id, symbol: row.fx_pair.symbol } : null,
+    event: row.event
+      ? {
+          id: row.event.id,
+          name: row.event.indicator?.display_name ?? row.event.indicator?.name ?? null,
+          release_date: toIso(row.event.release_datetime),
+        }
+      : null,
+    prediction: row.prediction
+      ? {
+          direction: row.prediction.direction,
+          window_minutes: row.prediction.window_minutes,
+          status: 'UNVERIFIED' as const,
+        }
+      : null,
+    like_count: row.like_count,
+    comment_count: row.comment_count,
+    save_count: row.save_count,
+    liked_by_me: flags.likedPostIds.has(row.id),
+    saved_by_me: flags.savedPostIds.has(row.id),
+    created_at: toIso(row.created_at),
+    edited_at: row.edited_at === null ? null : toIso(row.edited_at),
+    // Phase 1: never any chart / image / price attachment.
+    attachments: [] as never[],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Comments (one level only: no replies, no likes on comments in phase 1)
+// ---------------------------------------------------------------------------
+
+/** A comments row with its author, as the repository returns it. */
+export interface CommunityCommentRow {
+  id: string;
+  post_id: string;
+  author_id: string;
+  body: string;
+  status: CommunityContentStatus;
+  created_at: string;
+  author: CommunityAuthorSummary | null;
+}
+
+/** null = the viewer must not see it at all (someone else's held comment). Frames carry no body and no author. */
+export function toCommunityCommentItem(row: CommunityCommentRow, viewerAuthorId: string | null) {
+  const isOwn = viewerAuthorId !== null && row.author_id === viewerAuthorId;
+  const state = contentStateFor(row.status, isOwn);
+  if (state === null) return null;
+  if (state !== 'PUBLISHED' && state !== 'HELD') {
+    const frame: CommunityFrameItem = { id: row.id, state, created_at: toIso(row.created_at) };
+    return frame;
+  }
+  return {
+    id: row.id,
+    post_id: row.post_id,
+    state,
+    body: row.body,
+    author: row.author ? { id: row.author.id, handle: row.author.handle, display_name: row.author.display_name } : null,
+    is_mine: isOwn,
+    created_at: toIso(row.created_at),
+  };
+}
