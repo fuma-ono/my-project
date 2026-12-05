@@ -288,3 +288,86 @@ describe('uniqueness, rollback switch and the write guard', () => {
     expect(m.insertPost).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * B4 x B5 (W4): a prediction post together with B5's moderation states. Predictions stay off by default (W3), a held
+ * prediction keeps its prediction and is only visible to its author, and a hidden / removed one is a bare frame
+ * (no body, no author, no prediction) in the detail and in the list.
+ */
+describe('predictions with B5 moderation states', () => {
+  async function get(url: string) {
+    const { buildApp } = await import('../../src/app.js');
+    const app = buildApp({
+      env: loadEnv({ SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SERVICE_ROLE_KEY: 'service-role-key' }),
+      supabase: {} as unknown as SupabaseClient,
+      logger: false,
+    });
+    apps.push(app);
+    await app.ready();
+    return app.inject({ method: 'GET', url: `/api/v1${url}`, headers: { authorization: `Bearer ${TOKEN}` } });
+  }
+  const prediction = { direction: 'UP', window_minutes: 30 } as const;
+
+  it('predictions stay OFF by default even with B5 registered (422 PREDICTIONS_DISABLED, nothing written)', async () => {
+    const { buildApp } = await import('../../src/app.js');
+    const app = buildApp({
+      env: loadEnv({ SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SERVICE_ROLE_KEY: 'service-role-key' }),
+      supabase: {} as unknown as SupabaseClient,
+      logger: false,
+    });
+    apps.push(app);
+    await app.ready();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/community/posts',
+      headers: { authorization: `Bearer ${TOKEN}` },
+      payload: valid,
+    });
+    expect(response.statusCode).toBe(422);
+    expect(response.json<{ error: { reason: string } }>().error.reason).toBe('PREDICTIONS_DISABLED');
+    expect(m.insertPost).not.toHaveBeenCalled();
+  });
+
+  it('a prediction post that the content check holds is created held (202) and keeps its prediction', async () => {
+    vi.mocked(moderationRepo.loadFilterVocabulary).mockResolvedValue({ ngWords: ['ばか'], urlAllow: [] });
+    m.getPostById.mockResolvedValue(
+      postRow({ author_id: COMMUNITY_AUTHOR_ID, kind: 'PREDICTION', status: 'held', prediction }),
+    );
+    const response = await call({ ...valid, body: 'ばかな予想' });
+    expect(response.statusCode).toBe(202);
+    expect(m.insertPost).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: 'held', prediction: { direction: 'UP', window_minutes: 30 } }),
+    );
+    expect(response.json()).toMatchObject({ state: 'HELD', kind: 'PREDICTION', prediction: { status: 'UNVERIFIED' } });
+  });
+
+  it('the validation order is unchanged: an unknown event is 422 EVENT_NOT_FOUND before any prediction check', async () => {
+    m.eventExists.mockResolvedValue(false);
+    const response = await call(valid);
+    expect(response.statusCode).toBe(422);
+    expect(m.getPredictionEventFacts).not.toHaveBeenCalled();
+    expect(m.insertPost).not.toHaveBeenCalled();
+  });
+
+  it.each(['hidden', 'removed'] as const)('a %s prediction post is a bare frame in the detail', async (status) => {
+    m.getPostById.mockResolvedValue(postRow({ kind: 'PREDICTION', status, prediction }));
+    const response = await get(`/community/posts/${POST_ID}`);
+    expect(response.statusCode).toBe(200);
+    const json = response.json<Record<string, unknown>>();
+    expect(json).toEqual({ id: POST_ID, state: 'MODERATED', created_at: expect.any(String) });
+    expect(Object.keys(json)).not.toContain('prediction');
+  });
+
+  it('a hidden prediction post is a bare frame in the list, next to a published one with its prediction', async () => {
+    m.listPosts.mockResolvedValue([
+      postRow({ id: POST_ID, kind: 'PREDICTION', status: 'hidden', prediction }),
+      postRow({ id: '22222222-2222-4222-8222-222222222222', kind: 'PREDICTION', status: 'published', prediction }),
+    ]);
+    const response = await get('/community/posts');
+    expect(response.statusCode).toBe(200);
+    const items = response.json<{ items: Record<string, unknown>[] }>().items;
+    expect(items[0]).toEqual({ id: POST_ID, state: 'MODERATED', created_at: expect.any(String) });
+    expect(items[1]).toMatchObject({ state: 'PUBLISHED', kind: 'PREDICTION', prediction: { direction: 'UP' } });
+  });
+});
