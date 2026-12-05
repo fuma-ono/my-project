@@ -531,6 +531,12 @@ grant execute on function community_revoke_admin_token(uuid, text, text) to serv
 revoke all on function community_purge_old_audit_log() from public, anon, authenticated;
 grant execute on function community_purge_old_audit_log() to service_role;
 
+-- trigger 関数 3 つ(security invoker)も 0001 の community_reject_mutation と同じく revoke する(grant は付けない)。
+-- trigger の発火時は呼び出し側の EXECUTE を確認しないので、revoke しても追記専用・既定値の trigger は動く。
+revoke all on function community_moderation_actor_defaults() from public, anon, authenticated;
+revoke all on function community_moderation_actions_append_only() from public, anon, authenticated;
+revoke all on function community_admin_access_log_append_only() from public, anon, authenticated;
+
 -- ---------------------------------------------------------------------------
 -- down 用 SQL(DEV に適用した後にだけ使う。この migration のファイルには含めない):
 --   drop function if exists community_purge_old_audit_log();
@@ -542,5 +548,6 @@ grant execute on function community_purge_old_audit_log() to service_role;
 --   alter table community_authors drop column if exists restricted_until;
 --   drop table if exists admin_access_log;  drop table if exists community_admin_tokens;
 --   drop trigger の 4 つ、drop function community_moderation_actions_append_only / community_admin_access_log_append_only / community_moderation_actor_defaults
+--   (3 つの trigger 関数の revoke の戻しは不要: drop function でそのまま消える。関数を残す場合だけ grant execute … to public で戻す)
 --   alter table moderation_actions drop column actor_kind, actor_ref, before_status, after_status, request_id(action / target_type の CHECK は token 関連の行を消してから戻す)
 -- ---------------------------------------------------------------------------

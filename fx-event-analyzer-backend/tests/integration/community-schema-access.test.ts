@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { COMMUNITY_TABLES, clientsFor, insertAuthor, insertPost } from './communityFixtures.js';
 import {
@@ -95,3 +96,100 @@ describe.skipIf(!integration)('community tables: no client access, service_role 
     }
   });
 });
+
+/**
+ * 0006 の trigger 関数 3 つ(g2_dev_migration_plan 12 章の B 案)と、全 community_ 関数の EXECUTE 権限。
+ * has_function_privilege はカタログの検査なので rpc より確実。接続方式は community-erase-b11-coexistence.test.ts と同じ
+ * (psql + COMMUNITY_TEST_DB_URL、未設定で SUPABASE_URL が localhost のときは supabase start の既定)。条件が欠けると skip
+ * (CI では skip 検出が必須ファイルの skip を失敗にする)。作成時は DB が無く実行していない。
+ */
+function resolveDbUrl(): string | null {
+  if (process.env.COMMUNITY_TEST_DB_URL) return process.env.COMMUNITY_TEST_DB_URL;
+  const url = process.env.SUPABASE_URL ?? '';
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)) {
+    return 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+  }
+  return null;
+}
+const dbUrl = resolveDbUrl();
+const hasPsql = spawnSync('psql', ['--version']).status === 0;
+const privEnabled = integration !== null && dbUrl !== null && hasPsql;
+
+function psql(sql: string): { ok: boolean; out: string; err: string } {
+  const r = spawnSync('psql', [dbUrl!, '-v', 'ON_ERROR_STOP=1', '-X', '-At', '-c', sql], { encoding: 'utf8' });
+  return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr };
+}
+
+const TRIGGER_FUNCTIONS_0006 = [
+  'community_moderation_actor_defaults',
+  'community_moderation_actions_append_only',
+  'community_admin_access_log_append_only',
+] as const;
+
+describe.skipIf(!privEnabled)(
+  'community functions: EXECUTE is closed to anon / authenticated (0006 trigger functions too)',
+  () => {
+    let ctx: IntegrationContext;
+    let user: TestUser;
+
+    beforeAll(async () => {
+      ctx = buildIntegrationContext(integration!);
+      user = await createTestUser(ctx);
+    });
+
+    afterAll(async () => {
+      if (!ctx) return;
+      if (user) await deleteTestUser(ctx, user.id);
+      await ctx.app.close();
+    });
+
+    it('the three 0006 trigger functions exist, return trigger, and anon / authenticated have no EXECUTE', () => {
+      const list = TRIGGER_FUNCTIONS_0006.map((n) => `'${n}'`).join(', ');
+      const r = psql(
+        `select p.proname, p.prorettype::regtype::text, has_function_privilege('anon', p.oid, 'EXECUTE'), ` +
+          `has_function_privilege('authenticated', p.oid, 'EXECUTE') from pg_proc p ` +
+          `where p.pronamespace = 'public'::regnamespace and p.proname in (${list}) order by p.proname`,
+      );
+      expect(r.ok, r.err).toBe(true);
+      const rows = r.out.split(String.fromCharCode(10)).filter((l) => l.trim() !== '');
+      expect(rows).toHaveLength(3);
+      for (const row of rows) {
+        const [name, ret, anon, auth] = row.split('|');
+        expect(ret, name).toBe('trigger');
+        expect(anon, `${name} anon`).toBe('f');
+        expect(auth, `${name} authenticated`).toBe('f');
+      }
+    });
+
+    it('no community_ function in public is executable by anon or authenticated (includes the erase / guard functions)', () => {
+      const r = psql(
+        `select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace ` +
+          `and p.proname like 'community_%' and (has_function_privilege('anon', p.oid, 'EXECUTE') ` +
+          `or has_function_privilege('authenticated', p.oid, 'EXECUTE')) order by 1`,
+      );
+      expect(r.ok, r.err).toBe(true);
+      expect(r.out, 'community_ functions executable by anon / authenticated').toBe('');
+      const total = psql(
+        `select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'community_%'`,
+      );
+      expect(Number(total.out)).toBeGreaterThanOrEqual(20);
+      const erase = psql(
+        `select has_function_privilege('service_role', 'community_erase_user(uuid, text)', 'EXECUTE')`,
+      );
+      expect(erase.out).toBe('f');
+    });
+
+    it('anon / authenticated cannot call the three trigger functions through rpc (never succeeds)', async () => {
+      for (const { label, client } of clientsFor(ctx, user)) {
+        for (const name of TRIGGER_FUNCTIONS_0006) {
+          const result = await client.rpc(name);
+          const detail = `${name} / ${label}: ${JSON.stringify(result)}`;
+          expect(result.error, detail).not.toBeNull();
+          // 42501(権限なし)が期待。PostgREST が trigger 関数を公開しない場合は PGRST202 などになりうるので、成功しないことを確認する。
+          expect(result.status, detail).toBeGreaterThanOrEqual(400);
+          console.log(`rpc ${name} ${label}: status=${result.status} code=${result.error?.code}`);
+        }
+      }
+    });
+  },
+);

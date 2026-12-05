@@ -118,6 +118,18 @@ describe('B11 migration (static)', () => {
     }
   });
 
+  it('the three trigger functions are revoked from public, anon and authenticated (same as 0001 community_reject_mutation), with no grant', () => {
+    for (const name of [
+      'community_moderation_actor_defaults',
+      'community_moderation_actions_append_only',
+      'community_admin_access_log_append_only',
+    ]) {
+      expect(sql, name).toMatch(new RegExp(`create or replace function ${name}[(][)]`));
+      expect(sql, name).toMatch(new RegExp(`revoke all on function ${name}[(][)] from public, anon, authenticated;`));
+      expect(sql, name).not.toMatch(new RegExp(`grant execute on function ${name}`));
+    }
+  });
+
   it('adds no table or function that returns an e-mail, auth.users column or IP', () => {
     expect(sql).not.toMatch(/auth\.users|\bemail\b|\bip_address\b|inet_client_addr/i);
   });
