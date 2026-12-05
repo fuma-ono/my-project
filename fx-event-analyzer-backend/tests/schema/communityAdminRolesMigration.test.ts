@@ -21,10 +21,11 @@ describe('B11 migration (static)', () => {
     expect(executableSql(lf.replace(/\n/g, '\r\n'))).toBe(executableSql(lf));
   });
 
-  it('is the newest migration and comes after B5 (…0005)', () => {
+  it('comes after B5 (…0005); later migrations (B10b allow-list audit, …0007) may follow it', () => {
     const names = readdirSync(dir).filter((n) => n.startsWith('2026120200'));
     expect(names).toContain('20261202000005_community_moderation.sql');
-    expect(names.sort().at(-1)).toBe('20261202000006_community_admin_roles.sql');
+    expect(names).toContain('20261202000006_community_admin_roles.sql');
+    expect('20261202000006_community_admin_roles.sql' > '20261202000005_community_moderation.sql').toBe(true);
   });
 
   it('the token table stores only a hash, only delegate scopes, one unrevoked row, and is closed to clients', () => {

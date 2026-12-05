@@ -3,6 +3,7 @@ import { parsePriceFeaturesEnabled } from './priceFeatures.js';
 import { parseTechnicalAnalysisEnabled } from './technicalAnalysis.js';
 import { parseSpeechTextExposed } from './speechText.js';
 import { parseCommunityPredictionsEnabled, parsePredictionDeadlineMinutes } from './communityPredictions.js';
+import { parseCommunityBetaAllowlistEnabled } from './communityAccess.js';
 import { parseCommunityWriteEnabled } from './communityWrite.js';
 
 /** An optional variable, where an empty value (`NAME=` in .env) also counts as unset. */
@@ -66,6 +67,8 @@ const envSchema = z.object({
   // COMMUNITY_PREDICTION_DEADLINE_MINUTES は締切 X(発表の X 分前、既定 15。config/communityPredictions.ts)。B9 の predictable-events も同じ値を使う。
   COMMUNITY_PREDICTIONS_ENABLED: z.string().optional().transform(parseCommunityPredictionsEnabled),
   COMMUNITY_PREDICTION_DEADLINE_MINUTES: z.string().optional().transform(parsePredictionDeadlineMinutes),
+  // コミュニティの招待制ベータ(許可リスト = 方式 c。投稿・コメントの書き込みだけを許可リストの利用者に限る)。'true' のときだけ有効、既定 false(config/communityAccess.ts)。
+  COMMUNITY_BETA_ALLOWLIST_ENABLED: z.string().optional().transform(parseCommunityBetaAllowlistEnabled),
   // 『みんなの分析』運営用の API(/admin/community/*)の秘密。未設定または 32 文字未満のときは admin は無効(常に 401)。
   // ローテーション中は ADMIN_API_KEY_OWNER_NEXT も受け付ける(admin_design.txt 3.2)。Render の Environment にのみ設定する。
   ADMIN_API_KEY_OWNER: optionalString(z.string().min(1)),

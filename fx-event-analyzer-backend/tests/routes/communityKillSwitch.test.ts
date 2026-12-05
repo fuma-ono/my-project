@@ -190,6 +190,7 @@ describe('K-1 open: everything works', () => {
     expect((await WRITES['post.edit'](app)).statusCode).toBe(200);
     expect((await WRITES['comment.create'](app)).statusCode).toBe(201);
     expect((await user(app, 'GET', '/community/me/access')).json()).toEqual({
+      mode: 'open',
       can_post: true,
       can_comment: true,
       reason: null,
@@ -254,6 +255,7 @@ describe('GET /community/me/access', () => {
     db.value = 'paused_all';
     const app = await makeApp(db);
     expect((await user(app, 'GET', '/community/me/access')).json()).toEqual({
+      mode: 'open',
       can_post: false,
       can_comment: false,
       reason: 'WRITES_PAUSED',

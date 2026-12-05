@@ -28,44 +28,63 @@ describe('communityAllowlistRepository (reads)', () => {
   });
 });
 
-describe('communityAllowlistRepository (writes, recording fake)', () => {
-  function recorder(error: unknown = null) {
+describe('communityAllowlistRepository (writes, via SQL functions)', () => {
+  function rpcClient(result: { data?: unknown; error?: unknown }) {
     const calls: unknown[] = [];
-    const chain = (name: string, args: unknown[]) => {
-      calls.push([name, ...args]);
-      const result = Promise.resolve({ error });
-      return Object.assign(result, { eq: (...a: unknown[]) => chain('eq', a) });
-    };
     const client = {
-      from: (table: string) => {
-        calls.push(['from', table]);
-        return {
-          upsert: (...a: unknown[]) => chain('upsert', a),
-          delete: (...a: unknown[]) => chain('delete', a),
-        };
+      rpc: (...args: unknown[]) => {
+        calls.push(args);
+        return Promise.resolve({ data: result.data ?? null, error: result.error ?? null });
       },
     } as unknown as SupabaseClient;
     return { client, calls };
   }
 
-  it('addBetaMember upserts idempotently on user_id (no e-mail)', async () => {
-    const { client, calls } = recorder();
-    await addBetaMember(client, { user_id: A, added_by: 'ops' });
+  it('addBetaMember calls community_allowlist_add (profile, insert and the moderation_actions audit row are one SQL transaction)', async () => {
+    const { client, calls } = rpcClient({ data: true });
+    expect(await addBetaMember(client, { user_id: A, added_by: 'owner', note: 'n' })).toBe(true);
     expect(calls).toEqual([
-      ['from', 'community_beta_members'],
-      ['upsert', { user_id: A, added_by: 'ops', note: null }, { onConflict: 'user_id', ignoreDuplicates: true }],
+      ['community_allowlist_add', { p_user_id: A, p_actor: 'owner', p_note: 'n', p_request_id: null }],
     ]);
   });
 
-  it('removeBetaMember deletes by user_id', async () => {
-    const { client, calls } = recorder();
-    await removeBetaMember(client, A);
-    expect(calls).toEqual([['from', 'community_beta_members'], ['delete'], ['eq', 'user_id', A]]);
+  it('addBetaMember passes the actor (owner / delegate:<id>) and the request id for the audit row', async () => {
+    const { client, calls } = rpcClient({ data: true });
+    await addBetaMember(client, { user_id: A, added_by: `delegate:${B}`, request_id: 'req-1' });
+    expect(calls).toEqual([
+      ['community_allowlist_add', { p_user_id: A, p_actor: `delegate:${B}`, p_note: null, p_request_id: 'req-1' }],
+    ]);
   });
 
-  it('write errors surface as INTERNAL', async () => {
-    const { client } = recorder({ message: 'boom' });
-    await expect(addBetaMember(client, { user_id: A })).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
-    await expect(removeBetaMember(client, A)).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
+  it('addBetaMember is idempotent: false when already a member', async () => {
+    const { client } = rpcClient({ data: false });
+    expect(await addBetaMember(client, { user_id: A, added_by: 'owner' })).toBe(false);
+  });
+
+  it('a missing auth user (P0404) is 404, not a 500 FK failure', async () => {
+    const { client } = rpcClient({ error: { code: 'P0404', message: 'user not found' } });
+    await expect(addBetaMember(client, { user_id: A, added_by: 'owner' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('removeBetaMember calls community_allowlist_remove and reports whether a row was removed', async () => {
+    const hit = rpcClient({ data: true });
+    expect(await removeBetaMember(hit.client, A, 'owner')).toBe(true);
+    expect(hit.calls).toEqual([['community_allowlist_remove', { p_user_id: A, p_actor: 'owner', p_request_id: null }]]);
+    await removeBetaMember(hit.client, A, `delegate:${B}`, 'req-2');
+    expect(hit.calls[1]).toEqual([
+      'community_allowlist_remove',
+      { p_user_id: A, p_actor: `delegate:${B}`, p_request_id: 'req-2' },
+    ]);
+    expect(await removeBetaMember(rpcClient({ data: false }).client, A, 'owner')).toBe(false);
+  });
+
+  it('other write errors surface as INTERNAL', async () => {
+    const { client } = rpcClient({ error: { code: 'XX000', message: 'boom' } });
+    await expect(addBetaMember(client, { user_id: A, added_by: 'owner' })).rejects.toMatchObject({
+      code: 'INTERNAL_ERROR',
+    });
+    await expect(removeBetaMember(client, A, 'owner')).rejects.toMatchObject({ code: 'INTERNAL_ERROR' });
   });
 });

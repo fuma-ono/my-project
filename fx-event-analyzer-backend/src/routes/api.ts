@@ -18,6 +18,7 @@ import { registerRateAlertRoutes } from './rateAlerts.js';
 import { registerTechnicalRoutes } from './technical.js';
 import { registerReactionAnalysisRoutes } from './reactionAnalysis.js';
 import { registerCommunityPostRoutes } from './communityPosts.js';
+import { registerCommunityAccessRoutes } from './communityAccess.js';
 import { registerCommunityNoticeRoutes } from './communityNotices.js';
 import { registerCommunityPollRoutes } from './communityPolls.js';
 import { registerCommunityFilterRoutes } from './communityFilters.js';
@@ -53,8 +54,10 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   await app.register(registerCommunityNoticeRoutes);
   await app.register(registerCommunityPollRoutes);
   await app.register(registerCommunityFilterRoutes);
-  // registerCommunityAccessRoutes (B10a skeleton, communityAccess.ts) is NOT registered in W4: B5's registerCommunityModerationRoutes
-  // already serves GET /community/me/access (kill switch + account state), and registering both makes Fastify refuse to start
-  // (duplicate route). B10b (W5) replaces communityAccess.ts with the merged handler and registers it after the moderation routes.
+  // WRITE-GUARD COMPOSITION POINT. The hooks run in registration order, so the order of these two lines is the contract:
+  // the kill switch (B5, registered by registerCommunityModerationRoutes) FIRST, the beta allow-list (B10b, registered by
+  // registerCommunityAccessRoutes) SECOND. When both would deny, the response is 503 WRITES_PAUSED, not 403 NOT_INVITED.
+  // tests/routes/communityWriteGuardOrder.test.ts fails if this order changes.
   await app.register(registerCommunityModerationRoutes);
+  await app.register(registerCommunityAccessRoutes);
 }

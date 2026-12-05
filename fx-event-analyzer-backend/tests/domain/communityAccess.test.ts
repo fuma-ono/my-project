@@ -7,16 +7,29 @@ import {
 } from '../../src/domain/communityAccess.js';
 import {
   COMMUNITY_ALLOWLIST_CONTROLLED_OPERATIONS,
-  COMMUNITY_ALLOWLIST_MODE,
+  communityAllowlistMode,
+  parseCommunityBetaAllowlistEnabled,
 } from '../../src/config/communityAccess.js';
 
 const ops = (...names: CommunityWriteOperation[]) => new Set<CommunityWriteOperation>(names);
 const BOTH = ops('post.create', 'post.edit', 'comment.create');
 
-describe('shipped config (B10a skeleton)', () => {
-  it('controls no operation and has no mode decided', () => {
-    expect(COMMUNITY_ALLOWLIST_CONTROLLED_OPERATIONS.size).toBe(0);
-    expect(COMMUNITY_ALLOWLIST_MODE).toBeNull();
+describe('shipped config (B10b)', () => {
+  it('controls exactly post.create, post.edit and comment.create', () => {
+    expect([...COMMUNITY_ALLOWLIST_CONTROLLED_OPERATIONS].sort()).toEqual([
+      'comment.create',
+      'post.create',
+      'post.edit',
+    ]);
+  });
+
+  it('flag: only the exact string true enables; the mode follows (default open)', () => {
+    for (const value of [undefined, '', '1', 'TRUE', 'yes', 'false', ' true']) {
+      expect(parseCommunityBetaAllowlistEnabled(value)).toBe(false);
+    }
+    expect(parseCommunityBetaAllowlistEnabled('true')).toBe(true);
+    expect(communityAllowlistMode(false)).toBe('open');
+    expect(communityAllowlistMode(true)).toBe('invite_only');
   });
 });
 

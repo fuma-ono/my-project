@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { registerCommunityContentCheck, registerCommunityWriteHook } from '../authorization/community.js';
 import { AUTO_RESTRICT_THRESHOLD, REPORT_DAILY_LIMIT } from '../domain/communityModeration.js';
 import { toIso } from '../domain/communityPosts.js';
-import { assertOperationAllowed, writeAccessFor } from '../domain/communityWriteMode.js';
+import { assertOperationAllowed } from '../domain/communityWriteMode.js';
 import { ApiError } from '../errors/ApiError.js';
 import {
   addBlock,
@@ -13,7 +13,7 @@ import {
   listBlockedAuthors,
   removeBlock,
 } from '../repositories/communityModerationRepository.js';
-import { getAuthorById, getAuthorByUserId } from '../repositories/communityPostsRepository.js';
+import { getAuthorById } from '../repositories/communityPostsRepository.js';
 import { blockParamsSchema, createReportBodySchema } from '../schemas/communityModeration.js';
 import { createCommunityContentCheck } from '../services/communityContentFilter.js';
 
@@ -57,24 +57,8 @@ export function registerCommunityModerationRoutes(app: FastifyInstance): void {
     done();
   });
 
-  // ----- what the viewer may do right now (the screen replaces the input with a notice) ---------------------------
-  app.get('/community/me/access', async (request) => {
-    const resolution = await app.communityWriteMode.resolve();
-    const write = writeAccessFor(resolution);
-    const author = await getAuthorByUserId(app.supabase, request.user!.id);
-    const accountReason =
-      author === null || author.terms_version === null
-        ? 'TERMS_NOT_ACCEPTED'
-        : author.status !== 'active'
-          ? 'ACCOUNT_RESTRICTED'
-          : null;
-    return {
-      can_post: write.canPost && accountReason === null,
-      can_comment: write.canComment && accountReason === null,
-      reason: write.reason ?? accountReason,
-      write_mode: write.writeMode,
-    };
-  });
+  // GET /community/me/access moved to routes/communityAccess.ts (B10b): one route that combines the write mode (this task),
+  // the account state and the beta allow-list.
 
   // ----- reports -----------------------------------------------------------------------------------------------
   app.post('/community/reports', async (request, reply) => {

@@ -105,6 +105,15 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
       'An official-poll vote is not user-authored content (one vote per poll, no text). Tentative plan A: no terms consent, ' +
       'not behind requireCommunityWriter(); the author row is created by ensureAuthor and a non-active author gets 403 ACCOUNT_RESTRICTED.',
   },
+  'POST /admin/community/allowlist': {
+    class: 'ADMIN',
+    reason:
+      'Adds a user to the beta allow-list (B10b-2). Owner secret required; creates no post or comment and works while writes are paused.',
+  },
+  'DELETE /admin/community/allowlist/:user_id': {
+    class: 'ADMIN',
+    reason: 'Removes a user from the beta allow-list (B10b-2). Owner secret required; creates no post or comment.',
+  },
 };
 
 export function routeKey(method: string, path: string): string {
