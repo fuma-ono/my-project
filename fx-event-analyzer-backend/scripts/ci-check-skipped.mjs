@@ -73,12 +73,16 @@ const table = lines.join('\n');
 console.log(table);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${report}\n${table}\n`);
 
-// 必須ファイルごとの判定。1 ファイル 1 注釈(正常は notice、問題があれば error)。
+// 必須ファイルごとの判定。GitHub は 1 step あたり 10 件までしか注釈を表示しないため、
+// 正常なファイルは 1 つの notice(title=required tests)に集約し、問題のあるファイルだけ error を個別に出す(最大 7 件。超過分は 1 件に集約)。
+const MAX_ERRORS = 7;
 let bad = 0;
+const okLines = [];
+const errLines = [];
 for (const f of required) {
   const r = rows.get(f);
   if (!r) {
-    annotate('error', 'required test', `${f}: not in the report (file missing, renamed, or not run)`);
+    errLines.push(`${f}: not in the report (file missing, renamed, or not run)`);
     bad += 1;
     continue;
   }
@@ -88,11 +92,16 @@ for (const f of required) {
   if (r.passed < 1) problems.push(`passed=${r.passed} (must be >= 1)`);
   const counts = `passed=${r.passed} skipped=${r.skipped} failed=${r.failed}`;
   if (problems.length > 0) {
-    annotate('error', 'required test', `${f}: ${counts} -> ${problems.join(', ')}`);
+    errLines.push(`${f}: ${counts} -> ${problems.join(', ')}`);
     bad += 1;
   } else {
-    annotate('notice', 'required test', `${f}: ${counts}`);
+    okLines.push(`${f}: ${counts}`);
   }
+}
+if (okLines.length > 0) annotate('notice', 'required tests (ok)', okLines.join('\n'));
+errLines.slice(0, MAX_ERRORS).forEach((l) => annotate('error', 'required test', l));
+if (errLines.length > MAX_ERRORS) {
+  annotate('error', 'required test (more)', errLines.slice(MAX_ERRORS).join('\n'));
 }
 
 // 全体の合計(必須以外も含む)。skipped があっても必須でなければ失敗にはしない(件数だけ可視化)。
