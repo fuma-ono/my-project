@@ -29,7 +29,8 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
   'POST /community/posts': {
     class: 'STOPPED',
     operation: 'post.create',
-    reason: 'A new post. Stopped by paused_posts / paused_all.',
+    reason:
+      'A new post, including one that carries a prediction (B4: same route, same guard). Stopped by paused_posts / paused_all.',
   },
   'PATCH /community/posts/:id': {
     class: 'STOPPED',

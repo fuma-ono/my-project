@@ -8,6 +8,7 @@ import {
   toIso,
   type CommunityPostRow,
 } from '../domain/communityPosts.js';
+import { predictionRejection } from '../domain/communityPredictions.js';
 import { ApiError } from '../errors/ApiError.js';
 import { registerCommunityCommentRoutes } from './communityComments.js';
 import { registerCommunityReactionRoutes } from './communityReactions.js';
@@ -19,6 +20,7 @@ import {
   getAuthorByUserId,
   getLatestTermsVersion,
   getPostById,
+  getPredictionEventFacts,
   getViewerPostFlags,
   insertPost,
   listBlockedAuthorIds,
@@ -129,12 +131,29 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
     if (body.event_id && !(await eventExists(app.supabase, body.event_id))) {
       throw new ApiError('VALIDATION_ERROR', 'Unknown event_id.', { reason: 'EVENT_NOT_FOUND' });
     }
+    if (body.prediction !== undefined) {
+      if (!app.env.COMMUNITY_PREDICTIONS_ENABLED) {
+        throw new ApiError('VALIDATION_ERROR', 'Predictions are not available right now.', {
+          reason: 'PREDICTIONS_DISABLED',
+        });
+      }
+      // The schema guarantees event_id is set together with a prediction. Only the prediction part is refused.
+      const facts = await getPredictionEventFacts(app.supabase, body.event_id!);
+      const rejection =
+        facts === null ? null : predictionRejection(facts, new Date(), app.env.COMMUNITY_PREDICTION_DEADLINE_MINUTES);
+      if (rejection !== null) {
+        throw new ApiError('VALIDATION_ERROR', 'A prediction cannot be recorded for this event.', {
+          reason: rejection,
+        });
+      }
+    }
     const postId = await insertPost(app.supabase, {
       authorId: author.id,
       title: body.title,
       body: body.body,
       fxPairId: body.fx_pair_id ?? null,
       eventId: body.event_id ?? null,
+      ...(body.prediction === undefined ? {} : { prediction: body.prediction }),
     });
     const row = await getPostById(app.supabase, postId);
     if (row === null) throw ApiError.internal();

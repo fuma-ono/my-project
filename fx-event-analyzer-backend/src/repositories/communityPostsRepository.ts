@@ -6,6 +6,7 @@ import {
   type CommunityCommentRow,
   type CommunityPostRow,
 } from '../domain/communityPosts.js';
+import type { PredictionEventFacts, PredictionInput } from '../domain/communityPredictions.js';
 import { ApiError } from '../errors/ApiError.js';
 
 /**
@@ -31,12 +32,17 @@ const AUTHOR_COLUMNS = 'id, user_id, handle, display_name, status, terms_version
 const RATE_LIMITED = 'P0429';
 /** Raised by community_edit_post / community_delete_comment (not found, or not the author's). */
 const NOT_FOUND = 'P0404';
+/** Unique violation; for post_predictions it means the same (author, event, pair, window) was predicted already. */
+const UNIQUE_VIOLATION = '23505';
+const PREDICTION_UNIQUE_CONSTRAINT = 'post_predictions_author_event_pair_window_key';
 /** Raised by community_edit_post when the edit is not allowed; the hint says why. */
 const NOT_ALLOWED = 'P0403';
 
 interface SqlError {
   code?: string;
   hint?: string | null;
+  message?: string;
+  details?: string | null;
 }
 
 /** Maps the community SQL functions' custom errors to ApiError; anything else is rethrown (-> 500). */
@@ -49,6 +55,14 @@ export function throwMappedCommunityError(error: SqlError): never {
   if (error.code === NOT_FOUND) throw ApiError.notFound();
   if (error.code === NOT_ALLOWED) {
     throw new ApiError('FORBIDDEN', 'This action is not allowed.', { reason: error.hint ?? 'NOT_ALLOWED' });
+  }
+  if (
+    error.code === UNIQUE_VIOLATION &&
+    `${error.message ?? ''} ${error.details ?? ''}`.includes(PREDICTION_UNIQUE_CONSTRAINT)
+  ) {
+    throw new ApiError('CONFLICT', 'You already have a prediction for this event, pair and window.', {
+      reason: 'PREDICTION_ALREADY_EXISTS',
+    });
   }
   throw error as Error;
 }
@@ -254,25 +268,44 @@ export interface NewPost {
   body: string;
   fxPairId: string | null;
   eventId: string | null;
+  /** B4: present = a PREDICTION post (the post row and the post_predictions row are inserted in one SQL function call). */
+  prediction?: PredictionInput | undefined;
+}
+
+/** The facts that decide whether an event can be predicted; null when the event does not exist. */
+export async function getPredictionEventFacts(
+  supabase: SupabaseClient,
+  eventId: string,
+): Promise<PredictionEventFacts | null> {
+  const { data, error } = await supabase
+    .from('economic_events')
+    .select('release_datetime, release_datetime_precision, status')
+    .eq('id', eventId)
+    .maybeSingle<PredictionEventFacts>();
+  if (error) throw error;
+  return data;
 }
 
 /**
- * Creates an ANALYSIS post through community_insert_post (advisory lock + 24 h count + cooldown, atomically).
- * Over a limit -> 429 RATE_LIMITED (details.reason = DAILY_LIMIT / COOLDOWN). `status` is 'published';
- * B5 decides held vs published later. Returns the new post's id.
+ * Creates an ANALYSIS post, or a PREDICTION post when `post.prediction` is set, through community_insert_post
+ * (advisory lock + 24 h count + cooldown, and for a prediction the post_predictions row, all in one transaction:
+ * if either insert fails neither remains). Over a limit -> 429 RATE_LIMITED (details.reason = DAILY_LIMIT /
+ * COOLDOWN / PREDICTION_DAILY_LIMIT). A second prediction for the same (author, event, pair, window) -> 409 CONFLICT
+ * (details.reason = PREDICTION_ALREADY_EXISTS). `status` is 'published'; B5 decides held vs published later.
+ * Returns the new post's id.
  */
 export async function insertPost(supabase: SupabaseClient, post: NewPost): Promise<string> {
   const { data, error } = await supabase
     .rpc('community_insert_post', {
       p_author_id: post.authorId,
-      p_kind: 'ANALYSIS',
+      p_kind: post.prediction === undefined ? 'ANALYSIS' : 'PREDICTION',
       p_title: post.title,
       p_body: post.body,
       p_fx_pair_id: post.fxPairId,
       p_event_id: post.eventId,
       p_status: 'published',
-      p_prediction_direction: null,
-      p_prediction_window_minutes: null,
+      p_prediction_direction: post.prediction?.direction ?? null,
+      p_prediction_window_minutes: post.prediction?.window_minutes ?? null,
       p_max_posts_per_day: COMMUNITY_POST_LIMITS.maxPerDay,
       p_max_predictions_per_day: COMMUNITY_POST_LIMITS.maxPredictionsPerDay,
       p_cooldown_seconds: COMMUNITY_POST_LIMITS.cooldownSeconds,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { parsePriceFeaturesEnabled } from './priceFeatures.js';
 import { parseTechnicalAnalysisEnabled } from './technicalAnalysis.js';
 import { parseSpeechTextExposed } from './speechText.js';
+import { parseCommunityPredictionsEnabled, parsePredictionDeadlineMinutes } from './communityPredictions.js';
 
 /** An optional variable, where an empty value (`NAME=` in .env) also counts as unset. */
 function optionalString(schema: z.ZodString) {
@@ -60,6 +61,10 @@ const envSchema = z.object({
   // FREE の上限(過去の発表・過去イベント比較・通知の重要度・お気に入り)を適用するか。'true' のときだけ有効、既定 false
   // (オーナー決定 2026-11-25: 1.0 は無料のみ・購入なしなので上限を外す。1.1 で戻すときに true にする。domain/planLimits.ts)。
   FREE_LIMITS_ENFORCED: z.string().optional().transform(parsePriceFeaturesEnabled),
+  // 『みんなの分析』の予想(B4)。COMMUNITY_PREDICTIONS_ENABLED が 'true' のときだけ予想つきの投稿を受け付ける(既定は無効 = 予想つきは 422。C-3 の判断が済むまで)。
+  // COMMUNITY_PREDICTION_DEADLINE_MINUTES は締切 X(発表の X 分前、既定 15。config/communityPredictions.ts)。
+  COMMUNITY_PREDICTIONS_ENABLED: z.string().optional().transform(parseCommunityPredictionsEnabled),
+  COMMUNITY_PREDICTION_DEADLINE_MINUTES: z.string().optional().transform(parsePredictionDeadlineMinutes),
 });
 
 export type Env = z.infer<typeof envSchema>;
