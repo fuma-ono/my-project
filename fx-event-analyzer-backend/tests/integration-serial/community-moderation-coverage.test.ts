@@ -76,10 +76,25 @@ describe.skipIf(!integration)('community: moderation coverage test 6 (serial: re
     const postsBefore = await count('posts');
     const commentsBefore = await count('comments');
     await admin('POST', '/community/actions', { action: 'approve', target_type: 'post', target_id: held });
-    await admin('POST', '/community/actions', { action: 'hide', target_type: 'post', target_id: held });
+    await admin('POST', '/community/actions', {
+      action: 'hide',
+      target_type: 'post',
+      target_id: held,
+      reason_code: 'other',
+    });
     await admin('POST', '/community/actions', { action: 'restore', target_type: 'post', target_id: held });
-    await admin('POST', '/community/actions', { action: 'remove', target_type: 'comment', target_id: commentId });
-    await admin('POST', '/community/actions', { action: 'warn', target_type: 'user', target_id: aliceAuthorId });
+    await admin('POST', '/community/actions', {
+      action: 'remove',
+      target_type: 'comment',
+      target_id: commentId,
+      reason_code: 'other',
+    });
+    await admin('POST', '/community/actions', {
+      action: 'warn',
+      target_type: 'user',
+      target_id: aliceAuthorId,
+      reason_code: 'other',
+    });
     await admin('POST', '/community/actions', {
       action: 'dismiss_report',
       report_id: '00000000-0000-4000-8000-000000000000',

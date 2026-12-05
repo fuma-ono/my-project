@@ -222,6 +222,7 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
         action: 'hide',
         target_type: 'comment',
         target_id: commentId,
+        reason_code: 'other',
       });
       expect(hiddenAgain.statusCode).toBe(409);
 
@@ -238,8 +239,14 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
     it('a deleted_by_author post cannot be changed (409); an unknown target is 404', async () => {
       const gone = await insertPost(ctx, aliceAuthorId, { status: 'deleted_by_author' });
       expect(
-        (await admin('POST', '/community/actions', { action: 'hide', target_type: 'post', target_id: gone }))
-          .statusCode,
+        (
+          await admin('POST', '/community/actions', {
+            action: 'hide',
+            target_type: 'post',
+            target_id: gone,
+            reason_code: 'other',
+          })
+        ).statusCode,
       ).toBe(409);
       expect(
         (
@@ -247,6 +254,7 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
             action: 'hide',
             target_type: 'post',
             target_id: '00000000-0000-4000-8000-000000000000',
+            reason_code: 'other',
           })
         ).statusCode,
       ).toBe(404);
