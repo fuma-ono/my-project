@@ -133,3 +133,16 @@ jobs:
             API_BASE_URL="$API_BASE_URL" \
             GOOGLE_SIGNIN_CLIENT_ID="$GOOGLE_SIGNIN_CLIENT_ID" \
             GOOGLE_SIGNIN_REVERSED_CLIENT_ID="$GOOGLE_SIGNIN_REVERSED_CLIENT_ID" 2>&1 | tee xcodebuild-test.log
+      # テストの件数を注釈に出す(ジョブのログは認証なしでは読めないため。成功時にも件数を確認できるようにする)。
+      # 失敗の判定はしない(Test step が担当)。全体の Executed 行と、community 系クラスごとの passed / failed / skipped の件数を出す。
+      - name: Report test counts (annotations)
+        if: always()
+        run: |
+          if [ ! -f xcodebuild-test.log ]; then echo "::warning title=iOS test counts::xcodebuild-test.log not found"; exit 0; fi
+          total=$(grep -E "Executed [0-9]+ tests?, with" xcodebuild-test.log | tail -1)
+          passed=$(grep -cE "Test Case .* passed" xcodebuild-test.log || true)
+          failed=$(grep -cE "Test Case .* failed" xcodebuild-test.log || true)
+          skipped=$(grep -cE "Test Case .* skipped" xcodebuild-test.log || true)
+          echo "::notice title=iOS tests (totals)::${total:-no Executed line found} / Test Case lines: passed=${passed} failed=${failed} skipped=${skipped}"
+          per=$(grep -oE "Test Case '-\[[A-Za-z0-9_.]*(Community|APIClientReason)[A-Za-z0-9_]* [A-Za-z0-9_]+\]' (passed|failed|skipped)" xcodebuild-test.log | sed -E "s/Test Case '-\[[A-Za-z0-9_.]*\.([A-Za-z0-9_]+) [A-Za-z0-9_]+\]' ([a-z]+)/\1 \2/" | sort | uniq -c | awk 'BEGIN{ORS="%0A"}{print $2" "$3": "$1}')
+          echo "::notice title=iOS tests (community classes)::${per:-no community test cases found}"
