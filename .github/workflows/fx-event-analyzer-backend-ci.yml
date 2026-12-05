@@ -198,7 +198,7 @@ jobs:
           npx vitest run tests/integration/ --testTimeout=30000 --hookTimeout=60000
           --reporter=default --reporter=json --outputFile.json=reports/integration.json
 
-      # 直列テスト(tests/integration-serial/ の 2 ファイル)。community_settings.write_mode(全体で 1 行)を書き換えるので、
+      # 直列テスト(tests/integration-serial/ の 3 ファイル)。community_settings.write_mode(全体で 1 行)を書き換えるので、
       # 必ず一般の統合 step の後・単独・直列(--no-file-parallelism)で走らせる。並列に走ると他テストの投稿が 503 になる。
       # npm script test:integration:serial は package.json にある(--testTimeout=30000 --hookTimeout=60000 付き)。
       # JSON レポートは reports/serial.json。skip 検出 step が読む。
@@ -221,8 +221,8 @@ jobs:
         timeout-minutes: 2
         run: |
           rc=0
-          node scripts/ci-check-skipped.mjs --report reports/integration.json             --require tests/integration/community-erase-structure.test.ts             --require tests/integration/community-constraints.test.ts             --require tests/integration/community-prediction-immutability.test.ts             --require tests/integration/community-schema-access.test.ts             --require tests/integration/community-posts.test.ts             --require tests/integration/community-comments.test.ts             --require tests/integration/community-reactions.test.ts             --require tests/integration/community-notices.test.ts             --require tests/integration/community-polls.test.ts             --require tests/integration/community-predictions.test.ts             --require tests/integration/community-filters.test.ts             --require tests/integration/community-moderation.test.ts             --require tests/integration/community-settings.test.ts             --require tests/integration/community-permissions.test.ts             --require tests/integration/community-consistency.test.ts             || rc=1
-          node scripts/ci-check-skipped.mjs --report reports/serial.json --require tests/integration-serial/community-kill-switch.test.ts --require tests/integration-serial/community-moderation-coverage.test.ts || rc=1
+          node scripts/ci-check-skipped.mjs --report reports/integration.json             --require tests/integration/community-erase-structure.test.ts             --require tests/integration/community-constraints.test.ts             --require tests/integration/community-prediction-immutability.test.ts             --require tests/integration/community-schema-access.test.ts             --require tests/integration/community-posts.test.ts             --require tests/integration/community-comments.test.ts             --require tests/integration/community-reactions.test.ts             --require tests/integration/community-notices.test.ts             --require tests/integration/community-polls.test.ts             --require tests/integration/community-predictions.test.ts             --require tests/integration/community-filters.test.ts             --require tests/integration/community-moderation.test.ts             --require tests/integration/community-settings.test.ts             --require tests/integration/community-permissions.test.ts             --require tests/integration/community-consistency.test.ts             --require tests/integration/community-admin-tokens.test.ts             --require tests/integration/community-erase-b11-coexistence.test.ts             || rc=1
+          node scripts/ci-check-skipped.mjs --report reports/serial.json --require tests/integration-serial/community-kill-switch.test.ts --require tests/integration-serial/community-moderation-coverage.test.ts --require tests/integration-serial/community-admin-tokens-writemode.test.ts || rc=1
           exit $rc
 
       - name: Upload vitest JSON report
