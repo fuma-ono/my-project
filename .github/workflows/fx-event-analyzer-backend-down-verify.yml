@@ -1,0 +1,89 @@
+name: FX Event Analyzer Backend — down SQL verification (community migrations)
+
+# community の migration(20261202000001〜07)の down 用 SQL を、使い捨てのローカル Supabase(GitHub Actions の ubuntu)で段階的に検証する
+# (HQ 指示 2026-12-05。g2_dev_migration_plan.txt 11.3 の案 D1。DEV・本番には接続しない)。
+#
+#   S7(supabase db reset で全 migration 適用済み)から begin … rollback の中で 0007 → 0006 → 0005 → 0003 → 0002 → 0001 の順に down を流し、
+#   各段階で ST(段階の判定)が期待値と一致することを確かめる。その後 S0 から前方の migration を再適用して、down で戻した状態と定義が同じことも確かめる。
+#   最後に全撤去(5.4.7)も別のトランザクションで検証する。詳しくは fx-event-analyzer-backend/scripts/ci-verify-down.mjs の冒頭。
+#
+# backend-ci.yml(G1 の必須テストを含む)とは別の workflow・別の job・別の Supabase スタックにしてある:
+#  - down 検証の失敗が、G1 の判定(db-and-integration など)に混ざらない(workflow の実行の結果も別)。
+#  - backend-ci の job の 25 分の制限・統合テストと同じ DB を共有することによる干渉(直列テストが write_mode を書き換える等)が無い。
+#  - migration・この検証の script・この workflow が変わったときだけ動く(backend のコードだけの変更では動かさない)。
+# 結果は ::notice / ::error の注釈(公開 API の check-runs/{id}/annotations で読める。1 step あたり 10 件以内)。
+#
+# push 起動を基本にする(workflow がまだ main に無い間は、GitHub の仕様で手動実行(workflow_dispatch)を選べないため)。
+# workflow_dispatch は、main に入った後の手動実行用に付けておく。
+
+on:
+  push:
+    paths:
+      - "fx-event-analyzer-backend/supabase/migrations/**"
+      - "fx-event-analyzer-backend/scripts/ci-verify-down.mjs"
+      - ".github/workflows/fx-event-analyzer-backend-down-verify.yml"
+  pull_request:
+    paths:
+      - "fx-event-analyzer-backend/supabase/migrations/**"
+      - "fx-event-analyzer-backend/scripts/ci-verify-down.mjs"
+      - ".github/workflows/fx-event-analyzer-backend-down-verify.yml"
+  workflow_dispatch: {}
+
+# 読み取り専用の権限だけにする(checkout だけで足りる。D6 と同じ)。
+permissions:
+  contents: read
+
+jobs:
+  down-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: fx-event-analyzer-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      # script は Node の標準のみ(依存の追加なし)なので npm ci は要らない。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: latest
+
+      - name: Start local Supabase stack
+        # backend-ci.yml と同じ。コンテナ取得などの一時的な失敗に備え、最大 3 回まで試す(失敗した試行は警告に残る)。
+        timeout-minutes: 20
+        run: |
+          for attempt in 1 2 3; do
+            if supabase start; then
+              exit 0
+            fi
+            echo "::warning::supabase start failed (attempt ${attempt} of 3)"
+            supabase stop --no-backup || true
+            sleep 10
+          done
+          exit 1
+
+      - name: Reset DB (re-applies every migration + seed.sql from scratch = state S7)
+        timeout-minutes: 5
+        run: supabase db reset
+
+      - name: Verify the down SQL stage by stage (begin ... rollback, disposable local DB only)
+        timeout-minutes: 8
+        run: |
+          eval "$(supabase status -o env)"
+          if [ -z "$DB_URL" ]; then
+            echo "::error::DB_URL is empty — 'supabase status -o env' output shape may have changed."
+            exit 1
+          fi
+          # 接続先の host:port 以降だけを表示する(認証情報は出さない)。
+          echo "psql target: $(echo "$DB_URL" | sed -E 's#^[a-z]+://[^@]*@##')"
+          echo "server_version: $(psql "$DB_URL" -X -At -c 'show server_version;')"
+          node scripts/ci-verify-down.mjs "$DB_URL"
+
+      - name: Stop Supabase stack
+        if: always()
+        run: supabase stop
