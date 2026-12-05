@@ -83,10 +83,14 @@ interface PredictableBody {
   items: { id: string; date: string; fx_pairs: unknown[] }[];
 }
 
-async function get(url: string, headers: Record<string, string> = AUTH) {
+async function get(url: string, headers: Record<string, string> = AUTH, extraEnv: Record<string, string> = {}) {
   const { buildApp } = await import('../../src/app.js');
   app = buildApp({
-    env: loadEnv({ SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SERVICE_ROLE_KEY: 'service-role-key' }),
+    env: loadEnv({
+      SUPABASE_URL: 'http://127.0.0.1:54321',
+      SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
+      ...extraEnv,
+    }),
     supabase: {} as SupabaseClient,
     logger: false,
   });
@@ -217,6 +221,27 @@ describe('GET /community/predictable-events', () => {
   it('asks the repository only for candidates at or after now + 15 minutes', async () => {
     repo.listPredictableCandidates.mockResolvedValue([]);
     await get('/community/predictable-events');
+    expect(repo.listPredictableCandidates).toHaveBeenCalledWith(expect.anything(), '2030-01-10T10:15:00.000Z');
+  });
+
+  it('follows COMMUNITY_PREDICTION_DEADLINE_MINUTES=30 (repository lower bound, filtering, response value)', async () => {
+    // NOW = 10:00Z, X = 30: 10:20 is already past the deadline, 10:30 is exactly it, 10:31 is before it.
+    repo.listPredictableCandidates.mockResolvedValue([
+      event('t20', '2030-01-10T10:20:00Z'),
+      event('t30', '2030-01-10T10:30:00Z'),
+      event('t31', '2030-01-10T10:31:00Z'),
+    ]);
+    const response = await get('/community/predictable-events', AUTH, { COMMUNITY_PREDICTION_DEADLINE_MINUTES: '30' });
+    expect(repo.listPredictableCandidates).toHaveBeenCalledWith(expect.anything(), '2030-01-10T10:30:00.000Z');
+    const body = response.json<PredictableBody>();
+    expect(body.prediction_deadline_minutes).toBe(30);
+    expect(body.items.map((item) => item.id)).toEqual(['t31']);
+  });
+
+  it('falls back to 15 for an invalid COMMUNITY_PREDICTION_DEADLINE_MINUTES', async () => {
+    repo.listPredictableCandidates.mockResolvedValue([]);
+    const response = await get('/community/predictable-events', AUTH, { COMMUNITY_PREDICTION_DEADLINE_MINUTES: 'abc' });
+    expect(response.json<PredictableBody>().prediction_deadline_minutes).toBe(15);
     expect(repo.listPredictableCandidates).toHaveBeenCalledWith(expect.anything(), '2030-01-10T10:15:00.000Z');
   });
 

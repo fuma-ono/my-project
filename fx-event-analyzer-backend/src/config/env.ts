@@ -63,7 +63,7 @@ const envSchema = z.object({
   // (オーナー決定 2026-11-25: 1.0 は無料のみ・購入なしなので上限を外す。1.1 で戻すときに true にする。domain/planLimits.ts)。
   FREE_LIMITS_ENFORCED: z.string().optional().transform(parsePriceFeaturesEnabled),
   // 『みんなの分析』の予想(B4)。COMMUNITY_PREDICTIONS_ENABLED が 'true' のときだけ予想つきの投稿を受け付ける(既定は無効 = 予想つきは 422。C-3 の判断が済むまで)。
-  // COMMUNITY_PREDICTION_DEADLINE_MINUTES は締切 X(発表の X 分前、既定 15。config/communityPredictions.ts)。
+  // COMMUNITY_PREDICTION_DEADLINE_MINUTES は締切 X(発表の X 分前、既定 15。config/communityPredictions.ts)。B9 の predictable-events も同じ値を使う。
   COMMUNITY_PREDICTIONS_ENABLED: z.string().optional().transform(parseCommunityPredictionsEnabled),
   COMMUNITY_PREDICTION_DEADLINE_MINUTES: z.string().optional().transform(parsePredictionDeadlineMinutes),
   // 『みんなの分析』運営用の API(/admin/community/*)の秘密。未設定または 32 文字未満のときは admin は無効(常に 401)。

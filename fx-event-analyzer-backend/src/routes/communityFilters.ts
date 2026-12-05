@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { PREDICTION_DEADLINE_MINUTES, PREDICTION_WINDOW_MINUTES } from '../config/communityPrediction.js';
 import { eventDateOnly, isPredictable } from '../domain/communityFilters.js';
+import { PREDICTION_WINDOW_MINUTES } from '../domain/communityPredictions.js';
 import {
   countPublishedPostsBy,
   listFilterEventsByIds,
@@ -52,8 +52,12 @@ export function registerCommunityFilterRoutes(app: FastifyInstance): void {
   app.get('/community/predictable-events', async (request) => {
     const query = predictableEventsQuerySchema.parse(request.query);
     const now = new Date();
-    const earliest = new Date(now.getTime() + PREDICTION_DEADLINE_MINUTES * 60_000).toISOString();
-    const open = (await listPredictableCandidates(app.supabase, earliest)).filter((event) => isPredictable(event, now));
+    // 締切 X は B4(予想つき投稿の受付)と同じ設定源。
+    const deadlineMinutes = app.env.COMMUNITY_PREDICTION_DEADLINE_MINUTES;
+    const earliest = new Date(now.getTime() + deadlineMinutes * 60_000).toISOString();
+    const open = (await listPredictableCandidates(app.supabase, earliest)).filter((event) =>
+      isPredictable(event, now, deadlineMinutes),
+    );
     const pairsByIndicator = await listRelatedFxPairsForIndicators(
       app.supabase,
       open.map((event) => event.indicator_id),
@@ -63,7 +67,7 @@ export function registerCommunityFilterRoutes(app: FastifyInstance): void {
       .filter((event) => (pairsByIndicator.get(event.indicator_id) ?? []).length > 0)
       .slice(0, PREDICTABLE_EVENTS_MAX);
     return {
-      prediction_deadline_minutes: PREDICTION_DEADLINE_MINUTES,
+      prediction_deadline_minutes: deadlineMinutes,
       items: candidates.map((event) => ({
         id: event.id,
         name: eventName(event),

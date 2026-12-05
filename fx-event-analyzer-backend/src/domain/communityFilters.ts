@@ -1,4 +1,4 @@
-import { PREDICTION_DEADLINE_MINUTES } from '../config/communityPrediction.js';
+import { predictionDeadline } from './communityPredictions.js';
 
 /**
  * 発表の日付だけ(時刻は返さない)。日付案2: EXACT はアプリのタイムゾーン(初期値: 東京)の暦日、
@@ -16,11 +16,6 @@ export function eventDateOnly(releaseDatetime: string, precision: string, timeZo
   }).format(instant);
 }
 
-/** 締切の時刻 = 発表の X 分前。 */
-export function predictionDeadline(releaseDatetime: string, deadlineMinutes = PREDICTION_DEADLINE_MINUTES): Date {
-  return new Date(Date.parse(releaseDatetime) - deadlineMinutes * 60_000);
-}
-
 export interface PredictableCandidate {
   release_datetime: string;
   release_datetime_precision: string;
@@ -29,13 +24,10 @@ export interface PredictableCandidate {
 
 /**
  * 予想できるイベント: EXACT・SCHEDULED・締切より前(now < 発表 - X 分。ちょうど締切の時刻は不可)。
+ * X は呼び出し側が渡す(設定源は app.env.COMMUNITY_PREDICTION_DEADLINE_MINUTES。B4 の受付と同じ値)。
  * 判定はサーバーの時計(クライアントの時計は信用しない)。
  */
-export function isPredictable(
-  event: PredictableCandidate,
-  now: Date,
-  deadlineMinutes = PREDICTION_DEADLINE_MINUTES,
-): boolean {
+export function isPredictable(event: PredictableCandidate, now: Date, deadlineMinutes: number): boolean {
   return (
     event.release_datetime_precision === 'EXACT' &&
     event.status === 'SCHEDULED' &&
