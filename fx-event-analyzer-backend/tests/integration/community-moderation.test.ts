@@ -54,8 +54,15 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
     return { user, authorId: await insertAuthor(ctx, user.id) };
   }
 
-  async function count(table: 'posts' | 'comments'): Promise<number> {
-    const result = await ctx.serviceClient.from(table).select('id', { head: true, count: 'exact' });
+  // Posts of ONE user's author. A table-wide count is not stable here: the other integration files run in parallel
+  // against the same database and insert posts at the same time (seen in CI: 'expected 28 to be 26').
+  async function countPostsOf(userId: string): Promise<number> {
+    const author = await ctx.serviceClient.from('community_authors').select('id').eq('user_id', userId).single();
+    if (author.error || author.data === null) throw new Error(author.error?.message ?? 'no author');
+    const result = await ctx.serviceClient
+      .from('posts')
+      .select('id', { head: true, count: 'exact' })
+      .eq('author_id', author.data.id);
     if (result.error) throw new Error(result.error.message);
     return result.count ?? 0;
   }
@@ -419,7 +426,7 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
     });
 
     it('a contact or a URL is rejected with 422 and nothing is stored', async () => {
-      const before = await count('posts');
+      const before = await countPostsOf(writerUserId);
       const contact = await api(writer, 'POST', '/community/posts', { title: '連絡', body: 'LINE ID は abc123 です' });
       expect(contact.statusCode).toBe(422);
       expect(contact.json().error.reason).toBe('FILTER_CONTACT');
@@ -428,7 +435,7 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
         body: '詳細は https://evil.example.org',
       });
       expect(url.json().error.reason).toBe('FILTER_URL');
-      expect(await count('posts')).toBe(before);
+      expect(await countPostsOf(writerUserId)).toBe(before);
     });
 
     it('an NG word creates a HELD post (202): only the author sees it; moderation_actions and a notice are written', async () => {
@@ -460,14 +467,14 @@ describe.skipIf(!integration)('community: moderation (reports, blocks, admin)', 
       expect(notice.data).toEqual([{ notice_key: 'post_held.filter', user_id: writerUserId }]);
 
       // an operator approves: it becomes public (an existing row changes state; nothing new is created)
-      const postsBefore = await count('posts');
+      const postsBefore = await countPostsOf(writerUserId);
       const approve = await admin('POST', '/community/actions', {
         action: 'approve',
         target_type: 'post',
         target_id: held.id,
       });
       expect(approve.json()).toMatchObject({ previous_status: 'held', new_status: 'published' });
-      expect(await count('posts')).toBe(postsBefore);
+      expect(await countPostsOf(writerUserId)).toBe(postsBefore);
       expect((await api(bob, 'GET', `/community/posts/${held.id}`)).statusCode).toBe(200);
     });
 
