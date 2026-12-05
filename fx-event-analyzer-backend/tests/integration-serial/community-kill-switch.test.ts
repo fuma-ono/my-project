@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { insertPost } from '../integration/communityFixtures.js';
+import { insertAuthor, insertPost } from '../integration/communityFixtures.js';
 import {
   buildIntegrationContext,
   createTestUser,
@@ -83,8 +83,11 @@ describe.skipIf(!integration)('community: kill switch (write_mode in community_s
       .maybeSingle();
     originalValue = before.data?.value ?? null;
     await setStored('open');
-    // an own post to edit / delete / react to, inserted directly (not through the throttled API)
-    postId = await insertPost(ctx, aliceAuthorId);
+    // a post to react / comment on, inserted directly. It belongs to ANOTHER author: the cooldown (60 s) and the daily
+    // limit are computed from the posts table, so a post inserted directly for alice would make alice's first API post
+    // (the 'writes work' test) fail with 429 COOLDOWN (seen in CI on W4b).
+    const other = await createTestUser(ctx);
+    postId = await insertPost(ctx, await insertAuthor(ctx, other.id));
     await ctx.app.ready();
   });
 
