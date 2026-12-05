@@ -176,7 +176,9 @@ describe.skipIf(!integration)('community: permission matrix (guest / other user 
       expect([post.statusCode, comment.statusCode]).toEqual([403, 403]);
       expect(post.json().error.reason).toBe('ACCOUNT_RESTRICTED');
       expect((await api(user, 'GET', '/community/posts')).statusCode).toBe(200);
-      expect((await api(user, 'PUT', `/community/posts/${world.posts.bPublished}/like`)).statusCode).toBe(200);
+      // like は status を見ない(停止中でも可)。後続のテストが bPublished の likes を数えるので、専用の投稿に対して行う。
+      const likeTarget = await insertPost(ctx, world.authors.B, { title: '停止中のいいね確認(架空)' });
+      expect((await api(user, 'PUT', `/community/posts/${likeTarget}/like`)).statusCode).toBe(200);
     });
   });
 
@@ -301,7 +303,8 @@ describe.skipIf(!integration)('community: permission matrix (guest / other user 
 
   describe('blocks', () => {
     it('A blocks B: A no longer sees B posts, B still sees A posts, C is unaffected; unblock restores', async () => {
-      const scoped = `/community/posts?event_id=${world.eventId}&limit=50`;
+      // 一覧の limit の上限は COMMUNITY_PAGE_MAX_LIMIT(20)。超えると 422 になる。
+      const scoped = `/community/posts?event_id=${world.eventId}&limit=20`;
       const idsFor = async (viewer: TestUser) =>
         (await api(viewer, 'GET', scoped)).json<{ items: { id: string }[] }>().items.map((item) => item.id);
       expect(await idsFor(A())).toContain(world.posts.bPublished);
