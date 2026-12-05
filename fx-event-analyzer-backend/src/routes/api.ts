@@ -18,6 +18,7 @@ import { registerRateAlertRoutes } from './rateAlerts.js';
 import { registerTechnicalRoutes } from './technical.js';
 import { registerReactionAnalysisRoutes } from './reactionAnalysis.js';
 import { registerCommunityPostRoutes } from './communityPosts.js';
+import { registerCommunityNoticeRoutes } from './communityNotices.js';
 
 /**
  * Everything under /api/v1 requires a valid Supabase Auth JWT — Home /
@@ -46,4 +47,5 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   await app.register(registerTechnicalRoutes);
   await app.register(registerReactionAnalysisRoutes);
   await app.register(registerCommunityPostRoutes);
+  await app.register(registerCommunityNoticeRoutes);
 }
