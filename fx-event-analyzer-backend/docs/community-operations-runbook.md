@@ -31,7 +31,7 @@
 | キルスイッチの確認・変更 | `GET` / `POST /admin/community/kill-switch` `{"write_mode": "..."}` | 停止は代行者も可。再開(`open`)はオーナーだけ |
 | トークンの発行・一覧・失効(オーナーだけ) | `POST` / `GET /admin/community/tokens`、`DELETE /admin/community/tokens/:id` | 詳細は `community-admin-runbook.md` |
 | 監査ログ | `GET /admin/community/audit-log` | オーナー = 全部、代行者 = 自分の分だけ |
-| 許可リスト(GET / POST / DELETE) | `/admin/community/allowlist`(設計 A1A2 1.2・1.4 の名称) | **この worktree には実装がない**(B11 報告 逸脱 1。B10 のブランチ)。統合後に経路・本文を確認して 5 章を更新する |
+| 許可リスト(GET / POST / DELETE) | `/admin/community/allowlist`(設計 A1A2 1.2・1.4 の名称) | **オーナーだけ**(オーナー鍵。代行者のトークンでは使えない=401。2026-12-03 のオーナー決定)。経路は W6(B10b)で入る。それまでは未実装 |
 
 ### 0.2 `POST /admin/community/actions` の本文(`src/schemas/communityModeration.ts`)
 
@@ -173,11 +173,11 @@ curl -sS -X POST "$API/admin/community/kill-switch" -H "X-Admin-Api-Key: $KEY" -
 ## 5 許可リストの運用(招待制ベータ。方式 c)
 
 - 許可リスト = `community_beta_members`(`user_id` = `profiles.id`、`added_by`、`note`、`created_at`)。許可リストは**書き込みだけ**を制御し、閲覧は制限しない。退会すると消える(設計 B1)。
-- 追加・削除は `/admin/community/allowlist`(GET / POST / DELETE。**1 件ずつ**。一括取り込みなし)で行う。この経路は B10 の範囲で、この worktree には実装がない。B10 の統合後に、本文の形・権限を確認して本節を更新する。経路ができるまでは、オーナーが決めた手順で行う(未定)。
+- 追加・削除は `/admin/community/allowlist`(GET / POST / DELETE。**1 件ずつ**。一括取り込みなし)で行う。この経路は W6(B10b)で入る。**オーナーだけが使える**(オーナー鍵。代行者のトークンでは 401。2026-12-03 のオーナー決定)。履歴は `moderation_actions`(`target_type = 'beta_member'`、`action` は `allowlist_add` / `allowlist_remove`)で読む。経路が入るまでは、オーナーが決めた手順で行う(未定)。
 - `note` に氏名・メールを書かない(例: 「招待 #12」)。
 - **Apple の「メールを隠す」の利用者**: メールアドレスでは特定できない。アプリ内に表示される「ユーザー ID」を連絡してもらい、そのユーザー ID(= `profiles.id`)で登録する(設計 E.4 方式 c。A1A2 1.2)。依頼を受けたら、連絡してきた人と ID が同じ本人かを、別の経路(招待時にこちらから案内した連絡先)で確認してから登録する(確認方法の詳細は未定)。
 - 人数の段階: 20 → 50 → 100(拡大の基準は `community-ops-checklists.md` 2 章)。人数の確認はクエリ 8。拡大を止める・戻す場合は、許可リストから外して戻す(A1A2 2.3)。
-- 代行者は追加・削除ができる(スコープ `allowlist:edit`。削除は 10 回/時のレート制限の対象にする設計。admin_design 3.2)。
+- 代行者は追加・削除ができない(オーナー専用。2026-12-03 のオーナー決定 A 案)。スコープ `allowlist:edit` の定義は B11 のコードに残るが、許可リストの route はこのスコープを使わない。代行者が必要なときは、オーナーに依頼する。
 
 ## 6 法的請求・権利侵害の申告の保全(運営の部分だけ。法的な結論は書かない)
 
