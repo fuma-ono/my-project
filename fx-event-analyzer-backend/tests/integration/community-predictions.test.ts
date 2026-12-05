@@ -59,8 +59,11 @@ describe.skipIf(!integration)('community: predictions', () => {
     return result.data.id;
   }
 
+  // B5 の内容フィルタは、同じ作者の直近の投稿と同じ title・body を FILTER_DUPLICATE(422)で拒否する。
+  // 呼び出しごとに title を一意にして、重複拒否ではなく各テストの検証対象(409・429 など)に届くようにする。
+  let titleCounter = 0;
   const predictionBody = (eventId: string, extra: Record<string, unknown> = {}) => ({
-    title: 'ドル円の予想',
+    title: `ドル円の予想 その${++titleCounter}`,
     body: '本文',
     fx_pair_id: USDJPY_FX_PAIR_ID,
     event_id: eventId,
