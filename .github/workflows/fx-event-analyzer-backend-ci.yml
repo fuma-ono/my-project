@@ -61,7 +61,8 @@ jobs:
         run: npm run typecheck
 
       - name: Unit tests (pure logic + fake-boundary tests only — no live Supabase stack required)
-        run: npx vitest run tests --exclude "tests/integration/**"
+        # 直列テスト(tests/integration-serial/**)は Supabase が要る。ここで skip として拾わない(db-and-integration で走らせる)。
+        run: npx vitest run tests --exclude "tests/integration/**" --exclude "tests/integration-serial/**"
 
   db-and-integration:
     runs-on: ubuntu-latest
@@ -149,6 +150,26 @@ jobs:
             fi
           done
 
+      # B7a(community-erase-structure)は psql と DB 接続文字列が揃わないと describe ごと skip(緑のまま)になる。
+      # 接続先を明示し(COMMUNITY_TEST_DB_URL)、psql で届くこと・B7a が叩く関数が在ることを、テストの前に確認する。
+      - name: Smoke test the psql connection used by community integration tests (B7a)
+        timeout-minutes: 2
+        run: |
+          eval "$(supabase status -o env)"
+          if [ -z "$DB_URL" ]; then
+            echo "::error::DB_URL is empty — 'supabase status -o env' output shape may have changed."
+            exit 1
+          fi
+          echo "COMMUNITY_TEST_DB_URL=$DB_URL" >> "$GITHUB_ENV"
+          psql --version
+          # 接続先の host:port 以降だけを表示する(認証情報は出さない)。
+          echo "psql target: $(echo "$DB_URL" | sed -E 's#^[a-z]+://[^@]*@##')"
+          [ "$(psql "$DB_URL" -X -At -c 'select 1')" = "1" ]             || { echo "::error::psql could not connect to the local Supabase DB"; exit 1; }
+          # B7a が直接呼ぶ関数が db reset の後に在ること(migration 20261202000003 が適用されている)。
+          n="$(psql "$DB_URL" -X -At -c "select count(*) from pg_proc where proname = 'community_erase_user'")"
+          [ "$n" = "1" ]             || { echo "::error::community_erase_user not found exactly once (count=$n)"; exit 1; }
+          echo "::notice title=psql smoke::psql connected; community_erase_user count=$n"
+
       - name: Wait for GoTrue (Auth) to accept requests
         # `supabase db reset` restarts containers as its last step; the very
         # first tests/integration/setup.ts createTestUser() call landed
@@ -166,7 +187,34 @@ jobs:
         # 1テストの制限時間を 5秒(既定)から 30秒に、前後の準備を 60秒にする(HQ指示 2026-11-13「5秒のタイムアウトの原因を特定して修正」)。
         # 結合テストはテストの中でユーザーを作り(ローカルの認証)API を呼ぶため、CI の機械の揺れで 5秒を超えることがある
         # (同じコミットで成功と失敗が出た: past-release-limit・rate-alerts)。本当に止まっている処理は、30秒でも見つかる。
-        run: npx vitest run tests/integration --testTimeout=30000 --hookTimeout=60000
+        # 末尾スラッシュ: tests/integration-serial/ や tests/integrations/ を巻き込まない(D1)。
+        # JSON レポートは skip 検出 step が読む。package.json に script は足さず、ここに直接書く。
+        timeout-minutes: 30
+        run: >-
+          npx vitest run tests/integration/ --testTimeout=30000 --hookTimeout=60000
+          --reporter=default --reporter=json --outputFile.json=reports/integration.json
+
+      # skip が緑に見える問題を潰す。必須ファイルが「在る・passed が 1 以上・skipped 0・failed 0」でなければ job を失敗にする。
+      # 各ファイルと合計の件数は ::notice / ::error の注釈に出す(公開 API の check-runs/{id}/annotations で認証なしに読める)。
+      # 前の step が失敗しても(if: always())結果を出す。レポートが無ければ失敗。
+      # 必須ファイルは --require で渡す。W3 の統合テスト(B3 polls / B4 predictions / B9 filters)は merge 後にここへ追記する。
+      # 直列テスト(tests/integration-serial/)の step は、B5 が持ち込んだ後の W4b で足す。
+      - name: Fail if required community tests were skipped (skip detection)
+        if: always()
+        timeout-minutes: 2
+        run: |
+          rc=0
+          node scripts/ci-check-skipped.mjs --report reports/integration.json             --require tests/integration/community-erase-structure.test.ts             --require tests/integration/community-constraints.test.ts             --require tests/integration/community-prediction-immutability.test.ts             --require tests/integration/community-schema-access.test.ts             --require tests/integration/community-posts.test.ts             --require tests/integration/community-comments.test.ts             --require tests/integration/community-reactions.test.ts             --require tests/integration/community-notices.test.ts             || rc=1
+          exit $rc
+
+      - name: Upload vitest JSON report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fx-backend-vitest-reports
+          path: fx-event-analyzer-backend/reports/*.json
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Stop Supabase stack
         if: always()
