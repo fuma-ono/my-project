@@ -38,8 +38,10 @@ describe.skipIf(!integration)('community tables: no client access, service_role 
   it('has exactly the 18 tables and no mutes table', async () => {
     expect(COMMUNITY_TABLES).toHaveLength(18);
     for (const table of COMMUNITY_TABLES) {
-      const result = await ctx.serviceClient.from(table).select('*', { head: true, count: 'exact' });
+      // HEAD ではなく GET で確認する(postgrest-js は HEAD の失敗を error: null として返すため、表が無くても通ってしまう)。
+      const result = await ctx.serviceClient.from(table).select('*').limit(1);
       expect(result.error, table).toBeNull();
+      expect(Array.isArray(result.data), table).toBe(true);
     }
     // 存在しないテーブルの確認は、HEAD ではなく GET で行う。postgrest-js は HEAD の失敗を error: null
     // (status 204) として返すため、head: true だと「テーブルが無い」ことを検出できない。
