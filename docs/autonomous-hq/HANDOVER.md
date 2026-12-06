@@ -1,6 +1,9 @@
 # HANDOVER — 次のセッションはここから
 
-最終更新: 2026-11-21(UTC)
+最終更新: 2026-12-06(UTC)
+
+**2026-12-06: Owner の基本指示書を受領。全体計画は `ROADMAP.md`。作業ブランチ `claude/video-autoedit-q04-sentence-cuts`(`claude/video-autoedit-pricing-v1` = PR #17 の上に積んだ PR)。Q-04 を実装済み。次は Owner の判断(ROADMAP §7)を待ちつつ Q-05(露出補正)。**
+**この環境では `make setup` 前のため、速いテストの一部は `budoux` などの代用モジュールで planner と quality だけを実行した。全体のテストは CI。**
 
 ## 1. 最初にやること
 1. このファイルと `PROJECT_STATE.md`、`TASKS.md` を読む

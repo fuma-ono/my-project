@@ -358,3 +358,48 @@ def test_single_clip_is_not_cut_down_to_a_tiny_video(monkeypatch):
     edl = planner.plan([c], target=15.0)
     assert tiny < 8.0 and edl["total_sec"] >= 8.0 - 0.5
     assert any("短すぎる" in s["reason"] or "つないだ" in s["reason"] for s in edl["segments"])   # 足した区間は、そのまま、または隣と 1 つにつながって残る
+
+
+# ------------------------------------------------------------ Q-04(2026-12-06): 文(ASR の区切り)の途中でカットしない
+from vae import quality  # noqa: E402
+
+
+def _talk_clip(tsegs, speech=((2.0, 6.3),), n=40, shots=None, cuts=None):
+    c = _clip(0, n, 1000, 0, cat="people", faces=1, speech=speech, shots=shots)
+    c["tsegments"] = [{"s": a, "e": b, "text": "x"} for a, b in tsegs]
+    c["cuts"] = list(cuts or [])
+    return c
+
+
+def test_sentence_edges_extend_a_cut_sentence_to_its_ends():
+    c = _talk_clip([(1.2, 4.0), (4.1, 8.5)])
+    s, e = planner.sentence_edges(1.5, 6.7, c)
+    assert planner.cuts_sentence(1.5, 6.7, c) == 2           # 修正前の区間: 始まりも終わりも文の途中
+    assert (s, e) == (1.05, 8.65) and planner.cuts_sentence(s, e, c) == 0
+
+
+def test_sentence_edges_drop_the_sentence_when_the_shot_ends_inside_it():
+    """文が場面の切り替わりをまたぐ(外へ広げられない)ときは、その文を内側に外す。短くなりすぎるなら、そのまま"""
+    c = _talk_clip([(1.0, 3.0), (5.0, 9.0)])
+    s, e = planner.sentence_edges(0.5, 7.0, c, lo=0.0, hi=7.5)
+    assert (s, e) == (0.5, 4.85) and planner.cuts_sentence(s, e, c) == 0
+    s, e = planner.sentence_edges(4.0, 6.0, c, lo=0.0, hi=7.5)   # 外すと 2 秒未満になる: 素材ごと消さない
+    assert (s, e) == (4.0, 6.0)
+
+
+def test_plan_never_cuts_an_asr_sentence_even_when_vad_is_shorter():
+    """VAD の発話区間(2.0〜6.3 秒)より、文字起こしの文(1.2〜4.0、4.1〜8.5 秒)が長いとき、
+    以前は VAD に合わせて切るため、文の途中で始まり・終わっていた(SYN-1・REAL-3 の『文の途中』)"""
+    for beat in (None, 0.5, 60 / 92):
+        clips = [_talk_clip([(1.2, 4.0), (4.1, 8.5)]), _clip(1, 30, 2000, 1)]
+        edl = planner.plan(clips, beat=beat)
+        assert quality.speech_cuts(clips, edl) == 0, (beat, [(s["start"], s["end"]) for s in edl["segments"]])
+        talk = [s for s in edl["segments"] if s["clip"] == 0]
+        assert talk and talk[0]["start"] <= 1.2 + planner.SENT_MARGIN and talk[0]["end"] >= 8.5 - planner.SENT_MARGIN
+
+
+def test_beat_snap_does_not_push_an_edge_into_the_next_sentence():
+    c = _talk_clip([(1.0, 3.0), (3.6, 7.0)])
+    seg = {"clip": 0, "start": 0.85, "end": 3.15, "speech": True}      # 1 つ目の文だけ。次の文は 3.6 秒から
+    planner.snap_to_beats([seg], [c], beat=1.0)                        # 拍に合わせると 3.85 秒まで伸び、次の文に掛かる
+    assert planner.cuts_sentence(seg["start"], seg["end"], c) == 0 and seg["start"] <= 1.0 and seg["end"] >= 3.0
