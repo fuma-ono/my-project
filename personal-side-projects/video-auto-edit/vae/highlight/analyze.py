@@ -12,7 +12,7 @@ import numpy as np
 
 from .. import media, proc
 
-ANALYSIS_VERSION = 3       # 解析の中身(切り替わりの判定など)を変えたら上げる。評価のキャッシュの鍵に使う
+ANALYSIS_VERSION = 4       # 解析の中身(切り替わりの判定など)を変えたら上げる。評価のキャッシュの鍵に使う
 FPS = 2.0                 # 解析に使うフレームの間隔(1秒あたり)
 SHORT = 360               # 解析用の縮小(短辺の画素数。縦動画でも顔が小さくなりすぎないように短辺で決める)
 
@@ -150,12 +150,19 @@ def audio_features(a16, n_frames):
     return out
 
 
+SHOT_MOTION = 45.0      # 画の変化がこれを超え、かつ
+SHOT_BLUR_SHARP = 150.0  # 鮮明さがこれ未満(振り回し・流し撮りのぶれ)なら、場面の区切りとする。
+# 鮮明な速い動き(パラグライダー・サーフィンなど)は 1 つの場面として続ける。以前は動きだけで区切ったため、
+# スポーツの映像が 1〜2 秒の細切れになり、完成が目標の長さに届かなかった(UGC-SPORT: 目標 15.6 秒 → 11.2 秒。Q-09)。
+# 鮮明さの境目は、物差しの「大きなブレ」(vae.quality.CAL_SHAKE_SHARP、Owner の判断 C-01)と同じ
+
+
 def shots_from_embeddings(emb, stats, thr=0.18):
-    """意味の変化(1 - cos)と画の変化が大きいところで区切る。戻り値: [(開始フレーム, 終了フレーム)]"""
+    """意味の変化(1 - cos)が大きいところと、ぶれた大きな動きのところで区切る。戻り値: [(開始フレーム, 終了フレーム)]"""
     cuts = [0]
     for i in range(1, len(emb)):
         d = 1.0 - float(emb[i] @ emb[i - 1])
-        if d > thr or stats[i]["motion"] > 45:
+        if d > thr or (stats[i]["motion"] > SHOT_MOTION and stats[i]["sharp"] < SHOT_BLUR_SHARP):
             if i - cuts[-1] >= 2:                  # 1秒未満の細切れにしない
                 cuts.append(i)
     cuts.append(len(emb))

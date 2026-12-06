@@ -72,6 +72,8 @@ def frame_scores(clips):
 CUT_MARGIN = 0.12                         # 場面の切り替わりから離す秒数(前後のコマが混ざらないように)
 MIN_SEC_PER_CUT = 3.0                     # 完成動画の中で、区間1つあたりの平均の長さの目安(切れ目が多すぎないように)
 MIN_OUTPUT_SEC = 8.0         # 完成の最低の長さ。これに満たないうちは、評価の下限(FILL_MIN_SCORE)を適用しない
+FILL_NEAR = 0.85             # 完成がすでに目標の長さのこの割合に達していたら、
+FILL_OVER = 1.15             # 足した後に目標のこの割合を超える区間は、長さを埋めるためには足さない
 FILL_MIN_SCORE = 0.0         # 長さを埋めるためだけに足す区間の評価の下限(各動画の代表は、この限りでない)
 STILL_MOTION = 0.5           # 動きがこれ未満の区間は、止まった画(写真・静止した映像)
 STILL_MAX_SEC = 2.0          # 止まった画で話の無い区間は、この長さまで(長く映すと、動画が止まったように見える。Q-08)
@@ -167,25 +169,45 @@ def sentence_edges(start, end, c, lo=0.0, hi=None, min_len=MIN_CUT_SEC, max_len=
     return round(s, 3), round(e, 3)
 
 
+LEN_BONUS = 0.15            # 候補の区間の長さ 1 秒あたりの加点
+
+
+def shot_pieces(c):
+    """場面(意味の変化で区切った shots)を、元動画の切り替わり(cuts)でも区切る。戻り値: [(開始フレーム, 終了フレーム)]"""
+    cut_f = sorted({int(round(t * FPS)) for t in c.get("cuts", [])})
+    for a, b in c["shots"]:
+        pts = [a] + [f for f in cut_f if a < f < b] + [b]
+        for x, y in zip(pts, pts[1:]):
+            if y > x:
+                yield x, y
+
+
 def candidates(clips, min_len=2.0, max_len=5.0, speech_max=9.0):
     """ショットごとに、最も良い連続区間を候補にする。話している区間は文の切れ目まで含める"""
     out = []
+    n_min = max(1, int(min_len * FPS))
+    n_max = max(n_min, int(max_len * FPS))
     for c in clips:
         fr = c["frames"]
-        for a, b in c["shots"]:
+        todo = list(shot_pieces(c))
+        while todo:
+            a, b = todo.pop(0)
             seg = fr[a:b]
             if not seg:
                 continue
             sc = np.array([f["score"] for f in seg])
-            n_min = max(1, int(min_len * FPS))
-            n_max = max(n_min, int(max_len * FPS))
             best, best_i, best_n = -1e9, 0, min(len(seg), n_max)
             for n in range(min(n_min, len(seg)), min(n_max, len(seg)) + 1):
                 cs = np.convolve(sc, np.ones(n) / n, mode="valid")
                 i = int(cs.argmax())
-                val = cs[i] + 0.15 * n / FPS                 # 少し長い区間を好む(落ち着いて見られる)
+                val = cs[i] + LEN_BONUS * n / FPS           # 少し長い区間を好む(落ち着いて見られる)
                 if val > best:
                     best, best_i, best_n = val, i, n
+            # 長い場面(スポーツの連続した動き・歩きながらの自撮りなど)は、残りの部分からも候補を作る(Q-09)。
+            # 1 つの場面から 1 候補だけだと、長い場面の他の見どころを選べない
+            for x, y in ((a, a + best_i), (a + best_i + best_n, b)):
+                if y - x >= n_max:
+                    todo.append((x, y))
             s = (a + best_i) / FPS
             e = min(c["duration"], (a + best_i + best_n) / FPS)
             # 話の途中で切らない: 区間に掛かる発話を含める
@@ -249,6 +271,23 @@ def merge_adjacent(chosen, reasons, gap=0.35):
     return out
 
 
+def fit_speech_to_beats(s0, e0, lo, hi, cl, beat):
+    """話を含む区間 s0〜e0 を、場面 lo〜hi の内側で、拍の倍数の長さにする。話(VAD の発話・文)は切らない。
+    できなければ None。戻り値: (開始, 終了)"""
+    talk = [(a, b) for a, b in list(cl["speech"]) + list(sentences(cl)) if a < e0 and b > s0]
+    t_lo = min([a for a, _ in talk] + [e0])
+    t_hi = max([b for _, b in talk] + [s0])
+    n = int((min(hi, e0) - max(lo, s0)) / beat + 1e-6)
+    if n < 2:
+        return None
+    L = n * beat
+    a_min, a_max = max(lo, t_hi - L), min(t_lo, hi - L)
+    if a_min > a_max + 1e-6:
+        return None
+    a = min(max(e0 - L, a_min), a_max)                     # 終わりの位置をなるべく保つ
+    return round(a, 3), round(a + L, 3)
+
+
 def snap_to_beats(chosen, clips, beat):
     """拍への合わせ込み: 話していない区間は拍の倍数(2拍以上)の長さにして、カットを拍に乗せる。話は切らない。
     beat が無いときは長さだけを入れる。構成を決めた方法(規則・LLM)によらず同じ処理を使う"""
@@ -266,7 +305,16 @@ def snap_to_beats(chosen, clips, beat):
             clipdur = cl["duration"]
             lo, hi = shot_bounds((c["start"] + c["end"]) / 2, cl.get("cuts", []), clipdur)     # 元の切り替わりの内側に収める
             if c["dur"] > hi - lo:
-                c["dur"] = max(beat * 2, int((hi - lo) / beat / 2) * 2 * beat) if not c["speech"] else hi - lo
+                if not c["speech"]:
+                    c["dur"] = max(beat * 2, int((hi - lo) / beat / 2) * 2 * beat)
+                else:
+                    # 話が動画(場面)の端まで続き、次の拍まで伸ばせない: 話の無い端を削って 1 拍短くする。
+                    # 拍からずれた長さのままにすると、それより後のカットがすべて拍からずれる(Q-09、SYN-1)
+                    fit = fit_speech_to_beats(s0, e0, lo, hi, cl, beat)
+                    if fit:
+                        c["start"], c["dur"] = fit[0], fit[1] - fit[0]
+                    else:
+                        c["dur"] = hi - lo
             c["start"] = min(max(c["start"], lo), max(lo, hi - c["dur"]))
             c["end"] = round(min(hi, c["start"] + c["dur"]), 3)
             c["start"] = round(c["start"], 3)
@@ -360,6 +408,9 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
         # 長さを埋めるためだけの追加は、評価の下限(FILL_MIN_SCORE)を満たすものに限る。ただし、完成が最低の長さ(MIN_OUTPUT_SEC)に
         # 満たないうちは、評価が低くても足す(短すぎる動画より、少し質の落ちる場面を含む動画のほうが良い)
         pool = [c for c in rest if c["score"] >= FILL_MIN_SCORE or total < MIN_OUTPUT_SEC]
+        # 目標の長さに近いときは、大きく超える区間を足さない(足した後に他の区間を削ることになる。Q-09)
+        if total >= FILL_NEAR * target:
+            pool = [c for c in pool if total + (c["end"] - c["start"]) <= FILL_OVER * target]
         if not pool:
             break
         def mmr(c):

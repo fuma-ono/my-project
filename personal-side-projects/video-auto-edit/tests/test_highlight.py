@@ -528,3 +528,62 @@ def test_dark_segment_is_rendered_brighter(tmp_path):
     hrender._segment(src, seg, 320, 180, plain)
     hrender._segment(src, seg, 320, 180, lifted, gamma=g)
     assert g > 1.0 and mean_luma(lifted) > mean_luma(plain) + 20
+
+
+def test_sharp_fast_motion_stays_one_shot_but_blurry_whip_pan_splits():
+    """Q-09: 鮮明な速い動き(スポーツ)は 1 つの場面として続け、ぶれた振り回しと意味の変化では区切る"""
+    from vae.highlight.analyze import shots_from_embeddings
+    n = 20
+    emb = np.zeros((n, 512), np.float32)
+    emb[:, 0] = 1.0
+    emb[14:, 0], emb[14:, 1] = 0.0, 1.0                                    # 14 フレーム目で別の場面
+    stats = [{"motion": 55.0, "sharp": 3000.0} for _ in range(n)]          # ずっと鮮明で速い動き
+    assert shots_from_embeddings(emb, stats) == [(0, 14), (14, 20)]
+    stats[6] = {"motion": 60.0, "sharp": 40.0}                             # 6 フレーム目だけ、ぶれた振り回し
+    assert shots_from_embeddings(emb, stats) == [(0, 6), (6, 14), (14, 20)]
+
+
+def test_long_shot_gives_several_candidates():
+    """Q-09: 長い 1 つの場面(スポーツの連続した動きなど)からも、複数の候補を作る"""
+    c = _clip(0, 40, 1000, 0)                                              # 20 秒、場面は 1 つ
+    planner.frame_scores([c])
+    cands = planner.candidates([c])
+    assert len(cands) >= 3
+    spans = sorted((x["start"], x["end"]) for x in cands)
+    assert all(b <= a2 + 1e-6 for (_, b), (a2, _) in zip(spans, spans[1:]))  # 候補どうしは重ならない
+
+
+def test_shot_pieces_also_split_at_detected_cuts():
+    c = _clip(0, 40, 1000, 0)
+    c["cuts"] = [7.0]
+    assert list(planner.shot_pieces(c)) == [(0, 14), (14, 40)]
+
+
+def test_speech_at_clip_end_still_lands_on_the_beat():
+    """Q-09(SYN-1): 話が動画の終わりまで続くと拍の倍数にできず、後のカットがすべて拍からずれた。話の無い端を削ってそろえる"""
+    c = _clip(0, 23, 1000, 0, speech=[(0.5, 11.2)])                      # 11.5 秒、話は 0.5〜11.2 秒
+    beat = 60 / 92
+    seg = {"clip": 0, "start": 0.0, "end": 11.5, "speech": True, "dur": 11.5}
+    planner.snap_to_beats([seg], [c], beat)
+    n = seg["dur"] / beat
+    assert abs(n - round(n)) < 0.01                                       # 拍の倍数
+    assert seg["start"] <= 0.5 + 1e-6 and seg["end"] >= 11.2 - 1e-6       # 話は切らない
+
+
+def test_speech_is_not_trimmed_when_it_fills_the_whole_clip():
+    c = _clip(0, 23, 1000, 0, speech=[(0.0, 11.5)])
+    seg = {"clip": 0, "start": 0.0, "end": 11.5, "speech": True, "dur": 11.5}
+    planner.snap_to_beats([seg], [c], 60 / 92)
+    assert seg["start"] == 0.0 and seg["end"] == 11.5                      # 拍より話を優先する
+
+
+def test_filling_does_not_overshoot_the_target():
+    """Q-09: 目標の長さに近いときは、大きく超える区間を足さない(足した後に他の区間を削ることになる)"""
+    c0 = _clip(0, 60, 1000, 0)
+    for k in range(6):                                                    # 30 秒の 1 場面。5 秒ごとに違う画
+        c0["emb"][k * 10:(k + 1) * 10] = 0
+        c0["emb"][k * 10:(k + 1) * 10, 10 + k] = 1
+    edl = planner.plan([c0, _clip(1, 20, 2000, 1), _clip(2, 6, 3000, 2)], target=15.0)
+    # 各動画の代表で 13 秒。5 秒の区間を足すと 18 秒になり、足した後に全体を削ることになる
+    assert [(s["start"], s["end"]) for s in edl["segments"]] == [(0.0, 5.0), (0.0, 5.0), (0.0, 3.0)]
+    assert not any("短縮" in s["reason"] for s in edl["segments"])
