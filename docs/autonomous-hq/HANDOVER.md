@@ -1,6 +1,9 @@
 # HANDOVER — 次のセッションはここから
 
-最終更新: 2026-11-21(UTC)
+最終更新: 2026-12-06(UTC)
+
+**2026-12-06: Owner の基本指示書を受領。全体計画は `ROADMAP.md`。作業ブランチ `claude/video-autoedit-q04-sentence-cuts`(PR #20、PR #17 の上に積んだ PR)。Q-04・Q-03・Q-05 を実装済み。公開動画 15 本(YouTube UGC Dataset、CC BY 4.0、音声なし)で前後を測定し、悪化なし(`QUALITY_REPORT_2026-12-06.md`)。この環境は huggingface.co・Dropbox のダウンロード・Wikimedia を拒否する(B-13、許可できない)。モデルは GitHub の公式配布から: CLIP は `tools/build_clip_onnx.py`、文字起こしは `--model reazon`(QUALITY_REPORT_2026-12-06.md の追記)。**
+**動画はローカルの `${VAE_TESTDATA}/ugc/` のみ(`eval/ugc_ledger.md` の出典から取り直せる)。Git に入れない。**
 
 ## 1. 最初にやること
 1. このファイルと `PROJECT_STATE.md`、`TASKS.md` を読む

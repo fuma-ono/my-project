@@ -17,6 +17,7 @@ test = ["pytest>=8", "pyopenjtalk-plus>=0.3"]
 bgm = ["scipy>=1.11"]
 billing = ["cryptography>=42"]
 highlight = ["opencv-python-headless>=4.9", "onnxruntime>=1.17", "tokenizers>=0.15"]
+asr-reazon = ["sherpa-onnx>=1.10"]   # 日本語の文字起こし ReazonSpeech(huggingface.co に届かない環境向け。--model reazon)
 
 [tool.pytest.ini_options]
 markers = [

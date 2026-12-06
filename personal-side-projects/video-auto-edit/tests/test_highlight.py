@@ -358,3 +358,114 @@ def test_single_clip_is_not_cut_down_to_a_tiny_video(monkeypatch):
     edl = planner.plan([c], target=15.0)
     assert tiny < 8.0 and edl["total_sec"] >= 8.0 - 0.5
     assert any("短すぎる" in s["reason"] or "つないだ" in s["reason"] for s in edl["segments"])   # 足した区間は、そのまま、または隣と 1 つにつながって残る
+
+
+# ------------------------------------------------------------ Q-04(2026-12-06): 文(ASR の区切り)の途中でカットしない
+from vae import quality  # noqa: E402
+
+
+def _talk_clip(tsegs, speech=((2.0, 6.3),), n=40, shots=None, cuts=None):
+    c = _clip(0, n, 1000, 0, cat="people", faces=1, speech=speech, shots=shots)
+    c["tsegments"] = [{"s": a, "e": b, "text": "x"} for a, b in tsegs]
+    c["cuts"] = list(cuts or [])
+    return c
+
+
+def test_sentence_edges_extend_a_cut_sentence_to_its_ends():
+    c = _talk_clip([(1.2, 4.0), (4.1, 8.5)])
+    s, e = planner.sentence_edges(1.5, 6.7, c)
+    assert planner.cuts_sentence(1.5, 6.7, c) == 2           # 修正前の区間: 始まりも終わりも文の途中
+    assert (s, e) == (1.05, 8.65) and planner.cuts_sentence(s, e, c) == 0
+
+
+def test_sentence_edges_drop_the_sentence_when_the_shot_ends_inside_it():
+    """文が場面の切り替わりをまたぐ(外へ広げられない)ときは、その文を内側に外す。短くなりすぎるなら、そのまま"""
+    c = _talk_clip([(1.0, 3.0), (5.0, 9.0)])
+    s, e = planner.sentence_edges(0.5, 7.0, c, lo=0.0, hi=7.5)
+    assert (s, e) == (0.5, 4.85) and planner.cuts_sentence(s, e, c) == 0
+    s, e = planner.sentence_edges(4.0, 6.0, c, lo=0.0, hi=7.5)   # 外すと 2 秒未満になる: 素材ごと消さない
+    assert (s, e) == (4.0, 6.0)
+
+
+def test_plan_never_cuts_an_asr_sentence_even_when_vad_is_shorter():
+    """VAD の発話区間(2.0〜6.3 秒)より、文字起こしの文(1.2〜4.0、4.1〜8.5 秒)が長いとき、
+    以前は VAD に合わせて切るため、文の途中で始まり・終わっていた(SYN-1・REAL-3 の『文の途中』)"""
+    for beat in (None, 0.5, 60 / 92):
+        clips = [_talk_clip([(1.2, 4.0), (4.1, 8.5)]), _clip(1, 30, 2000, 1)]
+        edl = planner.plan(clips, beat=beat)
+        assert quality.speech_cuts(clips, edl) == 0, (beat, [(s["start"], s["end"]) for s in edl["segments"]])
+        talk = [s for s in edl["segments"] if s["clip"] == 0]
+        assert talk and talk[0]["start"] <= 1.2 + planner.SENT_MARGIN and talk[0]["end"] >= 8.5 - planner.SENT_MARGIN
+
+
+def test_beat_snap_does_not_push_an_edge_into_the_next_sentence():
+    c = _talk_clip([(1.0, 3.0), (3.6, 7.0)])
+    seg = {"clip": 0, "start": 0.85, "end": 3.15, "speech": True}      # 1 つ目の文だけ。次の文は 3.6 秒から
+    planner.snap_to_beats([seg], [c], beat=1.0)                        # 拍に合わせると 3.85 秒まで伸び、次の文に掛かる
+    assert planner.cuts_sentence(seg["start"], seg["end"], c) == 0 and seg["start"] <= 1.0 and seg["end"] >= 3.0
+
+
+# ------------------------------------------------------------ Q-03(2026-12-06、Owner 承認): 映像として使えない動画は除外する
+def test_dark_clip_with_talk_is_excluded_even_as_the_clips_only_piece():
+    """以前は『各動画の最良の候補は、はっきりした欠陥(ぶれ・ぼけ)が無ければ残す』ため、
+    暗いだけの動画(鮮明さは十分)が代表として採用され、完成動画が暗い映像で始まった(REAL-3 の冒頭 7.6 秒)"""
+    good = _clip(0, 30, 2000, 0)
+    dark = _clip(1, 30, 1000, 1, bright=12.0, speech=[(1.0, 6.0)], cat="people")      # 撮影は先 = 以前は冒頭に来た
+    edl = planner.plan([good, dark])
+    assert {s["clip"] for s in edl["segments"]} == {0}
+    assert edl["clips_excluded_unusable"] == [1] and edl["warning"] is None
+    assert all("使えない動画" in r["reason"] for r in edl["rejected"] if r["clip"] == 1)
+
+
+def test_only_the_usable_part_of_a_half_dark_clip_is_used():
+    c = _clip(0, 40, 1000, 0, shots=[(0, 20), (20, 40)])
+    for f in c["frames"][:20]:
+        f["bright"] = 10.0                                                    # 前半 10 秒は真っ暗
+    edl = planner.plan([c])
+    assert edl["segments"] and all(s["start"] >= 10.0 - 1e-6 for s in edl["segments"])
+    assert not edl["clips_excluded_unusable"]
+
+
+def test_sharp_fast_action_is_not_excluded_but_blurry_shaking_is():
+    """動きが大きくても鮮明なら使う(スポーツ・乗り物)。動きが大きく、ぼやけている(振り回し)なら除く"""
+    calm = _clip(0, 20, 1000, 0)
+    action = _clip(1, 20, 2000, 1, motion=60.0, sharp=4000.0, cat="sports")
+    shaky = _clip(2, 20, 3000, 2, motion=60.0, sharp=50.0)
+    edl = planner.plan([calm, action, shaky])
+    assert 1 in {s["clip"] for s in edl["segments"]}
+    assert edl["clips_excluded_unusable"] == [2]
+
+
+def test_when_every_clip_is_unusable_the_best_one_is_used_with_a_warning():
+    a = _clip(0, 20, 1000, 0, bright=10.0)
+    b = _clip(1, 20, 2000, 1, bright=25.0)
+    edl = planner.plan([a, b])
+    assert edl["segments"] and {s["clip"] for s in edl["segments"]} == {1} and edl["warning"]
+
+
+# ------------------------------------------------------------ Q-05(2026-12-06): 暗い場面の露出補正
+def test_exposure_gamma_lifts_only_dark_segments():
+    f = lambda b: [{"bright": b}] * 4                                     # noqa: E731
+    assert hrender.exposure_gamma(f(120.0)) == 1.0 and hrender.exposure_gamma(f(85.0)) == 1.0   # 十分に明るい
+    assert hrender.exposure_gamma(f(3.0)) == 1.0                         # 真っ黒は持ち上げない(見えるものが無い)
+    g50, g70 = hrender.exposure_gamma(f(50.0)), hrender.exposure_gamma(f(70.0))
+    assert 1.0 < g70 < g50 <= hrender.EXPO_MAX_GAMMA
+
+
+def test_dark_segment_is_rendered_brighter(tmp_path):
+    import subprocess
+    src = str(tmp_path / "dark.mp4")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=0x2d2d2d:s=320x180:d=2:r=30",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", src], check=True)
+
+    def mean_luma(path):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", "scale=64:36,format=gray", "-frames:v", "1",
+                              "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+        return float(np.frombuffer(raw, np.uint8).mean())
+
+    seg = {"start": 0.0, "end": 1.5, "dur": 1.5}
+    g = hrender.exposure_gamma([{"bright": mean_luma(src)}])
+    plain, lifted = str(tmp_path / "plain.mp4"), str(tmp_path / "lifted.mp4")
+    hrender._segment(src, seg, 320, 180, plain)
+    hrender._segment(src, seg, 320, 180, lifted, gamma=g)
+    assert g > 1.0 and mean_luma(lifted) > mean_luma(plain) + 20

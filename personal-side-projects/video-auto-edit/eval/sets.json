@@ -45,6 +45,48 @@
         {"name": "IMG_4217.MOV", "glob": "${VAE_UPLOADS}/*-IMG_4217.MOV"},
         {"name": "clip01.mp4", "path": "${VAE_TESTDATA}/owner_v1/clip01.mp4"}
       ]
+    },
+    "UGC-VLOG": {
+      "kind": "real",
+      "rights": "YouTube UGC Dataset(Google、gs://ugc-dataset)の音声なし 20 秒抜粋。各クリップ CC BY 4.0(出典と作者は eval/ugc_ledger.md、データセットの ATTRIBUTION)。評価のためにローカルで加工・解析してよい。動画は Git・製品に入れない。出力を外に出すときは作者表示が必要。写っている人は投稿者本人など。子どもがはっきり写るクリップは選んでいない",
+      "external_send": false,
+      "limits": "音声が取り除かれている(会話・字幕・BGM の会話よけは測れない)。日本語の会話は無い。海外の投稿動画で、Owner の利用場面の代表ではない",
+      "purpose": "品質評価(映像): 旅行・日常・ペットの横撮り 5 本(群衆の暗い映像・湖・犬の散歩・森の道・海辺)",
+      "clips": [
+        {"name": "Vlog_1080P-1e70.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_1080P-1e70.mp4"},
+        {"name": "Vlog_720P-11c5.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_720P-11c5.mp4"},
+        {"name": "Vlog_720P-372d.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_720P-372d.mp4"},
+        {"name": "Vlog_720P-4e3d.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_720P-4e3d.mp4"},
+        {"name": "Vlog_720P-60f8.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_720P-60f8.mp4"}
+      ]
+    },
+    "UGC-VERT": {
+      "kind": "real",
+      "rights": "YouTube UGC Dataset(Google、gs://ugc-dataset)の音声なし 20 秒抜粋。各クリップ CC BY 4.0(出典と作者は eval/ugc_ledger.md、データセットの ATTRIBUTION)。評価のためにローカルで加工・解析してよい。動画は Git・製品に入れない。出力を外に出すときは作者表示が必要。写っている人は投稿者本人など。子どもがはっきり写るクリップは選んでいない",
+      "external_send": false,
+      "limits": "音声が取り除かれている(会話・字幕・BGM の会話よけは測れない)。日本語の会話は無い。海外の投稿動画で、Owner の利用場面の代表ではない",
+      "purpose": "品質評価(映像): スマホの縦撮り 5 本(雨の散歩・手ぶれのひどい室内・庭の作業・自撮り 2 本)。使えない映像の除外と縦の扱いを見る",
+      "clips": [
+        {"name": "VerticalVideo_1080P-3d96.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_1080P-3d96.mp4"},
+        {"name": "VerticalVideo_720P-42f2.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_720P-42f2.mp4"},
+        {"name": "VerticalVideo_720P-4730.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_720P-4730.mp4"},
+        {"name": "VerticalVideo_720P-6580.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_720P-6580.mp4"},
+        {"name": "VerticalVideo_720P-7859.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_720P-7859.mp4"}
+      ]
+    },
+    "UGC-SPORT": {
+      "kind": "real",
+      "rights": "YouTube UGC Dataset(Google、gs://ugc-dataset)の音声なし 20 秒抜粋。各クリップ CC BY 4.0(出典と作者は eval/ugc_ledger.md、データセットの ATTRIBUTION)。評価のためにローカルで加工・解析してよい。動画は Git・製品に入れない。出力を外に出すときは作者表示が必要。写っている人は投稿者本人など。子どもがはっきり写るクリップは選んでいない",
+      "external_send": false,
+      "limits": "音声が取り除かれている(会話・字幕・BGM の会話よけは測れない)。日本語の会話は無い。海外の投稿動画で、Owner の利用場面の代表ではない",
+      "purpose": "品質評価(映像): スポーツ・イベント 5 本(パラグライダー・モトクロス・ゴルフ・夜のライブ(ほぼ真っ暗)・ライブ映像)。動きの多い場面の選び方と暗い映像の除外を見る",
+      "clips": [
+        {"name": "Sports_720P-0104.mp4", "path": "${VAE_TESTDATA}/ugc/Sports_720P-0104.mp4"},
+        {"name": "Sports_720P-4b69.mp4", "path": "${VAE_TESTDATA}/ugc/Sports_720P-4b69.mp4"},
+        {"name": "Sports_720P-531c.mp4", "path": "${VAE_TESTDATA}/ugc/Sports_720P-531c.mp4"},
+        {"name": "LiveMusic_720P-289b.mp4", "path": "${VAE_TESTDATA}/ugc/LiveMusic_720P-289b.mp4"},
+        {"name": "LiveMusic_720P-653e.mp4", "path": "${VAE_TESTDATA}/ugc/LiveMusic_720P-653e.mp4"}
+      ]
     }
   }
 }

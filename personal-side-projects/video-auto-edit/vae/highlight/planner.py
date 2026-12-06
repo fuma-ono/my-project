@@ -18,6 +18,28 @@ def _z(x):
     return (x - x.mean()) / (x.std() + 1e-6) if len(x) > 1 else np.zeros_like(x)
 
 
+# Q-03(2026-12-06、Owner 承認): 映像として使えない動画は、撮った素材でも完成動画に入れない
+DARK, BLOWN = 35, 230        # 明るさ(0〜255)の下限・上限。frame_scores の「暗すぎ・白飛び」と同じ
+BLUR_SHARP = 5.0             # 鮮明さ(ラプラシアンの分散)がこれ未満は、ぼけて見えない
+SHAKE_MOTION = 40.0          # 動きがこれを超え、かつ
+SHAKE_SHARP = 150.0          # 鮮明さがこれ未満なら、大きなブレ・振り回し(動いていても鮮明なら、スポーツ・乗り物などの動きのある映像として使う)
+CLIP_USABLE_MIN = 0.3        # 使えるフレームがこの割合に満たない動画は、動画ごと除外する(QUALITY_EVAL の暫定の閾値と同じ)
+SEG_UNUSABLE_MAX = 0.5       # 区間の中の使えないフレームがこの割合を超える候補は使わない
+
+
+def frame_unusable(f):
+    """絶対的な使用可否(素材全体の相対値ではない): 真っ暗・白飛び・ぼけ・大きなブレ。
+    動きが大きいだけでは除かない: パラグライダーの映像(UGC-SPORT)は 9 割のフレームで動きが 40 を超えるが鮮明で、
+    以前は動画ごと除外していた。ブレて使えない映像(UGC-VERT の室内の振り回し)は、動きが大きく鮮明さも低い"""
+    return (f["bright"] < DARK or f["bright"] > BLOWN or f["sharp"] < BLUR_SHARP
+            or (f["motion"] > SHAKE_MOTION and f["sharp"] < SHAKE_SHARP))
+
+
+def clip_usable_share(c):
+    fr = c["frames"]
+    return 1.0 - sum(frame_unusable(f) for f in fr) / max(1, len(fr))
+
+
 def frame_scores(clips):
     """すべての動画のフレームを同じ基準で採点する(動画どうしを比べるため、全体で標準化)"""
     allf = [f for c in clips for f in c["frames"]]
@@ -93,6 +115,53 @@ def natural_edges(start, end, cuts, duration, speech=False):
     return round(s, 3), round(e, 3)
 
 
+SENT_MIN = 0.5               # これより短い文字起こしの文は、文の区切りの判定に使わない(品質評価 quality.speech_cuts と同じ)
+SENT_MARGIN = 0.2            # 文の端からこれ以内の切れ目は「文の途中」とみなさない(同上)
+SENT_PAD = 0.15              # 文を丸ごと含めるとき、文の前後に残す余白
+SENT_MAX_LEN = 12.0          # 文を丸ごと含めるために広げてよい区間の長さの上限(超えるときは、その文を内側に外す)
+
+
+def sentences(c):
+    """文字起こし(ASR)の文の区切り [(始まり, 終わり)]。VAD の発話区間とは別に、話の切れ目を文の単位で見る"""
+    return [(float(g["s"]), float(g["e"])) for g in (c.get("tsegments") or []) if g["e"] - g["s"] >= SENT_MIN]
+
+
+def cuts_sentence(start, end, c):
+    """区間の始まり・終わりのうち、文の途中に落ちている数(品質評価の『文の途中で切れている数』と同じ判定)"""
+    n = 0
+    for a, b in sentences(c):
+        if a < end and b > start:
+            n += sum(1 for edge in (start, end) if a + SENT_MARGIN < edge < b - SENT_MARGIN)
+    return n
+
+
+def sentence_edges(start, end, c, lo=0.0, hi=None, min_len=MIN_CUT_SEC, max_len=SENT_MAX_LEN):
+    """区間の端が文の途中に落ちていたら、文の端に寄せる(Q-04: 文の途中でカットしない)。
+    外へ広げて文を丸ごと含めるのを優先する。場面の範囲(lo〜hi)や長さの上限で広げられないときは、
+    内側へ縮めてその文を外す。縮めると min_len に満たないときは、そのままにする(素材ごと消さない)"""
+    hi = c["duration"] if hi is None else hi
+    sents = sentences(c)
+    s, e = start, end
+    for _ in range(4):                                   # 広げた先が別の文に掛かることがあるので、落ち着くまで繰り返す
+        changed = False
+        for a, b in sents:
+            if a + SENT_MARGIN < s < b - SENT_MARGIN:   # 始まりが文の途中
+                ns = max(lo, a - SENT_PAD)
+                if ns <= a + SENT_MARGIN and e - ns <= max(max_len, e - s):
+                    s, changed = ns, True
+                elif e - (b + SENT_PAD) >= min_len - 1e-6:
+                    s, changed = min(hi, b + SENT_PAD), True
+            if a + SENT_MARGIN < e < b - SENT_MARGIN:   # 終わりが文の途中
+                ne = min(hi, b + SENT_PAD)
+                if ne >= b - SENT_MARGIN and ne - s <= max(max_len, e - s):
+                    e, changed = ne, True
+                elif (a - SENT_PAD) - s >= min_len - 1e-6:
+                    e, changed = max(lo, a - SENT_PAD), True
+        if not changed:
+            break
+    return round(s, 3), round(e, 3)
+
+
 def candidates(clips, min_len=2.0, max_len=5.0, speech_max=9.0):
     """ショットごとに、最も良い連続区間を候補にする。話している区間は文の切れ目まで含める"""
     out = []
@@ -120,6 +189,8 @@ def candidates(clips, min_len=2.0, max_len=5.0, speech_max=9.0):
                     s, e = min(s, sa), max(e, sb)
             s, e = trim_to_shot(s, e, c.get("cuts", []))                 # 元動画の切り替わりをまたがない
             s, e = natural_edges(s, e, c.get("cuts", []), c["duration"], speech=any(sa < e and sb > s for sa, sb in c["speech"]))
+            lo, hi = shot_bounds((s + e) / 2, c.get("cuts", []), c["duration"])
+            s, e = sentence_edges(s, e, c, lo, hi, min_len=min_len)            # 文(ASR の区切り)の途中で始めない・終えない
             if e - s < min_len - 1e-3:                                   # 動画の終端に掛かって短くなった: 場面の内側で手前に伸ばす(素材ごと消さない)
                 lo, hi = shot_bounds((s + e) / 2, c.get("cuts", []), c["duration"])
                 if hi - lo >= min_len - 1e-3:
@@ -134,11 +205,13 @@ def candidates(clips, min_len=2.0, max_len=5.0, speech_max=9.0):
             for f in fr[ia:ib]:
                 cats[f["top"]] = cats.get(f["top"], 0) + 1
             top = max(cats, key=cats.get)
-            speech = any(sa < e and sb > s for sa, sb in c["speech"])
+            # 話を含むか: VAD の発話、または文字起こしの文が掛かる(後の短縮や拍への合わせ込みで、話を切らないため)
+            speech = any(sa < e and sb > s for sa, sb in c["speech"]) or any(a < e and b > s for a, b in sentences(c))
             out.append({"clip": c["idx"], "name": c["name"], "start": round(s, 3), "end": round(e, 3),
                         "score": float(np.mean([f["score"] for f in fr[ia:ib]])), "cat": top,
                         "cat_ja": CATEGORIES[top][0], "faces": int(max(f["faces"] for f in fr[ia:ib])),
                         "speech": speech, "created": c["created"], "emb": emb,
+                        "unusable": float(np.mean([frame_unusable(f) for f in fr[ia:ib]])),
                         "sharp": float(np.mean([f["sharp"] for f in fr[ia:ib]])),
                         "motion": float(np.mean([f["motion"] for f in fr[ia:ib]]))})
     return out
@@ -170,6 +243,7 @@ def snap_to_beats(chosen, clips, beat):
     beat が無いときは長さだけを入れる。構成を決めた方法(規則・LLM)によらず同じ処理を使う"""
     if beat:
         for c in chosen:
+            s0, e0 = c["start"], c["end"]
             d = c["end"] - c["start"]
             if c["speech"]:
                 n = int(np.ceil(d / beat))                     # 話は切らず、次の拍まで伸ばす
@@ -185,6 +259,13 @@ def snap_to_beats(chosen, clips, beat):
             c["start"] = min(max(c["start"], lo), max(lo, hi - c["dur"]))
             c["end"] = round(min(hi, c["start"] + c["dur"]), 3)
             c["start"] = round(c["start"], 3)
+            if cuts_sentence(c["start"], c["end"], cl) > cuts_sentence(s0, e0, cl):
+                # 拍に合わせたことで文の途中に掛かった: 拍の長さのまま端を寄せ直す。だめなら拍より文の区切りを優先して元の範囲に戻す
+                L = c["end"] - c["start"]
+                opts = [(s0, s0 + L), (e0 - L, e0), (s0, s0 + L + beat), (e0 - L - beat, e0)]
+                ok = [(a, b) for a, b in opts if lo - 1e-6 <= a and b <= hi + 1e-6 and a <= s0 + 1e-6 and b >= e0 - 1e-6
+                      and cuts_sentence(a, b, cl) <= cuts_sentence(s0, e0, cl)]
+                c["start"], c["end"] = (round(ok[0][0], 3), round(ok[0][1], 3)) if ok else (s0, e0)
             c["dur"] = round(c["end"] - c["start"], 3)
     else:
         for c in chosen:
@@ -196,14 +277,38 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
     frame_scores(clips)
     cands = candidates(clips)
     reasons = {}
+    warning = None
+    # 0) 映像として使えない動画を、動画ごと除外する(Q-03)。以前は「各動画から必ず 1 区間を残す」だったため、
+    #    真っ黒・暗くぶれた動画まで採用し、完成動画の冒頭が真っ黒になった(REAL-3、2026-11-22)
+    usable_share = {c["idx"]: clip_usable_share(c) for c in clips}
+    bad_clips = {k for k, v in usable_share.items() if v < CLIP_USABLE_MIN}
+    if bad_clips and len(bad_clips) == len(clips):
+        by = {c["idx"]: c for c in clips}                           # すべて使えない: 最も見られる動画だけで作り、利用者に知らせる
+        keep = max(usable_share, key=lambda k: (usable_share[k], -float(np.mean([abs(f["bright"] - 118.0) for f in by[k]["frames"]] or [255])),
+                                                 float(np.mean([f["score"] for f in by[k]["frames"]] or [0]))))
+        bad_clips.discard(keep)
+        warning = "映像がとても暗い・ぶれている動画だけでした。いちばん見られる動画で作りました"
+    kept_cands = []
+    for c in cands:
+        if c["clip"] in bad_clips:
+            reasons[id(c)] = f"除外: 映像として使えない動画(使える映像が {usable_share[c['clip']] * 100:.0f}%)"
+        elif c["unusable"] > SEG_UNUSABLE_MAX and not warning:
+            reasons[id(c)] = f"除外: 区間の {c['unusable'] * 100:.0f}% が真っ暗・白飛び・ぼけ・大きなブレ"
+        else:
+            kept_cands.append(c)
+    if cands and not kept_cands:                                   # 使える区間が 1 つも無い: 最も見られる区間だけで作り、知らせる
+        least = min(cands, key=lambda c: (c["unusable"], -c["score"]))
+        kept_cands.append(least)
+        reasons.pop(id(least), None)
+        warning = warning or "使える映像がほとんどありませんでした。いちばん見られる場面で作りました"
     # 1) 質の低い候補を外す(暗い・ぶれ・意味の薄い場面)。ただし各動画の最良の候補は、
     #    はっきりした欠陥(真っ暗・白飛び・大きなぶれ)が無ければ残す(撮った素材を無意味に捨てない)
     best_of = {}
-    for c in cands:
+    for c in kept_cands:
         if c["clip"] not in best_of or c["score"] > best_of[c["clip"]]["score"]:
             best_of[c["clip"]] = c
     good = []
-    for c in cands:
+    for c in kept_cands:
         defect = c["motion"] > 40 or c["sharp"] < 5
         if c["score"] < min_score and not (best_of[c["clip"]] is c and not defect):
             reasons[id(c)] = "除外: 画質または見どころの評価が低い"
@@ -229,7 +334,7 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
     material = sum(c["end"] - c["start"] for c in uniq)
     if target is None:
         target = float(np.clip(10 + 0.3 * material, 15, 75))
-    # 4) 選択: すべての動画から少なくとも1区間(撮った素材を無意味に捨てない)→ 残りを評価と多様性(MMR)で
+    # 4) 選択: 使える動画のすべてから少なくとも1区間(撮った素材を無意味に捨てない)→ 残りを評価と多様性(MMR)で
     chosen = []
     by_clip = {}
     for c in uniq:
@@ -323,7 +428,8 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
     edl = [{k: v for k, v in c.items() if k != "emb"} | {"reason": reasons.get(id(c), "")} for c in chosen]
     rejected = [{k: v for k, v in c.items() if k != "emb"} | {"reason": reasons.get(id(c), "")}
                 for c in cands if c not in chosen]
-    return {"target_sec": round(target, 2), "material_good_sec": round(material, 2), "mood": mood,
+    return {"target_sec": round(target, 2), "material_good_sec": round(material, 2), "mood": mood, "warning": warning,
+            "clips_excluded_unusable": sorted(bad_clips),
             "total_sec": round(sum(c["dur"] for c in chosen), 2), "segments": edl, "rejected": rejected,
             "n_candidates": len(cands)}
 

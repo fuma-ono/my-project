@@ -75,9 +75,34 @@ def canvas_for(clips, segments, short=1080):
     return (short, short * 16 // 9) if port >= land else (short * 16 // 9, short)
 
 
-def _segment(src, s, w, h, out, fade_in=0.0, fade_out=0.0):
+# Q-05(2026-12-06): 暗い場面の露出補正。解析した明るさ(縮小した灰色画像の平均、0〜255)から、区間ごとにガンマで持ち上げる
+EXPO_DARK = 80.0             # 区間の平均の明るさがこれ未満なら補正する
+EXPO_TARGET = 105.0          # 補正後に目指す明るさ(平均)
+EXPO_MAX_GAMMA = 1.8         # 持ち上げすぎると、暗部のノイズが目立つ(目視で確かめる)
+
+
+def exposure_gamma(frames):
+    """区間のフレーム(解析結果)から、ffmpeg の eq=gamma の値を決める。補正しないときは 1.0"""
+    if not frames:
+        return 1.0
+    m = float(np.mean([f["bright"] for f in frames]))
+    if m >= EXPO_DARK or m < 8.0:                     # 十分に明るい / 真っ黒(持ち上げても見えるものが無い)
+        return 1.0
+    g = np.log(m / 255.0) / np.log(EXPO_TARGET / 255.0)
+    return round(float(min(EXPO_MAX_GAMMA, max(1.0, g))), 3)
+
+
+def segment_frames(clip, s):
+    from .analyze import FPS as AFPS
+    ia = int(s["start"] * AFPS)
+    ib = max(ia + 1, int(np.ceil(s["end"] * AFPS)))
+    return clip["frames"][ia:ib]
+
+
+def _segment(src, s, w, h, out, fade_in=0.0, fade_out=0.0, gamma=1.0):
     """1区間を切り出して、大きさ・fps・色をそろえた中間ファイル(映像のみ)を作る"""
-    vf = (f"split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,eq=brightness=-0.08[bg];"
+    expo = f"eq=gamma={gamma:.3f}," if gamma and abs(gamma - 1.0) > 1e-3 else ""
+    vf = (f"{expo}split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,eq=brightness=-0.08[bg];"
           f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,"
           f"fps={FPS},eq=saturation=1.08:contrast=1.03,format=yuv420p")
     if fade_in:
@@ -123,8 +148,9 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     parts, lst, t, timeline = [], [], 0.0, []
     for i, s in enumerate(segs):
         p = os.path.join(work, f"seg{i:03d}.mp4")
+        s["exposure_gamma"] = exposure_gamma(segment_frames(by[s["clip"]], s))
         _segment(by[s["clip"]]["path"], s, w, h, p, fade_in=0.6 if i == 0 else 0.0,
-                 fade_out=1.2 if i == len(segs) - 1 else 0.0)
+                 fade_out=1.2 if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"])
         lst.append(f"file '{os.path.abspath(p)}'")
         timeline.append((t, t + s["dur"]))
         t += s["dur"]
