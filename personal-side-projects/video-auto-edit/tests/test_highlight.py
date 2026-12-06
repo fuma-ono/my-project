@@ -476,6 +476,17 @@ def test_a_real_cut_inside_fast_motion_is_kept():
     assert hard_cuts([round(0.3 + 0.2 * i, 2) for i in range(80)], np.tile([1.0, 0, 0, 0], (n, 1))) == []   # 同じ場面の振り回し
 
 
+def test_a_still_image_without_talk_is_kept_short():
+    """Q-08: 止まった画(写真・静止した映像)を長く使うと、動画が止まって見える"""
+    still = _clip(0, 16, 1000, 0, motion=0.0, faces=1)
+    planner.frame_scores([still])
+    cands = planner.candidates([still])
+    assert cands and all(c["end"] - c["start"] <= 2.0 + 1e-6 for c in cands)
+    talk = _clip(0, 16, 1000, 0, motion=0.0, faces=1, speech=[(1.0, 6.0)])
+    planner.frame_scores([talk])
+    assert max(c["end"] - c["start"] for c in planner.candidates([talk])) >= 5.0      # 話している間は切らない
+
+
 def test_blurry_shaking_still_scores_lower_than_sharp_action():
     sharp = _clip(0, 10, 1000, 0, motion=60.0, sharp=4000.0)
     blurry = _clip(1, 10, 2000, 1, motion=60.0, sharp=100.0)

@@ -73,6 +73,8 @@ CUT_MARGIN = 0.12                         # 場面の切り替わりから離す
 MIN_SEC_PER_CUT = 3.0                     # 完成動画の中で、区間1つあたりの平均の長さの目安(切れ目が多すぎないように)
 MIN_OUTPUT_SEC = 8.0         # 完成の最低の長さ。これに満たないうちは、評価の下限(FILL_MIN_SCORE)を適用しない
 FILL_MIN_SCORE = 0.0         # 長さを埋めるためだけに足す区間の評価の下限(各動画の代表は、この限りでない)
+STILL_MOTION = 0.5           # 動きがこれ未満の区間は、止まった画(写真・静止した映像)
+STILL_MAX_SEC = 2.0          # 止まった画で話の無い区間は、この長さまで(長く映すと、動画が止まったように見える。Q-08)
 SPEECH_MERGE_GAP = 1.0       # 会話どうしの区間は、これ以内の間隔なら1つにつなぐ(会話の途中を切らない)
 
 
@@ -202,6 +204,12 @@ def candidates(clips, min_len=2.0, max_len=5.0, speech_max=9.0):
             if e - s < min(min_len, c["duration"]) - 1e-3:
                 continue
             ia, ib = int(s * FPS), max(int(s * FPS) + 1, int(e * FPS))
+            # 話の無い、止まった画は短く(SYN-1 で静止画を 3.9 秒使い、静止・繰り返しが増えた。Q-08)
+            if e - s > STILL_MAX_SEC + 1e-6 and float(np.mean([f["motion"] for f in fr[ia:ib]])) < STILL_MOTION and \
+                    not any(sa < e and sb > s for sa, sb in c["speech"]) and not any(a < e and b > s for a, b in sentences(c)):
+                mid = (s + e) / 2
+                s, e = round(mid - STILL_MAX_SEC / 2, 3), round(mid + STILL_MAX_SEC / 2, 3)
+                ia, ib = int(s * FPS), max(int(s * FPS) + 1, int(e * FPS))
             emb = c["emb"][ia:ib].mean(axis=0)
             emb /= np.linalg.norm(emb) + 1e-6
             cats = {}
