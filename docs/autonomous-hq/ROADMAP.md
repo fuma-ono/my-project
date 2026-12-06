@@ -98,8 +98,8 @@ App Store の掲載情報・プライバシー情報・利用規約・価格(無
 
 ## 7. Owner の判断・対応が必要なこと
 - 決定済み(2026-12-06): 端末内処理 / 使えない映像の除外 / 実動画の提供(Owner が添付予定)/ 依存パッケージの導入。DECISIONS.md
-1. 開発環境のネットワーク設定で huggingface.co を許可する(モデルの取得。BLOCKERS B-13)
-2. 評価用の実動画の添付と、完成動画の人の評価
+1. 開発環境のネットワーク設定で huggingface.co(モデル)と commons.wikimedia.org・upload.wikimedia.org(評価用の素材)を許可する(BLOCKERS B-13、STOCK_DATASET.md)。素材は HQ が調達する(Owner の依頼 2026-12-06)
+2. 完成動画の人の評価。日本語の会話の評価には、少数でも Owner の撮影素材があると良い
 3. Phase 3 の前: Mac と Xcode の用意、Apple Developer Program の登録(有料)
 4. 有料 API(LLM)の比較実験(2-9)
 ※ 演出の方針(以前の判断待ち 3)は、指示書 2 章(目的に合わせて AI が編集方法を変える)を方針として進める。

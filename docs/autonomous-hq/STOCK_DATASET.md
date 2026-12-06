@@ -118,3 +118,12 @@ Owner の指示で調査。私が確認した範囲(公式の規約ページ)の
 | NASA | 200 | 人物・生活の映像が少なく、評価に合わない。一般的な利用条件(肖像・ロゴは別)は、必要になれば確認する |
 | archive.org | 200 | 「CC0」の表示が、投稿者の自己申告で信頼できない(前述) |
 **次の一手(Owner 承認が必要)**: ISO Republic の動画の一覧(3 ページ)を読んで、候補の動画を、種類別に(人物・旅行・食事・自然・街並み)分類した**候補の表だけ**を作る。ダウンロードは、Coverr または ISO Republic からの書面の許可、または Owner の承認の後。
+
+
+## 2026-12-06 Owner の依頼「評価用の動画はそちらで調達してほしい」— この環境からは取得できない
+新しいクラウド開発環境(2026-12-06)から接続を確認した結果、**素材の取得元はすべて、環境のネットワーク設定(送信先の許可リスト)で拒否された**(プロキシの 403)。
+commons.wikimedia.org・upload.wikimedia.org・isorepublic.com・pexels.com・api.pexels.com・pixabay.com・mixkit.co・coverr.co・vimeo.com。Web 取得ツールでも Commons のファイルページを読めなかった。迂回はしない。
+- **推奨する取得元: Wikimedia Commons**(ファイルごとに CC0・CC BY・BY-SA を API で確認でき、API の作法を守る自動取得は許可と読める)。上の候補 20 本は準備済み。足りない区分(ペット・スポーツ・会話のある Vlog)は、許可後に Commons のカテゴリー(Videos of dogs / Videos of cats / Videos of association football など)から、ファイルごとにライセンスを確かめて足す。人物が判別できる子どもの動画は使わない(候補の Children Playing in Cameroon も外す)。
+- **使わない取得元**: Pexels・Pixabay(規約が自動取得を禁止、機械学習目的を含む)、Coverr(AI の評価への利用を禁止)、Vimeo の API(AI の改善・データセット作成を禁止)、archive.org(CC0 の表示が信頼できない)。
+- **Owner に必要な対応**: 開発環境のネットワーク設定で、`commons.wikimedia.org`・`upload.wikimedia.org`(素材)と `huggingface.co`(モデル、BLOCKERS B-13)への接続を許可する。
+- **代表性の限界**: Commons の動画は個人撮影が多く、ストック素材よりスマートフォンの撮影に近い。ただし日本語の会話・家族の行事・自撮りの Vlog はほとんど無く、**日本語の字幕・会話の編集の評価には向かない**。その部分は、少数でも Owner の撮影素材が最も代表的。
