@@ -2,8 +2,8 @@
 
 最終更新: 2026-12-06(UTC)
 
-**2026-12-06: Owner の基本指示書を受領。全体計画は `ROADMAP.md`。作業ブランチ `claude/video-autoedit-q04-sentence-cuts`(`claude/video-autoedit-pricing-v1` = PR #17 の上に積んだ PR)。Q-04 を実装済み。次は Owner の判断(ROADMAP §7)を待ちつつ Q-05(露出補正)。**
-**この環境では `make setup` 前のため、速いテストの一部は `budoux` などの代用モジュールで planner と quality だけを実行した。全体のテストは CI。**
+**2026-12-06: Owner の基本指示書を受領。全体計画は `ROADMAP.md`。作業ブランチ `claude/video-autoedit-q04-sentence-cuts`(PR #20、PR #17 の上に積んだ PR)。Q-04・Q-03・Q-05 を実装済み。公開動画 15 本(YouTube UGC Dataset、CC BY 4.0、音声なし)で前後を測定し、悪化なし(`QUALITY_REPORT_2026-12-06.md`)。この環境は huggingface.co・Dropbox のダウンロード・Wikimedia を拒否する(BLOCKERS B-13)。測定は CLIP を代用品に差し替えた参考測定。**
+**動画はローカルの `${VAE_TESTDATA}/ugc/` のみ(`eval/ugc_ledger.md` の出典から取り直せる)。Git に入れない。**
 
 ## 1. 最初にやること
 1. このファイルと `PROJECT_STATE.md`、`TASKS.md` を読む

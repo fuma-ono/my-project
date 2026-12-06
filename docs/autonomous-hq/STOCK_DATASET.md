@@ -127,3 +127,12 @@ commons.wikimedia.org・upload.wikimedia.org・isorepublic.com・pexels.com・ap
 - **使わない取得元**: Pexels・Pixabay(規約が自動取得を禁止、機械学習目的を含む)、Coverr(AI の評価への利用を禁止)、Vimeo の API(AI の改善・データセット作成を禁止)、archive.org(CC0 の表示が信頼できない)。
 - **Owner に必要な対応**: 開発環境のネットワーク設定で、`commons.wikimedia.org`・`upload.wikimedia.org`(素材)と `huggingface.co`(モデル、BLOCKERS B-13)への接続を許可する。
 - **代表性の限界**: Commons の動画は個人撮影が多く、ストック素材よりスマートフォンの撮影に近い。ただし日本語の会話・家族の行事・自撮りの Vlog はほとんど無く、**日本語の字幕・会話の編集の評価には向かない**。その部分は、少数でも Owner の撮影素材が最も代表的。
+
+## 2026-12-06 公開データセット(YouTube UGC Dataset)から 15 本を取得
+Owner の再依頼(「自分で動画を見つけてきて」)を受けて、この環境から届く取得先を探した。届いたのは GitHub と Google Cloud Storage。
+**YouTube UGC Dataset**(Google の研究用データセット、公開バケット `gs://ugc-dataset`)は、一般の人がスマートフォン等で撮った投稿動画の 20 秒の抜粋で、クリップごとに **CC BY 4.0** と作者がバケットの `ATTRIBUTION` に書かれている。
+- 取得: 19 本(約 760MB)。評価に使うのは 15 本(Vlog 5・縦撮り 5・スポーツ/ライブ 5)。出典・作者・ライセンス・ハッシュは `personal-side-projects/video-auto-edit/eval/ugc_ledger.md`、セットは `eval/sets.json` の UGC-VLOG・UGC-VERT・UGC-SPORT
+- 置き場: ローカルの `${VAE_TESTDATA}/ugc/` のみ。Git・製品に入れない。外部サービスに送らない
+- 外したもの: 子どもが写る(または判断できない)3 本、作った映像(撮影素材でない)3 本
+- **限界**: 音声が取り除かれている(会話・字幕・文のカットは測れない)。日本語の会話は無い。海外の投稿動画
+- 同じ環境で、Google の `cloud-samples-data/video/` も見えたが、各ファイルのライセンスが書かれていないので使わない

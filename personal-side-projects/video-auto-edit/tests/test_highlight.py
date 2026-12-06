@@ -426,6 +426,16 @@ def test_only_the_usable_part_of_a_half_dark_clip_is_used():
     assert not edl["clips_excluded_unusable"]
 
 
+def test_sharp_fast_action_is_not_excluded_but_blurry_shaking_is():
+    """動きが大きくても鮮明なら使う(スポーツ・乗り物)。動きが大きく、ぼやけている(振り回し)なら除く"""
+    calm = _clip(0, 20, 1000, 0)
+    action = _clip(1, 20, 2000, 1, motion=60.0, sharp=4000.0, cat="sports")
+    shaky = _clip(2, 20, 3000, 2, motion=60.0, sharp=50.0)
+    edl = planner.plan([calm, action, shaky])
+    assert 1 in {s["clip"] for s in edl["segments"]}
+    assert edl["clips_excluded_unusable"] == [2]
+
+
 def test_when_every_clip_is_unusable_the_best_one_is_used_with_a_warning():
     a = _clip(0, 20, 1000, 0, bright=10.0)
     b = _clip(1, 20, 2000, 1, bright=25.0)

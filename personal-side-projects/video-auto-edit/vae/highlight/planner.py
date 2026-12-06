@@ -21,14 +21,18 @@ def _z(x):
 # Q-03(2026-12-06、Owner 承認): 映像として使えない動画は、撮った素材でも完成動画に入れない
 DARK, BLOWN = 35, 230        # 明るさ(0〜255)の下限・上限。frame_scores の「暗すぎ・白飛び」と同じ
 BLUR_SHARP = 5.0             # 鮮明さ(ラプラシアンの分散)がこれ未満は、ぼけて見えない
-SHAKE_MOTION = 40.0          # 動きがこれを超えると、大きなブレ・振り回し
+SHAKE_MOTION = 40.0          # 動きがこれを超え、かつ
+SHAKE_SHARP = 150.0          # 鮮明さがこれ未満なら、大きなブレ・振り回し(動いていても鮮明なら、スポーツ・乗り物などの動きのある映像として使う)
 CLIP_USABLE_MIN = 0.3        # 使えるフレームがこの割合に満たない動画は、動画ごと除外する(QUALITY_EVAL の暫定の閾値と同じ)
 SEG_UNUSABLE_MAX = 0.5       # 区間の中の使えないフレームがこの割合を超える候補は使わない
 
 
 def frame_unusable(f):
-    """絶対的な使用可否(素材全体の相対値ではない): 真っ暗・白飛び・ぼけ・大きなブレ"""
-    return f["bright"] < DARK or f["bright"] > BLOWN or f["sharp"] < BLUR_SHARP or f["motion"] > SHAKE_MOTION
+    """絶対的な使用可否(素材全体の相対値ではない): 真っ暗・白飛び・ぼけ・大きなブレ。
+    動きが大きいだけでは除かない: パラグライダーの映像(UGC-SPORT)は 9 割のフレームで動きが 40 を超えるが鮮明で、
+    以前は動画ごと除外していた。ブレて使えない映像(UGC-VERT の室内の振り回し)は、動きが大きく鮮明さも低い"""
+    return (f["bright"] < DARK or f["bright"] > BLOWN or f["sharp"] < BLUR_SHARP
+            or (f["motion"] > SHAKE_MOTION and f["sharp"] < SHAKE_SHARP))
 
 
 def clip_usable_share(c):
