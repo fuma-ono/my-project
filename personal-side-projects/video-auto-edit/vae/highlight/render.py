@@ -92,6 +92,47 @@ def exposure_gamma(frames):
     return round(float(min(EXPO_MAX_GAMMA, max(1.0, g))), 3)
 
 
+# Q-11(2026-12-06): カットでの明るさの段差を和らげる。隣り合う区間の、カットの前後の明るさの差が大きいときだけ、
+# 両側の区間をガンマで少しずつ寄せる(区間全体の明るさを変える。場面の雰囲気を変えすぎないよう上限を置く)
+MATCH_THR = 35.0             # カットの前後の明るさの差(0〜255)がこれを超えたら寄せる(品質の物差しは 40 超を段差とする)
+MATCH_SHARE = 0.3            # 1 つのカットで、差のこの割合ずつ両側を寄せる
+MATCH_MAX = 20.0             # 1 区間の明るさを動かす上限
+MATCH_RANGE = (40.0, 225.0)  # これより暗い・明るい区間は動かさない(夜景・逆光・雪などの意図した明るさ)
+
+
+def _lifted(m, g):
+    """明るさ m(0〜255)の区間に eq=gamma=g をかけた後の、おおよその明るさ"""
+    return 255.0 * (max(m, 1e-3) / 255.0) ** (1.0 / g)
+
+
+def match_gammas(edges, gammas):
+    """edges: 区間ごとの (平均, 始まりの明るさ, 終わりの明るさ)。gammas: 露出補正のガンマ。
+    戻り値: 区間ごとに、露出補正に掛け合わせるガンマ(1.0 = 変えない)"""
+    n = len(edges)
+    lift = [[_lifted(v, gammas[i]) for v in edges[i]] for i in range(n)]
+    shift = [0.0] * n
+    for i in range(n - 1):
+        d = lift[i + 1][1] - lift[i][2]                       # 次の区間の始まり − この区間の終わり
+        if abs(d) > MATCH_THR:
+            shift[i] += MATCH_SHARE * d
+            shift[i + 1] -= MATCH_SHARE * d
+    out = []
+    for i in range(n):
+        m = lift[i][0]
+        sh = float(np.clip(shift[i], -MATCH_MAX, MATCH_MAX))
+        if abs(sh) < 1.0 or not (MATCH_RANGE[0] <= m <= MATCH_RANGE[1]):
+            out.append(1.0)
+            continue
+        out.append(round(float(np.log(m / 255.0) / np.log((m + sh) / 255.0)), 3))
+    return out
+
+
+def segment_edges(frames):
+    """区間の (平均, 始まりの明るさ, 終わりの明るさ)。解析の明るさ(2 fps)から"""
+    b = [f["bright"] for f in frames] or [0.0]
+    return float(np.mean(b)), float(b[0]), float(b[-1])
+
+
 def segment_frames(clip, s):
     from .analyze import FPS as AFPS
     ia = int(s["start"] * AFPS)
@@ -146,9 +187,13 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     segs = edl["segments"]
     w, h = canvas_for(clips, segs, short)
     parts, lst, t, timeline = [], [], 0.0, []
+    seg_fr = [segment_frames(by[s["clip"]], s) for s in segs]
+    expo = [exposure_gamma(fr) for fr in seg_fr]
+    match = match_gammas([segment_edges(fr) for fr in seg_fr], expo)
     for i, s in enumerate(segs):
         p = os.path.join(work, f"seg{i:03d}.mp4")
-        s["exposure_gamma"] = exposure_gamma(segment_frames(by[s["clip"]], s))
+        s["exposure_gamma"] = round(expo[i] * match[i], 3)
+        s["match_gamma"] = match[i]
         _segment(by[s["clip"]]["path"], s, w, h, p, fade_in=0.6 if i == 0 else 0.0,
                  fade_out=1.2 if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"])
         lst.append(f"file '{os.path.abspath(p)}'")

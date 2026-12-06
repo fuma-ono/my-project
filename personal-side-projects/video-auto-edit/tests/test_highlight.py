@@ -587,3 +587,13 @@ def test_filling_does_not_overshoot_the_target():
     # 各動画の代表で 13 秒。5 秒の区間を足すと 18 秒になり、足した後に全体を削ることになる
     assert [(s["start"], s["end"]) for s in edl["segments"]] == [(0.0, 5.0), (0.0, 5.0), (0.0, 3.0)]
     assert not any("短縮" in s["reason"] for s in edl["segments"])
+
+
+def test_match_gammas_softens_only_large_brightness_steps():
+    """Q-11: カットの前後で明るさが大きく違うときだけ、両側を少しずつ寄せる"""
+    g = hrender.match_gammas([(137.0, 126.0, 148.0), (100.0, 100.0, 100.0)], [1.0, 1.0])
+    assert g[0] < 1.0 < g[1]                                               # 明るい方を少し暗く、暗い方を少し明るく
+    after = [hrender._lifted(137.0, g[0]), hrender._lifted(100.0, g[1])]
+    assert 137.0 - hrender.MATCH_MAX - 1e-6 <= after[0] < 137.0 and 100.0 < after[1] <= 100.0 + hrender.MATCH_MAX + 1e-6
+    assert hrender.match_gammas([(120.0, 120.0, 120.0), (100.0, 100.0, 100.0)], [1.0, 1.0]) == [1.0, 1.0]   # 小さな差はそのまま
+    assert hrender.match_gammas([(20.0, 20.0, 20.0), (150.0, 150.0, 150.0)], [1.0, 1.0])[0] == 1.0          # とても暗い区間(夜景など)は動かさない
