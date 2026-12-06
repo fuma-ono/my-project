@@ -436,6 +436,54 @@ def test_sharp_fast_action_is_not_excluded_but_blurry_shaking_is():
     assert edl["clips_excluded_unusable"] == [2]
 
 
+# ------------------------------------------------------------ Q-06(2026-12-06): スポーツ・イベントの場面
+def test_sports_and_event_are_scene_categories_weighted_as_highlights():
+    from vae.highlight.analyze import CATEGORIES as C
+    assert "sports" in C and "event" in C and "イベント" not in " ".join(C["indoor"][1])
+    assert planner.CAT_WEIGHT["sports"] >= planner.CAT_WEIGHT["scenery"] and planner.CAT_WEIGHT["event"] > planner.CAT_WEIGHT["indoor"]
+
+
+def test_sharp_fast_action_is_chosen_even_when_its_appeal_is_low():
+    """UGC-SPORT のパラグライダー: 鮮明(sharp 4700)だが動きが大きい(motion 48)。以前は評価で -2 点され、
+    『動き 40 超 = 欠陥』として各動画の代表からも外れ、1 秒も使われなかった"""
+    calm = [_clip(i, 20, 1000 * (i + 1), i, faces=1) for i in range(3)]
+    action = _clip(3, 20, 5000, 3, motion=48.0, sharp=4700.0, cat="sports")
+    for f in action["frames"]:
+        f["appeal"] = -0.3
+    edl = planner.plan(calm + [action])
+    assert 3 in {s["clip"] for s in edl["segments"]}
+
+
+def test_camera_swing_is_not_mistaken_for_cuts_but_real_cuts_are_kept():
+    from vae.highlight.analyze import hard_cuts
+    swing = [round(0.3 + 0.2 * i, 2) for i in range(80)]                  # パラグライダー: 0.2 秒ごとに「場面変化」
+    assert hard_cuts(swing) == []
+    assert hard_cuts([4.1, 14.8]) == [4.1, 14.8]                           # 編集済みの動画の本当の切り替わり
+    assert hard_cuts([4.1, 4.2, 14.8]) == [4.1, 14.8]                     # 切り替わり + 直後の 1 コマ
+    assert hard_cuts([2.0] + swing[40:]) == [2.0]                         # 動きの前の切り替わりは残す
+
+
+def test_a_real_cut_inside_fast_motion_is_kept():
+    """UGC-VLOG の湖 → 岸辺: 切り替わりの直後にカメラが動き、7 回の「場面変化」のひと続きになった。
+    以前は丸ごと捨てて、区間が切り替わりをまたいだ"""
+    from vae.highlight.analyze import hard_cuts
+    n = 40
+    emb = np.zeros((n, 4))
+    emb[:, 0] = 1.0
+    emb[37:] = [0.6, 0.8, 0, 0]                                            # 18.5 秒から別の場面(類似度 0.6)
+    burst = [18.7, 18.77, 18.97, 19.17, 19.37, 19.57, 19.77]
+    assert hard_cuts(burst, emb) == [18.7]
+    assert hard_cuts([round(0.3 + 0.2 * i, 2) for i in range(80)], np.tile([1.0, 0, 0, 0], (n, 1))) == []   # 同じ場面の振り回し
+
+
+def test_blurry_shaking_still_scores_lower_than_sharp_action():
+    sharp = _clip(0, 10, 1000, 0, motion=60.0, sharp=4000.0)
+    blurry = _clip(1, 10, 2000, 1, motion=60.0, sharp=100.0)
+    planner.frame_scores([sharp, blurry])
+    gap = sharp["frames"][0]["score"] - blurry["frames"][0]["score"]
+    assert gap > 1.5                                   # 鮮明さの差だけでなく、ぶれの減点(2 点)がほぼ丸ごと効く
+
+
 def test_when_every_clip_is_unusable_the_best_one_is_used_with_a_warning():
     a = _clip(0, 20, 1000, 0, bright=10.0)
     b = _clip(1, 20, 2000, 1, bright=25.0)

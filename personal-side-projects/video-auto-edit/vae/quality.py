@@ -206,6 +206,12 @@ def is_unusable(f):
     return f["bright"] < 30 or f["bright"] > 235 or f["sharp"] < 8 or f["motion"] > 40
 
 
+def is_sharp_fast(f):
+    """動きは大きい(is_unusable の動きの条件に当たる)が、鮮明な映像。スポーツ・乗り物など。
+    参考値として数えるだけで、点数には使わない(物差しの見直しは人の評価と照らしてから。Q-07)"""
+    return f["motion"] > 40 and f["sharp"] >= 150 and 30 <= f["bright"] <= 235
+
+
 def _frames_of(c, start, end):
     ia, ib = int(start * FPS), max(int(start * FPS) + 1, int(math.ceil(end * FPS)))
     return c["frames"][ia:ib] or c["frames"][-1:]
@@ -215,11 +221,12 @@ def selection_stats(clips, edl):
     by = {c["idx"]: c for c in clips}
     pool = [moment_quality(f) for c in clips for f in c["frames"]]
     pool_sorted = np.sort(pool)
-    sel_q, sel_bad, n_sel = [], 0, 0
+    sel_q, sel_bad, sel_fast, n_sel = [], 0, 0, 0
     for s in edl["segments"]:
         for f in _frames_of(by[s["clip"]], s["start"], s["end"]):
             sel_q.append(moment_quality(f))
             sel_bad += is_unusable(f)
+            sel_fast += is_sharp_fast(f)
             n_sel += 1
     pct = [100.0 * np.searchsorted(pool_sorted, q) / len(pool_sorted) for q in sel_q] if pool else []
     pool_bad = sum(is_unusable(f) for c in clips for f in c["frames"])
@@ -230,6 +237,7 @@ def selection_stats(clips, edl):
         b = np.argsort(np.argsort([y for _, y in allf]))
         rho = round(float(np.corrcoef(a, b)[0, 1]), 3)
     return {"selected_frames": n_sel, "unusable_selected_share": round(sel_bad / max(1, n_sel), 3),
+            "sharp_fast_selected_share": round(sel_fast / max(1, n_sel), 3),
             "pool_unusable_share": round(pool_bad / max(1, sum(len(c["frames"]) for c in clips)), 3),
             "lift_percentile": round(float(np.mean(pct)), 1) if pct else None, "scorer_agreement_spearman": rho}
 

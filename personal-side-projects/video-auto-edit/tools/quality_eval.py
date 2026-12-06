@@ -132,13 +132,15 @@ def load_set(set_id, synth_dir=None):
 
 
 def analyze_all(files, model, cache):
-    """素材ごとの解析(キャッシュあり)。キャッシュの鍵: パス・サイズ・更新日時・文字起こしのモデル"""
+    """素材ごとの解析(キャッシュあり)。キャッシュの鍵: パス・サイズ・更新日時・文字起こしのモデル・解析の版・場面の分類の文言"""
     from vae import vad
     from vae.highlight import analyze as an
     clips, analyzer, t_model = [], None, 0.0
+    # 解析の版や場面の分類の文言が変わったら、古い解析を使わない
+    prompts = hashlib.sha256(json.dumps([an.ANALYSIS_VERSION, an.CATEGORIES, an.NEGATIVE, an.APPEAL], ensure_ascii=False).encode()).hexdigest()[:12]
     for i, (name, path) in enumerate(files):
         st = os.stat(path)
-        key = hashlib.sha256(f"{path}|{st.st_size}|{st.st_mtime_ns}|{model}|v1".encode()).hexdigest()[:20]
+        key = hashlib.sha256(f"{path}|{st.st_size}|{st.st_mtime_ns}|{model}|v1|{prompts}".encode()).hexdigest()[:20]
         cp = os.path.join(cache, key + ".pkl") if cache else None
         if cp and os.path.exists(cp):
             c = pickle.load(open(cp, "rb"))

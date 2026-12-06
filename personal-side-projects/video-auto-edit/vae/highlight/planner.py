@@ -8,7 +8,7 @@ import numpy as np
 from .analyze import CATEGORIES, FPS
 
 CAT_WEIGHT = {"scenery": 1.0, "night": 1.0, "food": 0.9, "people": 0.9, "water": 0.9, "animal": 0.9,
-              "nature": 0.8, "city": 0.75, "transport": 0.55, "indoor": 0.5}
+              "nature": 0.8, "city": 0.75, "transport": 0.55, "indoor": 0.5, "sports": 1.0, "event": 0.95}
 MIN_CUT_SEC = 2.0                         # 会話の無い区間の最短(秒)。実動画で 1.0 秒の区間ができたため(2026-11-22)
 ENDING_CATS = ("scenery", "night", "water", "nature")
 
@@ -23,6 +23,7 @@ DARK, BLOWN = 35, 230        # 明るさ(0〜255)の下限・上限。frame_scor
 BLUR_SHARP = 5.0             # 鮮明さ(ラプラシアンの分散)がこれ未満は、ぼけて見えない
 SHAKE_MOTION = 40.0          # 動きがこれを超え、かつ
 SHAKE_SHARP = 150.0          # 鮮明さがこれ未満なら、大きなブレ・振り回し(動いていても鮮明なら、スポーツ・乗り物などの動きのある映像として使う)
+SHARP_MOTION_FACTOR = 0.2    # 鮮明な速い動きの、評価での減点の割合(ぶれた振り回しは 1.0)
 CLIP_USABLE_MIN = 0.3        # 使えるフレームがこの割合に満たない動画は、動画ごと除外する(QUALITY_EVAL の暫定の閾値と同じ)
 SEG_UNUSABLE_MAX = 0.5       # 区間の中の使えないフレームがこの割合を超える候補は使わない
 
@@ -53,7 +54,9 @@ def frame_scores(clips):
             if f["bright"] < 35 or f["bright"] > 230:
                 q -= 1.5                                   # 暗すぎ・白飛び
             if f["motion"] > 28:
-                q -= min(2.0, (f["motion"] - 28) / 10)     # 手ぶれ・激しい振り回し
+                pen = min(2.0, (f["motion"] - 28) / 10)    # 手ぶれ・激しい振り回し
+                # 動いていても鮮明なら、スポーツ・乗り物などの見せ場。frame_unusable と同じ考え方で、減点を小さくする(Q-06)
+                q -= pen * (SHARP_MOTION_FACTOR if f["sharp"] >= SHAKE_SHARP else 1.0)
             interest = 0.9 * appeal[k]
             top = max(f["cat"], key=f["cat"].get)
             interest += 0.6 * CAT_WEIGHT.get(top, 0.6)
@@ -309,7 +312,7 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
             best_of[c["clip"]] = c
     good = []
     for c in kept_cands:
-        defect = c["motion"] > 40 or c["sharp"] < 5
+        defect = (c["motion"] > SHAKE_MOTION and c["sharp"] < SHAKE_SHARP) or c["sharp"] < BLUR_SHARP
         if c["score"] < min_score and not (best_of[c["clip"]] is c and not defect):
             reasons[id(c)] = "除外: 画質または見どころの評価が低い"
         else:
