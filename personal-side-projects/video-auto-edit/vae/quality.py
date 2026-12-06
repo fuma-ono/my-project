@@ -202,14 +202,20 @@ def moment_quality(f):
     return 0.35 * sharp + 0.30 * expo + 0.20 * steady + 0.15 * face
 
 
+CAL_SHAKE_MOTION, CAL_SHAKE_SHARP = 40, 150   # 動きがこれを超え、かつ鮮明さがこれ未満なら「大きなブレ」
+
+
 def is_unusable(f):
-    return f["bright"] < 30 or f["bright"] > 235 or f["sharp"] < 8 or f["motion"] > 40
+    """見られない映像: 暗すぎ・白飛び・ぼけ・大きなブレ。
+    以前は「動き 40 超」だけで使えないとしていた。Owner が前後の動画を見て、鮮明な速い動き(パラグライダー)のある方を
+    良いと判断した(2026-12-06、eval/calibration.md の C-01)ので、動きが大きく、かつぼやけているときだけ使えないとする"""
+    return (f["bright"] < 30 or f["bright"] > 235 or f["sharp"] < 8
+            or (f["motion"] > CAL_SHAKE_MOTION and f["sharp"] < CAL_SHAKE_SHARP))
 
 
 def is_sharp_fast(f):
-    """動きは大きい(is_unusable の動きの条件に当たる)が、鮮明な映像。スポーツ・乗り物など。
-    参考値として数えるだけで、点数には使わない(物差しの見直しは人の評価と照らしてから。Q-07)"""
-    return f["motion"] > 40 and f["sharp"] >= 150 and 30 <= f["bright"] <= 235
+    """動きは大きいが、鮮明な映像(スポーツ・乗り物など)。使える映像として扱う(C-01)。参考値として数えるだけで、点数には使わない"""
+    return f["motion"] > CAL_SHAKE_MOTION and f["sharp"] >= CAL_SHAKE_SHARP and 30 <= f["bright"] <= 235
 
 
 def _frames_of(c, start, end):

@@ -55,3 +55,8 @@
 - 文字起こし: ReazonSpeech k2 v2(k2-fsa の GitHub リリース、Apache-2.0)を `--model reazon` で使えるようにした。既定は Whisper のまま
 - 非公式の複製(ミラー・キャッシュ)からは取らない
 - 製品で使うモデルは Phase 3(iOS)で選び直す。CLIP 系のモデルカードは「研究用、製品は対象外」としている(元の OpenAI CLIP も同じ)
+
+## 2026-12-06: 鮮明な速い動きは「使える映像」(物差しの校正 C-01)
+- Owner が UGC-SPORT の前後の動画を見て、パラグライダーの揺れのある冒頭を含む方を良いとした
+- 編集(planner.frame_unusable)と物差し(quality.is_unusable)の両方で、「動きが大きく、かつぼやけている」映像だけを使えないとする
+- 物差しを変えるときは、人の判断を eval/calibration.md に残してから変える
