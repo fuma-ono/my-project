@@ -146,8 +146,8 @@ def analyze_all(files, model, cache):
         else:
             if analyzer is None:
                 t0 = time.time()
-                from vae.transcribe import WhisperTranscriber
-                analyzer = an.Analyzer(transcriber=WhisperTranscriber(model, deterministic=True), vad_fn=lambda x: vad.speech_vad(x, 0.5, 0.4))
+                from vae.transcribe import make_transcriber
+                analyzer = an.Analyzer(transcriber=make_transcriber(model), vad_fn=lambda x: vad.speech_vad(x, 0.5, 0.4))
                 t_model = time.time() - t0
             print(f"[{i + 1}/{len(files)}] 解析: {name}", file=sys.stderr, flush=True)
             c = analyzer.clip_file(path, i)
@@ -374,7 +374,7 @@ def main(argv=None):
     s2.add_argument("set")
     s2.add_argument("out")
     s2.add_argument("--subtitles", default="clean", choices=["clean", "pop", "box", "none"])
-    s2.add_argument("--model", default="medium")
+    s2.add_argument("--model", default="medium", help="文字起こし: Whisper のモデル名、または reazon(ReazonSpeech。huggingface.co に届かない環境向け)")
     s2.add_argument("--target", type=float)
     s2.add_argument("--short", type=int, default=1080)
     s2.add_argument("--cache", default=os.path.join(tempfile.gettempdir(), "vae_eval_cache"))

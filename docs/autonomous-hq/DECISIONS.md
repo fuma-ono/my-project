@@ -49,3 +49,9 @@
 | 評価用の実動画 | Owner がチャットに添付する(10〜20 本、複数ジャンル)。ローカル評価のみ、Git・公開・外部送信はしない | eval/sets.json に REAL-4 以降として足す |
 | 依存パッケージの導入 | クラウド開発環境にプロジェクトの無料 OSS を入れてよい | `.venv` に `.[test,bgm,billing,highlight]` を導入済み。ただしモデルの取得先(huggingface.co)がこの環境のネットワーク設定で拒否される(BLOCKERS B-13) |
 | 演出の方針 | 指示書 2 章のとおり、目的に合わせて AI が編集方法を変える | ROADMAP Phase 2-5・2-6 |
+
+## 2026-12-06 モデルの入手先(huggingface.co に届かない環境)
+- 映像の意味: OpenCLIP ViT-B/32 LAION-2B(公式の GitHub リリース、MIT)を ONNX に変換して使う(`tools/build_clip_onnx.py`、`~/.cache/vae/models/clip-vit-b32/MODEL.txt` に出典とハッシュ)
+- 文字起こし: ReazonSpeech k2 v2(k2-fsa の GitHub リリース、Apache-2.0)を `--model reazon` で使えるようにした。既定は Whisper のまま
+- 非公式の複製(ミラー・キャッシュ)からは取らない
+- 製品で使うモデルは Phase 3(iOS)で選び直す。CLIP 系のモデルカードは「研究用、製品は対象外」としている(元の OpenAI CLIP も同じ)

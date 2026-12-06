@@ -21,7 +21,8 @@ YUNET_URL = ("https://media.githubusercontent.com/media/opencv/opencv_zoo/main/m
 
 def ensure_models():
     os.makedirs(CLIP_DIR, exist_ok=True)
-    for name, rel in CLIP_FILES.items():
+    local_build = os.path.exists(os.path.join(CLIP_DIR, "MODEL.txt"))   # tools/build_clip_onnx.py で作った CLIP(huggingface.co に届かない環境)
+    for name, rel in ({} if local_build else CLIP_FILES).items():
         p = os.path.join(CLIP_DIR, name)
         if not os.path.exists(p):
             urllib.request.urlretrieve(CLIP_URL + rel, p)
@@ -42,7 +43,8 @@ class Clip:
         opt = ort.SessionOptions()
         opt.intra_op_num_threads = max(1, (os.cpu_count() or 2) - 1)
         self.vision = ort.InferenceSession(os.path.join(CLIP_DIR, "vision_model_quantized.onnx"), opt)
-        self.text = ort.InferenceSession(os.path.join(CLIP_DIR, "text_model_quantized.onnx"), opt)
+        text = os.path.join(CLIP_DIR, "text_model.onnx")       # build_clip_onnx.py の出力(fp32)。無ければ既定の量子化版
+        self.text = ort.InferenceSession(text if os.path.exists(text) else os.path.join(CLIP_DIR, "text_model_quantized.onnx"), opt)
         self.tok = Tokenizer.from_file(os.path.join(CLIP_DIR, "tokenizer.json"))
         self.tok.enable_padding(length=77, pad_id=49407)
         self.tok.enable_truncation(77)
