@@ -403,3 +403,59 @@ def test_beat_snap_does_not_push_an_edge_into_the_next_sentence():
     seg = {"clip": 0, "start": 0.85, "end": 3.15, "speech": True}      # 1 つ目の文だけ。次の文は 3.6 秒から
     planner.snap_to_beats([seg], [c], beat=1.0)                        # 拍に合わせると 3.85 秒まで伸び、次の文に掛かる
     assert planner.cuts_sentence(seg["start"], seg["end"], c) == 0 and seg["start"] <= 1.0 and seg["end"] >= 3.0
+
+
+# ------------------------------------------------------------ Q-03(2026-12-06、Owner 承認): 映像として使えない動画は除外する
+def test_dark_clip_with_talk_is_excluded_even_as_the_clips_only_piece():
+    """以前は『各動画の最良の候補は、はっきりした欠陥(ぶれ・ぼけ)が無ければ残す』ため、
+    暗いだけの動画(鮮明さは十分)が代表として採用され、完成動画が暗い映像で始まった(REAL-3 の冒頭 7.6 秒)"""
+    good = _clip(0, 30, 2000, 0)
+    dark = _clip(1, 30, 1000, 1, bright=12.0, speech=[(1.0, 6.0)], cat="people")      # 撮影は先 = 以前は冒頭に来た
+    edl = planner.plan([good, dark])
+    assert {s["clip"] for s in edl["segments"]} == {0}
+    assert edl["clips_excluded_unusable"] == [1] and edl["warning"] is None
+    assert all("使えない動画" in r["reason"] for r in edl["rejected"] if r["clip"] == 1)
+
+
+def test_only_the_usable_part_of_a_half_dark_clip_is_used():
+    c = _clip(0, 40, 1000, 0, shots=[(0, 20), (20, 40)])
+    for f in c["frames"][:20]:
+        f["bright"] = 10.0                                                    # 前半 10 秒は真っ暗
+    edl = planner.plan([c])
+    assert edl["segments"] and all(s["start"] >= 10.0 - 1e-6 for s in edl["segments"])
+    assert not edl["clips_excluded_unusable"]
+
+
+def test_when_every_clip_is_unusable_the_best_one_is_used_with_a_warning():
+    a = _clip(0, 20, 1000, 0, bright=10.0)
+    b = _clip(1, 20, 2000, 1, bright=25.0)
+    edl = planner.plan([a, b])
+    assert edl["segments"] and {s["clip"] for s in edl["segments"]} == {1} and edl["warning"]
+
+
+# ------------------------------------------------------------ Q-05(2026-12-06): 暗い場面の露出補正
+def test_exposure_gamma_lifts_only_dark_segments():
+    f = lambda b: [{"bright": b}] * 4                                     # noqa: E731
+    assert hrender.exposure_gamma(f(120.0)) == 1.0 and hrender.exposure_gamma(f(85.0)) == 1.0   # 十分に明るい
+    assert hrender.exposure_gamma(f(3.0)) == 1.0                         # 真っ黒は持ち上げない(見えるものが無い)
+    g50, g70 = hrender.exposure_gamma(f(50.0)), hrender.exposure_gamma(f(70.0))
+    assert 1.0 < g70 < g50 <= hrender.EXPO_MAX_GAMMA
+
+
+def test_dark_segment_is_rendered_brighter(tmp_path):
+    import subprocess
+    src = str(tmp_path / "dark.mp4")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=0x2d2d2d:s=320x180:d=2:r=30",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", src], check=True)
+
+    def mean_luma(path):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", "scale=64:36,format=gray", "-frames:v", "1",
+                              "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+        return float(np.frombuffer(raw, np.uint8).mean())
+
+    seg = {"start": 0.0, "end": 1.5, "dur": 1.5}
+    g = hrender.exposure_gamma([{"bright": mean_luma(src)}])
+    plain, lifted = str(tmp_path / "plain.mp4"), str(tmp_path / "lifted.mp4")
+    hrender._segment(src, seg, 320, 180, plain)
+    hrender._segment(src, seg, 320, 180, lifted, gamma=g)
+    assert g > 1.0 and mean_luma(lifted) > mean_luma(plain) + 20

@@ -18,6 +18,24 @@ def _z(x):
     return (x - x.mean()) / (x.std() + 1e-6) if len(x) > 1 else np.zeros_like(x)
 
 
+# Q-03(2026-12-06、Owner 承認): 映像として使えない動画は、撮った素材でも完成動画に入れない
+DARK, BLOWN = 35, 230        # 明るさ(0〜255)の下限・上限。frame_scores の「暗すぎ・白飛び」と同じ
+BLUR_SHARP = 5.0             # 鮮明さ(ラプラシアンの分散)がこれ未満は、ぼけて見えない
+SHAKE_MOTION = 40.0          # 動きがこれを超えると、大きなブレ・振り回し
+CLIP_USABLE_MIN = 0.3        # 使えるフレームがこの割合に満たない動画は、動画ごと除外する(QUALITY_EVAL の暫定の閾値と同じ)
+SEG_UNUSABLE_MAX = 0.5       # 区間の中の使えないフレームがこの割合を超える候補は使わない
+
+
+def frame_unusable(f):
+    """絶対的な使用可否(素材全体の相対値ではない): 真っ暗・白飛び・ぼけ・大きなブレ"""
+    return f["bright"] < DARK or f["bright"] > BLOWN or f["sharp"] < BLUR_SHARP or f["motion"] > SHAKE_MOTION
+
+
+def clip_usable_share(c):
+    fr = c["frames"]
+    return 1.0 - sum(frame_unusable(f) for f in fr) / max(1, len(fr))
+
+
 def frame_scores(clips):
     """すべての動画のフレームを同じ基準で採点する(動画どうしを比べるため、全体で標準化)"""
     allf = [f for c in clips for f in c["frames"]]
@@ -189,6 +207,7 @@ def candidates(clips, min_len=2.0, max_len=5.0, speech_max=9.0):
                         "score": float(np.mean([f["score"] for f in fr[ia:ib]])), "cat": top,
                         "cat_ja": CATEGORIES[top][0], "faces": int(max(f["faces"] for f in fr[ia:ib])),
                         "speech": speech, "created": c["created"], "emb": emb,
+                        "unusable": float(np.mean([frame_unusable(f) for f in fr[ia:ib]])),
                         "sharp": float(np.mean([f["sharp"] for f in fr[ia:ib]])),
                         "motion": float(np.mean([f["motion"] for f in fr[ia:ib]]))})
     return out
@@ -254,14 +273,38 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
     frame_scores(clips)
     cands = candidates(clips)
     reasons = {}
+    warning = None
+    # 0) 映像として使えない動画を、動画ごと除外する(Q-03)。以前は「各動画から必ず 1 区間を残す」だったため、
+    #    真っ黒・暗くぶれた動画まで採用し、完成動画の冒頭が真っ黒になった(REAL-3、2026-11-22)
+    usable_share = {c["idx"]: clip_usable_share(c) for c in clips}
+    bad_clips = {k for k, v in usable_share.items() if v < CLIP_USABLE_MIN}
+    if bad_clips and len(bad_clips) == len(clips):
+        by = {c["idx"]: c for c in clips}                           # すべて使えない: 最も見られる動画だけで作り、利用者に知らせる
+        keep = max(usable_share, key=lambda k: (usable_share[k], -float(np.mean([abs(f["bright"] - 118.0) for f in by[k]["frames"]] or [255])),
+                                                 float(np.mean([f["score"] for f in by[k]["frames"]] or [0]))))
+        bad_clips.discard(keep)
+        warning = "映像がとても暗い・ぶれている動画だけでした。いちばん見られる動画で作りました"
+    kept_cands = []
+    for c in cands:
+        if c["clip"] in bad_clips:
+            reasons[id(c)] = f"除外: 映像として使えない動画(使える映像が {usable_share[c['clip']] * 100:.0f}%)"
+        elif c["unusable"] > SEG_UNUSABLE_MAX and not warning:
+            reasons[id(c)] = f"除外: 区間の {c['unusable'] * 100:.0f}% が真っ暗・白飛び・ぼけ・大きなブレ"
+        else:
+            kept_cands.append(c)
+    if cands and not kept_cands:                                   # 使える区間が 1 つも無い: 最も見られる区間だけで作り、知らせる
+        least = min(cands, key=lambda c: (c["unusable"], -c["score"]))
+        kept_cands.append(least)
+        reasons.pop(id(least), None)
+        warning = warning or "使える映像がほとんどありませんでした。いちばん見られる場面で作りました"
     # 1) 質の低い候補を外す(暗い・ぶれ・意味の薄い場面)。ただし各動画の最良の候補は、
     #    はっきりした欠陥(真っ暗・白飛び・大きなぶれ)が無ければ残す(撮った素材を無意味に捨てない)
     best_of = {}
-    for c in cands:
+    for c in kept_cands:
         if c["clip"] not in best_of or c["score"] > best_of[c["clip"]]["score"]:
             best_of[c["clip"]] = c
     good = []
-    for c in cands:
+    for c in kept_cands:
         defect = c["motion"] > 40 or c["sharp"] < 5
         if c["score"] < min_score and not (best_of[c["clip"]] is c and not defect):
             reasons[id(c)] = "除外: 画質または見どころの評価が低い"
@@ -287,7 +330,7 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
     material = sum(c["end"] - c["start"] for c in uniq)
     if target is None:
         target = float(np.clip(10 + 0.3 * material, 15, 75))
-    # 4) 選択: すべての動画から少なくとも1区間(撮った素材を無意味に捨てない)→ 残りを評価と多様性(MMR)で
+    # 4) 選択: 使える動画のすべてから少なくとも1区間(撮った素材を無意味に捨てない)→ 残りを評価と多様性(MMR)で
     chosen = []
     by_clip = {}
     for c in uniq:
@@ -381,7 +424,8 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
     edl = [{k: v for k, v in c.items() if k != "emb"} | {"reason": reasons.get(id(c), "")} for c in chosen]
     rejected = [{k: v for k, v in c.items() if k != "emb"} | {"reason": reasons.get(id(c), "")}
                 for c in cands if c not in chosen]
-    return {"target_sec": round(target, 2), "material_good_sec": round(material, 2), "mood": mood,
+    return {"target_sec": round(target, 2), "material_good_sec": round(material, 2), "mood": mood, "warning": warning,
+            "clips_excluded_unusable": sorted(bad_clips),
             "total_sec": round(sum(c["dur"] for c in chosen), 2), "segments": edl, "rejected": rejected,
             "n_candidates": len(cands)}
 
