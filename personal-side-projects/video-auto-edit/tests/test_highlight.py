@@ -597,3 +597,19 @@ def test_match_gammas_softens_only_large_brightness_steps():
     assert 137.0 - hrender.MATCH_MAX - 1e-6 <= after[0] < 137.0 and 100.0 < after[1] <= 100.0 + hrender.MATCH_MAX + 1e-6
     assert hrender.match_gammas([(120.0, 120.0, 120.0), (100.0, 100.0, 100.0)], [1.0, 1.0]) == [1.0, 1.0]   # 小さな差はそのまま
     assert hrender.match_gammas([(20.0, 20.0, 20.0), (150.0, 150.0, 150.0)], [1.0, 1.0])[0] == 1.0          # とても暗い区間(夜景など)は動かさない
+
+
+def test_frozen_tail_of_moving_footage_is_not_used():
+    """Q-13(UGC-VLOG): 元動画の途中で画が止まっている部分を、動いている場面に続けて 3 秒使い、再生が止まったように見えた"""
+    c = _clip(0, 20, 1000, 0, motion=20.0)                                 # 10 秒
+    for f in c["frames"][12:]:
+        f["motion"] = 0.0                                                  # 6 秒目から止まった画(動画の大半は動いている)
+    planner.frame_scores([c])
+    for x in planner.candidates([c]):
+        ia, ib = int(x["start"] * 2), int(x["end"] * 2)
+        moving = [f["motion"] for f in c["frames"][ia:ib]]
+        if moving[0] >= planner.STILL_MOTION:
+            tail = len(moving) - max(i for i, m in enumerate(moving) if m >= planner.STILL_MOTION) - 1
+            assert tail / 2 <= planner.STILL_EDGE_SEC + 1e-6               # 動いている区間の後ろに、止まった画を長く続けない
+        else:
+            assert x["end"] - x["start"] <= planner.STILL_MAX_SEC + 1e-6   # 止まった画だけの候補は 2 秒まで(Q-08)

@@ -76,6 +76,7 @@ FILL_NEAR = 0.85             # 完成がすでに目標の長さのこの割合�
 FILL_OVER = 1.15             # 足した後に目標のこの割合を超える区間は、長さを埋めるためには足さない
 FILL_MIN_SCORE = 0.0         # 長さを埋めるためだけに足す区間の評価の下限(各動画の代表は、この限りでない)
 STILL_MOTION = 0.5           # 動きがこれ未満の区間は、止まった画(写真・静止した映像)
+STILL_EDGE_SEC = 1.0         # 動いている区間の端に、止まった画はこの長さまで残す(Q-13)
 STILL_MAX_SEC = 2.0          # 止まった画で話の無い区間は、この長さまで(長く映すと、動画が止まったように見える。Q-08)
 SPEECH_MERGE_GAP = 1.0       # 会話どうしの区間は、これ以内の間隔なら1つにつなぐ(会話の途中を切らない)
 
@@ -232,6 +233,20 @@ def candidates(clips, min_len=2.0, max_len=5.0, speech_max=9.0):
                 mid = (s + e) / 2
                 s, e = round(mid - STILL_MAX_SEC / 2, 3), round(mid + STILL_MAX_SEC / 2, 3)
                 ia, ib = int(s * FPS), max(int(s * FPS) + 1, int(e * FPS))
+            # 動いている映像の端で、画が止まっている部分は使わない(元動画の止まった部分。再生が止まったように見える。Q-13)
+            elif not any(sa < e and sb > s for sa, sb in c["speech"]) and not any(a < e and b > s for a, b in sentences(c)):
+                mo = [f["motion"] for f in fr[ia:ib]]
+                head = next((i for i, m in enumerate(mo) if m >= STILL_MOTION), len(mo))
+                tail = next((i for i, m in enumerate(reversed(mo)) if m >= STILL_MOTION), len(mo))
+                if head < len(mo) and max(head, tail) / FPS > STILL_EDGE_SEC:
+                    # 止まった部分は STILL_EDGE_SEC まで残す。それで短すぎるときは、最短の長さまで止まった部分を残す
+                    ns = s + max(0.0, head / FPS - STILL_EDGE_SEC)
+                    ne = e - max(0.0, tail / FPS - STILL_EDGE_SEC)
+                    if ne - ns < min_len:
+                        ne = min(e, ns + min_len)
+                        ns = max(s, ne - min_len)
+                    s, e = round(ns, 3), round(ne, 3)
+                    ia, ib = int(s * FPS), max(int(s * FPS) + 1, int(e * FPS))
             emb = c["emb"][ia:ib].mean(axis=0)
             emb /= np.linalg.norm(emb) + 1e-6
             cats = {}
