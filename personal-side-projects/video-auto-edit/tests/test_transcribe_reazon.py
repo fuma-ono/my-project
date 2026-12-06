@@ -64,3 +64,11 @@ def test_make_transcriber_picks_the_backend(monkeypatch):
     monkeypatch.setattr(T.ReazonTranscriber, "__init__", lambda self: None)
     assert isinstance(T.make_transcriber("reazon"), T.ReazonTranscriber)
     assert isinstance(T.make_transcriber("medium"), T.WhisperTranscriber)
+
+
+def test_pipeline_uses_the_chosen_transcriber(monkeypatch):
+    """R-05: アプリの書き出し(pipeline)でも --model reazon で ReazonSpeech を使う"""
+    import inspect
+    from vae import pipeline
+    src = inspect.getsource(pipeline)
+    assert "make_transcriber(s.model" in src and "WhisperTranscriber(" not in src

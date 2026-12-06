@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from fractions import Fraction
 
 from . import audio, bgm, errors, fillers, media, proc, render, subtitles, vad
-from .transcribe import WhisperTranscriber
+from .transcribe import make_transcriber
 
 PLAN_VERSION = 1
 
@@ -91,7 +91,7 @@ def analyze(src, work, settings=None, transcriber=None, vad_fn=None, progress=No
     tr = _cached_transcript(work, s.model)                 # AI 再編集では文字起こしをやり直さない(処理時間の大半)
     if tr is None:
         _progress(progress, "transcribe", 0.08, "音声を文字に起こしています")
-        tr = (transcriber or WhisperTranscriber(s.model))(a16)
+        tr = (transcriber or make_transcriber(s.model, deterministic=False))(a16)   # model="reazon" で ReazonSpeech(R-05)
         _save_transcript(work, s.model, tr)
         t["transcribe"] = time.time() - t1
     else:
