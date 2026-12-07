@@ -223,20 +223,55 @@ def _frames_of(c, start, end):
     return c["frames"][ia:ib] or c["frames"][-1:]
 
 
+CAL_PAUSE_MOTION, CAL_PAUSE_SEC = 0.5, 1.0     # 動いている動画の中で、動きがこれ未満の状態がこの秒数を超えて続く部分 = 止まった画
+
+
+def paused_flags(c):
+    """フレームごとに「動いている動画の途中で、画が止まっている」か。止まり始めから CAL_PAUSE_SEC までは数えない。
+    動画の大半が止まっている(写真・静止した映像)ときは数えない。
+    Owner が前後の動画を見て、歩く映像の後の止まった森の画は 1 秒の方が自然と判断した(2026-12-07、eval/calibration.md の C-02)。
+    鮮明な止まった画を「安定した良い瞬間」と数えていたため、止まった画を長く使う編集ほど点が高くなっていた"""
+    fr = c["frames"]
+    still = [f["motion"] < CAL_PAUSE_MOTION for f in fr]
+    if not fr or sum(still) > 0.5 * len(fr):
+        return [False] * len(fr)
+    out, run = [], 0
+    for st in still:
+        run = run + 1 if st else 0
+        out.append(run > CAL_PAUSE_SEC * FPS)
+    return out
+
+
+def moment_quality_in(c, i):
+    """クリップ c の i 番目のフレームの瞬間の質。止まった画(paused_flags)には「安定」の加点をしない(C-02)"""
+    f = c["frames"][i]
+    q = moment_quality(f)
+    if c.setdefault("_paused", paused_flags(c))[i]:
+        q -= 0.20 * (1 - min(1.0, f["motion"] / 40.0))
+    return q
+
+
 def selection_stats(clips, edl):
     by = {c["idx"]: c for c in clips}
-    pool = [moment_quality(f) for c in clips for f in c["frames"]]
+    pool = [moment_quality_in(c, i) for c in clips for i in range(len(c["frames"]))]
     pool_sorted = np.sort(pool)
     sel_q, sel_bad, sel_fast, n_sel = [], 0, 0, 0
     for s in edl["segments"]:
-        for f in _frames_of(by[s["clip"]], s["start"], s["end"]):
-            sel_q.append(moment_quality(f))
+        c = by[s["clip"]]
+        ia = int(s["start"] * FPS)
+        ib = max(ia + 1, int(math.ceil(s["end"] * FPS)))
+        idx = list(range(ia, min(ib, len(c["frames"])))) or [len(c["frames"]) - 1]
+        for i in idx:
+            f = c["frames"][i]
+            sel_q.append(moment_quality_in(c, i))
             sel_bad += is_unusable(f)
             sel_fast += is_sharp_fast(f)
             n_sel += 1
     pct = [100.0 * np.searchsorted(pool_sorted, q) / len(pool_sorted) for q in sel_q] if pool else []
     pool_bad = sum(is_unusable(f) for c in clips for f in c["frames"])
-    allf = [(f.get("score"), moment_quality(f)) for c in clips for f in c["frames"] if f.get("score") is not None]
+    allf = [(f.get("score"), moment_quality_in(c, i)) for c in clips for i, f in enumerate(c["frames"]) if f.get("score") is not None]
+    for c in clips:
+        c.pop("_paused", None)
     rho = None
     if len(allf) > 5:
         a = np.argsort(np.argsort([x for x, _ in allf]))
