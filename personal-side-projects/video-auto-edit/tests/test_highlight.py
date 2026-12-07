@@ -613,3 +613,18 @@ def test_frozen_tail_of_moving_footage_is_not_used():
             assert tail / 2 <= planner.STILL_EDGE_SEC + 1e-6               # 動いている区間の後ろに、止まった画を長く続けない
         else:
             assert x["end"] - x["start"] <= planner.STILL_MAX_SEC + 1e-6   # 止まった画だけの候補は 2 秒まで(Q-08)
+
+
+def test_a_weak_scene_is_shortened_to_make_room_for_a_better_one():
+    """Q-12、C-03: 各動画の代表だけで長さが埋まるときも、平凡な場面を長く見せるより、
+    その場面を短くして良い場面をもう 1 つ入れる(Owner の比較で「庭 2 秒 + 自撮りもう 1 場面」を選んだ)"""
+    a = _clip(0, 20, 1000, 0, "people", faces=1, shots=[(0, 10), (14, 20)])   # 良い動画。5 秒と 3 秒の、離れた 2 場面
+    a["emb"][10:] = 0
+    a["emb"][10:, 7] = 1
+    b = _clip(1, 10, 2000, 1, "transport", sharp=30.0)                         # 平凡な動画(5 秒)
+    edl = planner.plan([a, b], target=9.5)
+    assert any(s["clip"] == 0 and s["start"] >= 7.0 for s in edl["segments"])          # 良い動画の 2 場面目を使う
+    weak = [s for s in edl["segments"] if s["clip"] == 1]
+    assert len(weak) == 1 and weak[0]["end"] - weak[0]["start"] < 5.0 - 1e-6          # 平凡な場面は短くした
+    assert weak[0]["end"] - weak[0]["start"] >= planner.MIN_CUT_SEC - 1e-6
+    assert not any("全体の長さに合わせて短縮" in s["reason"] for s in edl["segments"])    # 他の場面までそろって削らない

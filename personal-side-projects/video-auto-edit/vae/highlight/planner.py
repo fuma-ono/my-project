@@ -77,6 +77,8 @@ FILL_OVER = 1.15             # 足した後に目標のこの割合を超える�
 FILL_MIN_SCORE = 0.0         # 長さを埋めるためだけに足す区間の評価の下限(各動画の代表は、この限りでない)
 STILL_MOTION = 0.5           # 動きがこれ未満の区間は、止まった画(写真・静止した映像)
 STILL_EDGE_SEC = 1.0         # 動いている区間の端に、止まった画はこの長さまで残す(Q-13)
+SHRINK_OVER = 1.1           # 完成が目標の長さのこの割合を超えたら、会話の無い区間をそろって短くする
+ROOM_GAIN = 0.1             # 短くする区間より、この分以上評価の高い場面だけを、場所を空けて足す(Q-12、C-03)
 STILL_MAX_SEC = 2.0          # 止まった画で話の無い区間は、この長さまで(長く映すと、動画が止まったように見える。Q-08)
 SPEECH_MERGE_GAP = 1.0       # 会話どうしの区間は、これ以内の間隔なら1つにつなぐ(会話の途中を切らない)
 
@@ -437,6 +439,39 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
         total += nxt["end"] - nxt["start"]
         reasons[id(nxt)] = f"採用: 評価が高く、他と違う場面({nxt['cat_ja']})" if nxt["score"] >= FILL_MIN_SCORE else \
             f"採用: 完成が短すぎるため、評価は低いが足した({nxt['cat_ja']})"
+    # 4b) 各動画の代表だけで長さが埋まり、それより良い場面が入らないとき: 評価の低い代表(会話なし)を最短まで縮めて場所を空け、
+    #     良い場面を足す。1 つの平凡な場面を長く見せるより、良い場面を 1 つ多く見せる(Q-12。Owner の比較で「庭 2 秒 + 自撮りもう 1 場面」を選んだ、C-03)
+    by_idx = {c["idx"]: c for c in clips}
+    max_seg0 = max(len(by_clip), int(target / MIN_SEC_PER_CUT))
+    for x in sorted(rest, key=lambda c: -c["score"]):
+        if x["score"] < FILL_MIN_SCORE or len(chosen) >= max_seg0:
+            break
+        xd = x["end"] - x["start"]
+        need = total + xd - (SHRINK_OVER * target - 0.05)    # 少し余裕を持たせる(後の全体の短縮が働かないように)
+        if need <= 0 or any(float(x["emb"] @ s["emb"]) > dup_sim for s in chosen):
+            continue
+        cheap = sorted((c for c in chosen if not c["speech"] and c["score"] < x["score"] - ROOM_GAIN
+                        and c["end"] - c["start"] > MIN_CUT_SEC + 1e-3), key=lambda c: c["score"])
+        if sum(c["end"] - c["start"] - MIN_CUT_SEC for c in cheap) < need - 1e-6:
+            continue
+        for c in cheap:
+            if need <= 1e-6:
+                break
+            d = c["end"] - c["start"]
+            nd = max(MIN_CUT_SEC, d - need)
+            fr = by_idx[c["clip"]]["frames"]
+            ia, ib, n = int(c["start"] * FPS), int(c["end"] * FPS), max(1, int(round(nd * FPS)))
+            sc = np.array([f["score"] for f in fr[ia:ib]])
+            i = int(np.convolve(sc, np.ones(n) / n, mode="valid").argmax()) if len(sc) >= n else 0
+            c["start"] = round(c["start"] + i / FPS, 3)                     # 区間の中で最も評価の高い部分を残す
+            c["end"] = round(min(c["end"], c["start"] + nd), 3)
+            need -= d - (c["end"] - c["start"])
+            total -= d - (c["end"] - c["start"])
+            reasons[id(c)] = reasons.get(id(c), "") + f"。より良い場面を入れるため {nd:.1f} 秒に短縮"
+        rest.remove(x)
+        chosen.append(x)
+        total += xd
+        reasons[id(x)] = f"採用: 評価の低い場面を短くして足した、より良い場面({x['cat_ja']})"
     chosen = merge_adjacent(chosen, reasons)
     total = sum(c["end"] - c["start"] for c in chosen)
     rest = [c for c in rest if c not in chosen]
@@ -459,7 +494,7 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
         total -= worst["end"] - worst["start"]
         reasons[id(worst)] = "不採用: 全体の長さに収めるため(評価が下位)"
     # まだ長いとき: 会話の無い区間を中央に寄せて短くする(最短 2 秒)。会話は切らない
-    if total > target * 1.1:
+    if total > target * SHRINK_OVER:
         quiet = [c for c in chosen if not c["speech"]]
         fixed = sum(c["end"] - c["start"] for c in chosen if c["speech"])
         room = max(0.0, target - fixed)
