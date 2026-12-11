@@ -30,13 +30,16 @@ struct CommunityFeedRootView: View {
     private let apiClient: APIClient
     private let onBack: (() -> Void)?
     private let onCompose: (() -> Void)?
+    private let embedded: Bool
 
     init(
         apiClient: APIClient,
         tabSelection: Binding<Int>,
         onBack: (() -> Void)? = nil,
-        onCompose: (() -> Void)? = nil
+        onCompose: (() -> Void)? = nil,
+        embedded: Bool = false
     ) {
+        self.embedded = embedded
         self.apiClient = apiClient
         self.onBack = onBack
         self.onCompose = onCompose
@@ -47,6 +50,24 @@ struct CommunityFeedRootView: View {
     }
 
     var body: some View {
+        if embedded { embeddedBody } else { standaloneBody }
+    }
+
+    /// 4 区分のハブの中に置く形。ヘッダー・下部タブ・NavigationStack はハブ側のものを使う。
+    private var embeddedBody: some View {
+        CommunityFeedView(
+            apiClient: apiClient,
+            access: access,
+            onOpenPost: { post in openedPost = CommunityOpenedPost(post: post) },
+            onCompose: onCompose
+        )
+        .frame(width: 214, height: 340)
+        .navigationDestination(item: $openedPost) { opened in
+            CommunityPostDetailView(apiClient: apiClient, post: opened.post, access: access)
+        }
+    }
+
+    private var standaloneBody: some View {
         NavigationStack {
             V5Viewport {
                 V5Header(title: CommunityFeedText.feedTitle.text, back: onBack != nil, onBack: onBack)

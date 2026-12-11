@@ -131,7 +131,7 @@ struct StrategyAnalysisSectionBuilders {
     static func standard(apiClient: APIClient, tabSelection: Binding<Int>) -> StrategyAnalysisSectionBuilders {
         StrategyAnalysisSectionBuilders(
             communityAnalysis: {
-                AnyView(CommunityRootSkeletonView(apiClient: apiClient, tabSelection: tabSelection, embedded: true))
+                AnyView(CommunityFeedRootView(apiClient: apiClient, tabSelection: tabSelection, embedded: true))
             }
         )
     }
