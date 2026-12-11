@@ -143,6 +143,8 @@ curl -sS -X POST "$API/admin/community/kill-switch" -H "X-Admin-Api-Key: $KEY" -
 ```
 
 - 停止・再開は `moderation_actions` に `kill_switch`(誰が・前後の値)で残る。確認はクエリ 7・9。
+- **停止・再開のたびに、運営の記録に次を書く(必須。2026-12-07 のオーナー判断で B11 項目 8 は A=キルスイッチに理由コードを持たせないため、「なぜ」はこの記録でだけ残る)**: 日時、操作者(オーナー / 代行者)、前後の `write_mode`、理由(事故・スパムの波・秘密の漏えいの疑い・試験など。自由文。個人情報は書かない)、クエリ 7 の該当行(`moderation_actions` の `kill_switch` の行の `request_id` など)。代行者が止めたときは、同日中にオーナーへ連絡する。
+- `COMMUNITY_WRITE_ENABLED=false` で止めたときは DB に記録が残らない。日時、理由、変更した人を運営の記録に必ず書く。
 - 最後の手段: Render の環境変数 `COMMUNITY_WRITE_ENABLED=false`(再起動が必要。DB の値に関わらず `paused_all` になる)。DB が使えないときだけ。
 - 停止中の利用者への案内文は【仮・法務確認中】(A1A2 1.6): 「投稿・コメントは、現在、お休みしています。閲覧・投票・いいね・保存はご利用いただけます。」再開の約束を含めない。
 
