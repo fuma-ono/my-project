@@ -137,7 +137,7 @@ def analyze_all(files, model, cache):
     from vae.highlight import analyze as an
     clips, analyzer, t_model = [], None, 0.0
     # 解析の版や場面の分類の文言が変わったら、古い解析を使わない
-    prompts = hashlib.sha256(json.dumps([an.ANALYSIS_VERSION, an.CATEGORIES, an.NEGATIVE, an.APPEAL, getattr(an, "GROUND", None)], ensure_ascii=False).encode()).hexdigest()[:12]
+    prompts = hashlib.sha256(json.dumps([an.ANALYSIS_VERSION, an.CATEGORIES, an.NEGATIVE, an.APPEAL, getattr(an, "GROUND", None), getattr(an, "TEXTCARD", None)], ensure_ascii=False).encode()).hexdigest()[:12]
     for i, (name, path) in enumerate(files):
         st = os.stat(path)
         key = hashlib.sha256(f"{path}|{st.st_size}|{st.st_mtime_ns}|{model}|v1|{prompts}".encode()).hexdigest()[:20]

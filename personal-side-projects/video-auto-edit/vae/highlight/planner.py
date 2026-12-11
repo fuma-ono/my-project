@@ -28,6 +28,9 @@ CLIP_USABLE_MIN = 0.3        # 使えるフレームがこの割合に満たな�
 GROUND_FREE = 0.0            # 床・地面への近さ(ground_margin: 場面の種類のどれより床・地面に近い幅)が、これを超えた分だけ減点する
 GROUND_FULL = 0.08           # この幅で減点が最大になる(地面ばかりの映像。UGC-DAILY の 62fc は中央値 0.067、庭の 4730 は 0.118)
 GROUND_PEN = 1.5             # 地面ばかりの映像の、見どころ(interest)の減点の最大(Q-17)。1.0 では 62fc の採用が 7 秒のまま変わらなかった
+TEXT_FREE = 0.06             # 文字だけの画面への近さ(text_margin)が、これを超えた分だけ減点する(合成の図形の映像は 0.06 まで)
+TEXT_FULL = 0.12             # この幅で減点が最大になる(UGC-DAILY の 3744 の題字は最大 0.129)
+TEXT_PEN = 1.5               # 題字・ロゴの画面の、見どころの減点の最大(Q-18)
 SEG_UNUSABLE_MAX = 0.5       # 区間の中の使えないフレームがこの割合を超える候補は使わない
 
 
@@ -72,6 +75,9 @@ def frame_scores(clips):
             # 鮮明でも地面ばかりの映像は、思い出の見どころにならない。場面の種類の判定(人・自然など)が付いても下げる(Q-17)
             gm = f.get("ground_margin", 0.0)
             interest -= GROUND_PEN * min(1.0, max(0.0, (gm - GROUND_FREE) / (GROUND_FULL - GROUND_FREE)))
+            # 題字・ロゴなど文字だけの画面は、撮った場面ではない。種類の判定(スポーツなど)が付いても下げる(Q-18)
+            tm = f.get("text_margin", -1.0)
+            interest -= TEXT_PEN * min(1.0, max(0.0, (tm - TEXT_FREE) / (TEXT_FULL - TEXT_FREE)))
             f["score"] = float(q + interest)
             f["top"] = top
             k += 1

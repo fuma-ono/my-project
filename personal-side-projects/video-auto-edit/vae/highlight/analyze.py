@@ -12,7 +12,7 @@ import numpy as np
 
 from .. import media, proc
 
-ANALYSIS_VERSION = 6       # 解析の中身(切り替わりの判定など)を変えたら上げる。評価のキャッシュの鍵に使う
+ANALYSIS_VERSION = 7       # 解析の中身(切り替わりの判定など)を変えたら上げる。評価のキャッシュの鍵に使う
 FPS = 2.0                 # 解析に使うフレームの間隔(1秒あたり)
 SHORT = 360               # 解析用の縮小(短辺の画素数。縦動画でも顔が小さくなりすぎないように短辺で決める)
 
@@ -39,6 +39,9 @@ NEGATIVE = ["a blurry photo", "a dark underexposed photo", "a photo of the groun
 # 鮮明な地面の映像(意図して撮った足元・岩場)まで除かないよう、使えないかどうかは planner で鮮明さと合わせて決める
 GROUND = ["a photo of the ground or floor", "a close-up of a floor or carpet", "a blurry photo of the ground taken by accident",
           "the inside of a pocket", "a photo of a ceiling"]
+# 題字・ロゴなど、文字だけの画面(Q-18)。撮った場面ではないので、見どころとしては低くする(planner)
+TEXTCARD = ["a title card with text on a plain background", "a screen showing only text", "an intro title screen of a video",
+            "white text on a black background", "a logo on a plain background"]
 APPEAL = ["a beautiful high quality photo", "an impressive memorable moment", "a happy emotional moment"]
 
 
@@ -191,6 +194,7 @@ class Analyzer:
         self.neg_emb = self.clip.texts(NEGATIVE)
         self.app_emb = self.clip.texts(APPEAL)
         self.ground_emb = self.clip.texts(GROUND)
+        self.text_emb = self.clip.texts(TEXTCARD)
 
     def categorize(self, emb):
         sims = emb @ self.cat_emb.T                       # (n, prompts)
@@ -210,7 +214,9 @@ class Analyzer:
         probs = self.categorize(emb)
         appeal = (emb @ self.app_emb.T).max(axis=1) - (emb @ self.neg_emb.T).max(axis=1)
         # 床・地面への近さが、場面の種類のどれより上回る幅(正なら床・地面の映像。大きいほど地面ばかり)
-        ground_margin = (emb @ self.ground_emb.T).max(axis=1) - (emb @ self.cat_emb.T).max(axis=1)
+        cat_max = (emb @ self.cat_emb.T).max(axis=1)
+        ground_margin = (emb @ self.ground_emb.T).max(axis=1) - cat_max
+        text_margin = (emb @ self.text_emb.T).max(axis=1) - cat_max          # 文字だけの画面への近さの幅(同じ考え方)
         speech, words, tsegs = [], [], []
         loud = [0.0] * len(frames)
         if info.acodec:
@@ -227,7 +233,7 @@ class Analyzer:
                 "width": info.width, "height": info.height, "fps": f"{info.fps_num}/{info.fps_den}",
                 "has_audio": bool(info.acodec), "created": when, "created_source": when_src,
                 "frames": [dict(s, t=i / FPS, appeal=float(appeal[i]), loud=loud[i], ground=bool(ground_margin[i] > 0),
-                                ground_margin=float(ground_margin[i]),
+                                ground_margin=float(ground_margin[i]), text_margin=float(text_margin[i]),
                                 cat={k: float(probs[i, j]) for j, k in enumerate(self.cat_keys)}) for i, s in enumerate(stats)],
                 "emb": emb, "shots": shots, "speech": speech, "words": words, "tsegments": tsegs, "cuts": cuts,
                 "analyze_sec": round(time.time() - t0, 2)}

@@ -663,3 +663,20 @@ def test_sharp_footage_of_only_the_ground_is_not_treated_as_a_highlight():
     edl = planner.plan([walk, other])
     seg = [s for s in edl["segments"] if s["clip"] == 0]
     assert seg and all(s["start"] >= 10.0 - 1e-6 for s in seg)              # 景色の部分(10 秒以降)を使う
+
+
+def test_a_title_card_is_not_treated_as_a_highlight():
+    """Q-18(UGC-DAILY の 3744): 題字だけの画面を「スポーツ」と分類し、評価の高い場面として使っていた。同じ動画の人の場面を選ぶ"""
+    vlog = _clip(0, 40, 1000, 0, "sports")                                 # 前半は題字(種類の判定は「スポーツ」)、後半は人
+    for i, f in enumerate(vlog["frames"]):
+        if i < 20:
+            f["text_margin"] = 0.13
+        else:
+            f["text_margin"] = -0.05
+            f["cat"] = {k: (0.9 if k == "people" else 0.01) for k in CATEGORIES}   # 種類の重みはスポーツより低い
+    other = _clip(1, 20, 1060, 1, "food")
+    planner.frame_scores([vlog, other])
+    assert vlog["frames"][5]["score"] < vlog["frames"][30]["score"]
+    edl = planner.plan([vlog, other])
+    seg = [s for s in edl["segments"] if s["clip"] == 0]
+    assert seg and all(s["start"] >= 10.0 - 1e-6 for s in seg)              # 人の部分(10 秒以降)を使う
