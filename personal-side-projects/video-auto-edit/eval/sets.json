@@ -87,6 +87,33 @@
         {"name": "LiveMusic_720P-289b.mp4", "path": "${VAE_TESTDATA}/ugc/LiveMusic_720P-289b.mp4"},
         {"name": "LiveMusic_720P-653e.mp4", "path": "${VAE_TESTDATA}/ugc/LiveMusic_720P-653e.mp4"}
       ]
+    },
+    "UGC-DAILY": {
+      "kind": "real",
+      "rights": "YouTube UGC Dataset(Google、gs://ugc-dataset)の音声なし 20 秒抜粋。各クリップ CC BY 4.0(出典と作者は eval/ugc_ledger.md、データセットの ATTRIBUTION)。評価のためにローカルで加工・解析してよい。動画は Git・製品に入れない。出力を外に出すときは作者表示が必要。写っている人は投稿者本人など。子どもがはっきり写るクリップは選んでいない",
+      "external_send": false,
+      "limits": "音声が取り除かれている(会話・字幕は測れない)。日本語の会話は無い。食事の場面は無い(料理の映像は UGC-VLOG の 372d だけ)。海外の投稿動画で、Owner の利用場面の代表ではない",
+      "purpose": "品質評価(映像): 外出・買い物・人が話す場面 6 本(スーパーの店内を歩く縦撮り・山道と犬・地面ばかり映る散歩・車内で話す人と字幕画面・カメラに向かって話す人・サファリ)。地面ばかりの映像を選ばないか(Q-16)と、話す人の場面の選び方を見る",
+      "clips": [
+        {"name": "VerticalVideo_1080P-1ac1.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_1080P-1ac1.mp4"},
+        {"name": "Vlog_1080P-23cb.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_1080P-23cb.mp4"},
+        {"name": "Vlog_1080P-62fc.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_1080P-62fc.mp4"},
+        {"name": "Vlog_1080P-3744.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_1080P-3744.mp4"},
+        {"name": "VerticalVideo_480P-34b9.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_480P-34b9.mp4"},
+        {"name": "Vlog_1080P-7e8c.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_1080P-7e8c.mp4"}
+      ]
+    },
+    "REAL-4": {
+      "kind": "real",
+      "purpose": "REAL-3 の Owner 素材 3 本の原本(iPhone 13、4K60 HEVC、2026-12-10 に Owner が非公開の置き場に上げ直したもの)。真っ黒 2 本と、暗くぶれた床だけを映した会話入り 1 本。不要素材の除外(Q-03・Q-16)を見る。良い素材が無いため、ベストシーン・ストーリーの評価には使えない",
+      "rights": "Owner の撮影素材。ローカル評価のみ。外部サービス・API への送信禁止、Git・公開・再配布禁止",
+      "external_send": false,
+      "labels": "eval/labels/REAL-4.json",
+      "clips": [
+        {"name": "IMG_4215.MOV", "path": "${VAE_TESTDATA}/owner_v3/IMG_4215.MOV"},
+        {"name": "IMG_4216.MOV", "path": "${VAE_TESTDATA}/owner_v3/IMG_4216.MOV"},
+        {"name": "IMG_4217.MOV", "path": "${VAE_TESTDATA}/owner_v3/IMG_4217.MOV"}
+      ]
     }
   }
 }

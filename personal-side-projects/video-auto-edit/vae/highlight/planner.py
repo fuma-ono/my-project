@@ -29,11 +29,13 @@ SEG_UNUSABLE_MAX = 0.5       # 区間の中の使えないフレームがこの�
 
 
 def frame_unusable(f):
-    """絶対的な使用可否(素材全体の相対値ではない): 真っ暗・白飛び・ぼけ・大きなブレ。
+    """絶対的な使用可否(素材全体の相対値ではない): 真っ暗・白飛び・ぼけ・大きなブレ・ぼやけた床や地面。
     動きが大きいだけでは除かない: パラグライダーの映像(UGC-SPORT)は 9 割のフレームで動きが 40 を超えるが鮮明で、
     以前は動画ごと除外していた。ブレて使えない映像(UGC-VERT の室内の振り回し)は、動きが大きく鮮明さも低い"""
     return (f["bright"] < DARK or f["bright"] > BLOWN or f["sharp"] < BLUR_SHARP
-            or (f["motion"] > SHAKE_MOTION and f["sharp"] < SHAKE_SHARP))
+            or (f["motion"] > SHAKE_MOTION and f["sharp"] < SHAKE_SHARP)
+            # 床・地面を、ぼやけたまま映した映像(ポケットや手に持ったまま撮れた映像)。鮮明な地面は除かない(Q-16、IMG_4217)
+            or (f.get("ground", False) and f["sharp"] < SHAKE_SHARP))
 
 
 def clip_usable_share(c):

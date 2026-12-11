@@ -12,7 +12,7 @@ import numpy as np
 
 from .. import media, proc
 
-ANALYSIS_VERSION = 4       # 解析の中身(切り替わりの判定など)を変えたら上げる。評価のキャッシュの鍵に使う
+ANALYSIS_VERSION = 5       # 解析の中身(切り替わりの判定など)を変えたら上げる。評価のキャッシュの鍵に使う
 FPS = 2.0                 # 解析に使うフレームの間隔(1秒あたり)
 SHORT = 360               # 解析用の縮小(短辺の画素数。縦動画でも顔が小さくなりすぎないように短辺で決める)
 
@@ -35,6 +35,10 @@ CATEGORIES = {
                              "a performance on stage under spotlights"]),
 }
 NEGATIVE = ["a blurry photo", "a dark underexposed photo", "a photo of the ground or floor", "a shaky out of focus image"]
+# 床・地面・ポケットの中など、撮るつもりの無かった映像(Q-16)。場面の種類のどれよりもこちらに近いフレームに印を付ける。
+# 鮮明な地面の映像(意図して撮った足元・岩場)まで除かないよう、使えないかどうかは planner で鮮明さと合わせて決める
+GROUND = ["a photo of the ground or floor", "a close-up of a floor or carpet", "a blurry photo of the ground taken by accident",
+          "the inside of a pocket", "a photo of a ceiling"]
 APPEAL = ["a beautiful high quality photo", "an impressive memorable moment", "a happy emotional moment"]
 
 
@@ -186,6 +190,7 @@ class Analyzer:
         self.cat_emb = self.clip.texts(texts)
         self.neg_emb = self.clip.texts(NEGATIVE)
         self.app_emb = self.clip.texts(APPEAL)
+        self.ground_emb = self.clip.texts(GROUND)
 
     def categorize(self, emb):
         sims = emb @ self.cat_emb.T                       # (n, prompts)
@@ -204,6 +209,7 @@ class Analyzer:
         emb = self.clip.images(list(frames))
         probs = self.categorize(emb)
         appeal = (emb @ self.app_emb.T).max(axis=1) - (emb @ self.neg_emb.T).max(axis=1)
+        ground = (emb @ self.ground_emb.T).max(axis=1) > (emb @ self.cat_emb.T).max(axis=1)   # 場面の種類のどれより床・地面に近い
         speech, words, tsegs = [], [], []
         loud = [0.0] * len(frames)
         if info.acodec:
@@ -219,7 +225,7 @@ class Analyzer:
         return {"idx": idx, "path": path, "name": os.path.basename(path), "duration": info.duration,
                 "width": info.width, "height": info.height, "fps": f"{info.fps_num}/{info.fps_den}",
                 "has_audio": bool(info.acodec), "created": when, "created_source": when_src,
-                "frames": [dict(s, t=i / FPS, appeal=float(appeal[i]), loud=loud[i],
+                "frames": [dict(s, t=i / FPS, appeal=float(appeal[i]), loud=loud[i], ground=bool(ground[i]),
                                 cat={k: float(probs[i, j]) for j, k in enumerate(self.cat_keys)}) for i, s in enumerate(stats)],
                 "emb": emb, "shots": shots, "speech": speech, "words": words, "tsegments": tsegs, "cuts": cuts,
                 "analyze_sec": round(time.time() - t0, 2)}

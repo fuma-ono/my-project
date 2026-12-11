@@ -628,3 +628,19 @@ def test_a_weak_scene_is_shortened_to_make_room_for_a_better_one():
     assert len(weak) == 1 and weak[0]["end"] - weak[0]["start"] < 5.0 - 1e-6          # 平凡な場面は短くした
     assert weak[0]["end"] - weak[0]["start"] >= planner.MIN_CUT_SEC - 1e-6
     assert not any("全体の長さに合わせて短縮" in s["reason"] for s in edl["segments"])    # 他の場面までそろって削らない
+
+
+def test_blurry_footage_of_the_floor_is_unusable_but_sharp_ground_is_kept():
+    """Q-16(IMG_4217): 会話は入っているが、映像は暗くぶれた床だけ。暗さ・鮮明さの閾値に掛からず 10 秒採用していた"""
+    floor = _clip(0, 20, 1000, 0, "indoor", sharp=21.0, bright=63.0, motion=22.0)
+    for f in floor["frames"]:
+        f["ground"] = True                                               # 場面の種類のどれより床・地面に近い
+    rocks = _clip(1, 20, 2000, 1, "nature", sharp=3000.0, motion=20.0)  # 意図して撮った鮮明な足元(岩場)
+    for f in rocks["frames"]:
+        f["ground"] = True
+    good = _clip(2, 20, 3000, 2, "scenery")
+    assert planner.frame_unusable(floor["frames"][0]) and not planner.frame_unusable(rocks["frames"][0])
+    edl = planner.plan([floor, rocks, good])
+    used = {s["clip"] for s in edl["segments"]}
+    assert 0 not in used and {1, 2} <= used
+    assert 0 in edl["clips_excluded_unusable"]
