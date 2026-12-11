@@ -12,7 +12,7 @@ import numpy as np
 
 from .. import media, proc
 
-ANALYSIS_VERSION = 5       # 解析の中身(切り替わりの判定など)を変えたら上げる。評価のキャッシュの鍵に使う
+ANALYSIS_VERSION = 6       # 解析の中身(切り替わりの判定など)を変えたら上げる。評価のキャッシュの鍵に使う
 FPS = 2.0                 # 解析に使うフレームの間隔(1秒あたり)
 SHORT = 360               # 解析用の縮小(短辺の画素数。縦動画でも顔が小さくなりすぎないように短辺で決める)
 
@@ -209,7 +209,8 @@ class Analyzer:
         emb = self.clip.images(list(frames))
         probs = self.categorize(emb)
         appeal = (emb @ self.app_emb.T).max(axis=1) - (emb @ self.neg_emb.T).max(axis=1)
-        ground = (emb @ self.ground_emb.T).max(axis=1) > (emb @ self.cat_emb.T).max(axis=1)   # 場面の種類のどれより床・地面に近い
+        # 床・地面への近さが、場面の種類のどれより上回る幅(正なら床・地面の映像。大きいほど地面ばかり)
+        ground_margin = (emb @ self.ground_emb.T).max(axis=1) - (emb @ self.cat_emb.T).max(axis=1)
         speech, words, tsegs = [], [], []
         loud = [0.0] * len(frames)
         if info.acodec:
@@ -225,7 +226,8 @@ class Analyzer:
         return {"idx": idx, "path": path, "name": os.path.basename(path), "duration": info.duration,
                 "width": info.width, "height": info.height, "fps": f"{info.fps_num}/{info.fps_den}",
                 "has_audio": bool(info.acodec), "created": when, "created_source": when_src,
-                "frames": [dict(s, t=i / FPS, appeal=float(appeal[i]), loud=loud[i], ground=bool(ground[i]),
+                "frames": [dict(s, t=i / FPS, appeal=float(appeal[i]), loud=loud[i], ground=bool(ground_margin[i] > 0),
+                                ground_margin=float(ground_margin[i]),
                                 cat={k: float(probs[i, j]) for j, k in enumerate(self.cat_keys)}) for i, s in enumerate(stats)],
                 "emb": emb, "shots": shots, "speech": speech, "words": words, "tsegments": tsegs, "cuts": cuts,
                 "analyze_sec": round(time.time() - t0, 2)}

@@ -25,6 +25,9 @@ SHAKE_MOTION = 40.0          # 動きがこれを超え、かつ
 SHAKE_SHARP = 150.0          # 鮮明さがこれ未満なら、大きなブレ・振り回し(動いていても鮮明なら、スポーツ・乗り物などの動きのある映像として使う)
 SHARP_MOTION_FACTOR = 0.2    # 鮮明な速い動きの、評価での減点の割合(ぶれた振り回しは 1.0)
 CLIP_USABLE_MIN = 0.3        # 使えるフレームがこの割合に満たない動画は、動画ごと除外する(QUALITY_EVAL の暫定の閾値と同じ)
+GROUND_FREE = 0.0            # 床・地面への近さ(ground_margin: 場面の種類のどれより床・地面に近い幅)が、これを超えた分だけ減点する
+GROUND_FULL = 0.08           # この幅で減点が最大になる(地面ばかりの映像。UGC-DAILY の 62fc は中央値 0.067、庭の 4730 は 0.118)
+GROUND_PEN = 1.5             # 地面ばかりの映像の、見どころ(interest)の減点の最大(Q-17)。1.0 では 62fc の採用が 7 秒のまま変わらなかった
 SEG_UNUSABLE_MAX = 0.5       # 区間の中の使えないフレームがこの割合を超える候補は使わない
 
 
@@ -66,6 +69,9 @@ def frame_scores(clips):
                 interest += 0.4 + min(0.6, f["face_area"] * 12)    # 人の表情は思い出の中心
             if f["loud"] - med_loud > 8:
                 interest += 0.3                              # 歓声・笑い声などの盛り上がり(音の山)
+            # 鮮明でも地面ばかりの映像は、思い出の見どころにならない。場面の種類の判定(人・自然など)が付いても下げる(Q-17)
+            gm = f.get("ground_margin", 0.0)
+            interest -= GROUND_PEN * min(1.0, max(0.0, (gm - GROUND_FREE) / (GROUND_FULL - GROUND_FREE)))
             f["score"] = float(q + interest)
             f["top"] = top
             k += 1

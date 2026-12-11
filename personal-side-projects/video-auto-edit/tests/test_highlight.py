@@ -644,3 +644,22 @@ def test_blurry_footage_of_the_floor_is_unusable_but_sharp_ground_is_kept():
     used = {s["clip"] for s in edl["segments"]}
     assert 0 not in used and {1, 2} <= used
     assert 0 in edl["clips_excluded_unusable"]
+
+
+def test_sharp_footage_of_only_the_ground_is_not_treated_as_a_highlight():
+    """Q-17(UGC-DAILY の 62fc): 鮮明に映った地面ばかりの映像を、評価のいちばん高い場面として使っていた。
+    使えない映像ではない(足元の岩場などは残す)が、見どころとしては下げ、同じ動画の景色の部分を選ぶ"""
+    walk = _clip(0, 40, 1000, 0, "scenery", sharp=3000.0)                 # 前半は鮮明な地面、後半は景色
+    for i, f in enumerate(walk["frames"]):
+        if i < 20:
+            f["ground"], f["ground_margin"] = True, 0.07                    # 種類の判定は「風景」だが、地面ばかり
+        else:
+            f["ground"], f["ground_margin"] = False, -0.05
+            f["cat"] = {k: (0.9 if k == "nature" else 0.01) for k in CATEGORIES}   # 種類の重みは風景より少し低い
+    other = _clip(1, 20, 1060, 1, "food")
+    planner.frame_scores([walk, other])
+    assert walk["frames"][5]["score"] < walk["frames"][30]["score"]
+    assert not planner.frame_unusable(walk["frames"][5])                   # 鮮明な地面は、使えない映像ではない
+    edl = planner.plan([walk, other])
+    seg = [s for s in edl["segments"] if s["clip"] == 0]
+    assert seg and all(s["start"] >= 10.0 - 1e-6 for s in seg)              # 景色の部分(10 秒以降)を使う
