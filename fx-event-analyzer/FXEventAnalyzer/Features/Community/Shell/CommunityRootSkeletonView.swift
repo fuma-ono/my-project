@@ -5,16 +5,21 @@ import SwiftUI
 /// ナビゲーションで開き、スクリーンショットで構造を確認するためだけの最小の置き場。
 /// - フィード(I1〜I3)は未承認のため作らない。上の 4 つの区分(新着 / 通貨ペア別 / イベント別 / 予想・投票。stages_v7 の
 ///   タブ名)は、枠の見た目を示すだけの静的なラベル(押せない・中身なし)。
-/// - どこからも開かれない(AppRoute・SettingsSubRoute・MainTabView には配線していない)。配線の可否は報告書の質問。
+/// - 4 区分の画面(StrategyAnalysisHubView / StrategyAnalysisView)の「みんなの分析」区分からは、`embedded: true`
+///   (ヘッダー・下部タブ・NavigationStack を持たない、中身だけ)で開かれる。CommunityFeedRootView が出来たら、
+///   StrategyAnalysisSectionBuilders.standard の 1 か所で置き換える。
 /// - 通報シート・ブロック確認の入口は見本の対象(実在しない ID)を使うため DEBUG ビルドだけ。
 struct CommunityRootSkeletonView: View {
     @Binding var tabSelection: Int
     @State private var showsReportSheet = false
     @State private var showsBlockSheet = false
     private let apiClient: APIClient
+    /// true のとき、外側の画面(4 区分のコンテナ)が枠・ヘッダー・下部タブ・ナビゲーションを持つため、中身(メニュー)だけを出す。
+    private let embedded: Bool
 
-    init(apiClient: APIClient, tabSelection: Binding<Int>) {
+    init(apiClient: APIClient, tabSelection: Binding<Int>, embedded: Bool = false) {
         self.apiClient = apiClient
+        self.embedded = embedded
         _tabSelection = tabSelection
     }
 
@@ -30,42 +35,31 @@ struct CommunityRootSkeletonView: View {
     private static let sampleBlockEntry = CommunityDraftText(text: "ブロック確認を開く(見本)", gate: .ungated)
 
     var body: some View {
+        Group {
+            if embedded { embeddedBody } else { standaloneBody }
+        }
+        .sheet(isPresented: $showsReportSheet) {
+            CommunityReportSheetView(apiClient: apiClient, targetType: .post, targetId: "sample-post-id")
+        }
+        .sheet(isPresented: $showsBlockSheet) {
+            CommunityBlockConfirmView(apiClient: apiClient, userId: "sample-user-id", displayName: "FXトレーダーK(サンプル)")
+        }
+    }
+
+    private var embeddedBody: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            menuSection
+        }
+        .frame(width: 214)
+    }
+
+    private var standaloneBody: some View {
         NavigationStack {
             V5Viewport {
                 V5Header(title: Self.title.text, back: false)
                 VStack(alignment: .leading, spacing: 7) {
                     segmentBar
-                    SettingsListSection(title: Self.menuTitle.text) {
-                        NavigationLink {
-                            CommunitySavedListView(apiClient: apiClient, tabSelection: $tabSelection)
-                        } label: {
-                            entryRow(CommunitySavedText.title.text)
-                        }
-                        .buttonStyle(SettingsRowPressStyle())
-                        .accessibilityIdentifier("community.root.saves")
-                        SettingsListSeparator()
-                        NavigationLink {
-                            CommunityBlockedListView(apiClient: apiClient, tabSelection: $tabSelection)
-                        } label: {
-                            entryRow(CommunityModerationText.blockedListTitle.text)
-                        }
-                        .buttonStyle(SettingsRowPressStyle())
-                        .accessibilityIdentifier("community.root.blocks")
-                        #if DEBUG
-                        SettingsListSeparator()
-                        Button { showsReportSheet = true } label: {
-                            entryRow(Self.sampleReportEntry.text)
-                        }
-                        .buttonStyle(SettingsRowPressStyle())
-                        .accessibilityIdentifier("community.root.sampleReport")
-                        SettingsListSeparator()
-                        Button { showsBlockSheet = true } label: {
-                            entryRow(Self.sampleBlockEntry.text)
-                        }
-                        .buttonStyle(SettingsRowPressStyle())
-                        .accessibilityIdentifier("community.root.sampleBlock")
-                        #endif
-                    }
+                    menuSection
                 }
                 .frame(width: 214)
                 .padding(.top, 6)
@@ -75,11 +69,39 @@ struct CommunityRootSkeletonView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
         }
-        .sheet(isPresented: $showsReportSheet) {
-            CommunityReportSheetView(apiClient: apiClient, targetType: .post, targetId: "sample-post-id")
-        }
-        .sheet(isPresented: $showsBlockSheet) {
-            CommunityBlockConfirmView(apiClient: apiClient, userId: "sample-user-id", displayName: "FXトレーダーK(サンプル)")
+    }
+
+    private var menuSection: some View {
+        SettingsListSection(title: Self.menuTitle.text) {
+            NavigationLink {
+                CommunitySavedListView(apiClient: apiClient, tabSelection: $tabSelection)
+            } label: {
+                entryRow(CommunitySavedText.title.text)
+            }
+            .buttonStyle(SettingsRowPressStyle())
+            .accessibilityIdentifier("community.root.saves")
+            SettingsListSeparator()
+            NavigationLink {
+                CommunityBlockedListView(apiClient: apiClient, tabSelection: $tabSelection)
+            } label: {
+                entryRow(CommunityModerationText.blockedListTitle.text)
+            }
+            .buttonStyle(SettingsRowPressStyle())
+            .accessibilityIdentifier("community.root.blocks")
+            #if DEBUG
+            SettingsListSeparator()
+            Button { showsReportSheet = true } label: {
+                entryRow(Self.sampleReportEntry.text)
+            }
+            .buttonStyle(SettingsRowPressStyle())
+            .accessibilityIdentifier("community.root.sampleReport")
+            SettingsListSeparator()
+            Button { showsBlockSheet = true } label: {
+                entryRow(Self.sampleBlockEntry.text)
+            }
+            .buttonStyle(SettingsRowPressStyle())
+            .accessibilityIdentifier("community.root.sampleBlock")
+            #endif
         }
     }
 

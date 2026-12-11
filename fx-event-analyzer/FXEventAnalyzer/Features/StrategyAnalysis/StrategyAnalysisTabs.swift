@@ -1,0 +1,302 @@
+import SwiftUI
+
+/// 分析画面の上部 4 区分(デザイン見本 stages_v7 の flows / s1_01: イベント分析 / 市場分析 / 価格帯分析 / みんなの分析)。
+/// A 側ブランチ(claude/fx-strategy-analysis-4tabs)の `StrategyAnalysisTab` を、統合ブランチへ手で移植したもの
+/// (記録: community_v1/impl_reports/UI_4tabs_port_report.txt)。
+/// - イベント分析 = 既存の戦略分析(`StrategyAnalysisView` の本体)。
+/// - 市場分析・価格帯分析 = 「準備中」(先行実装済みの部品は `StrategyAnalysisSectionBuilders` から後でつなぐ)。
+/// - みんなの分析 = `CommunityFeedRootView` が出来るまでは `CommunityRootSkeletonView`(同じくビルダー経由)。
+enum StrategyAnalysisTab: Int, CaseIterable, Identifiable {
+    case eventAnalysis
+    case marketAnalysis
+    case priceRangeAnalysis
+    case communityAnalysis
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .eventAnalysis: return "イベント分析"
+        case .marketAnalysis: return "市場分析"
+        case .priceRangeAnalysis: return "価格帯分析"
+        case .communityAnalysis: return "みんなの分析"
+        }
+    }
+
+    /// 見本のアイコンに合わせた SF Symbol。
+    var icon: String {
+        switch self {
+        case .eventAnalysis: return "chart.line.uptrend.xyaxis"
+        case .marketAnalysis: return "chart.bar.fill"
+        case .priceRangeAnalysis: return "slider.vertical.3"
+        case .communityAnalysis: return "person.2.fill"
+        }
+    }
+
+    /// UI テスト用の識別子。既存の慣習どおり ASCII のみ(日本語の識別子は XCUITest で見つけられなかった実績が A 側にある)。
+    var testIdentifier: String {
+        switch self {
+        case .eventAnalysis: return "eventAnalysis"
+        case .marketAnalysis: return "marketAnalysis"
+        case .priceRangeAnalysis: return "priceRangeAnalysis"
+        case .communityAnalysis: return "communityAnalysis"
+        }
+    }
+
+    /// 区分が「準備中」の見出し・説明(中身が無い区分だけ使う)。架空の値は出さない。
+    var comingSoonSubtitle: String {
+        switch self {
+        case .eventAnalysis: return "イベントごとの値動きの傾向"
+        case .marketAnalysis: return "市場全体の動き"
+        case .priceRangeAnalysis: return "価格帯ごとの傾向"
+        case .communityAnalysis: return "みんなの分析"
+        }
+    }
+}
+
+/// 4 区分の選択状態(画面に依存しない純ロジック)。表示する区分の絞り込み(機能フラグ)と、選択の整合を持つ。
+/// 選べない区分(表示していない区分)を選ぶ操作は無視し、現在の選択を保つ。
+struct StrategyAnalysisContainerState: Equatable {
+    private(set) var selection: StrategyAnalysisTab
+    let availableTabs: [StrategyAnalysisTab]
+
+    /// `availableTabs` が空のときは全区分を使う。`initial` が表示区分に無いときは先頭の表示区分にする。
+    init(availableTabs: [StrategyAnalysisTab] = StrategyAnalysisTab.allCases, initial: StrategyAnalysisTab = .eventAnalysis) {
+        let tabs = availableTabs.isEmpty ? StrategyAnalysisTab.allCases : availableTabs
+        self.availableTabs = tabs
+        self.selection = tabs.contains(initial) ? initial : (tabs.first ?? .eventAnalysis)
+    }
+
+    /// 選択を変える。表示していない区分なら何もせず false を返す。
+    @discardableResult
+    mutating func select(_ tab: StrategyAnalysisTab) -> Bool {
+        guard availableTabs.contains(tab) else { return false }
+        selection = tab
+        return true
+    }
+
+    /// 機能フラグによる表示区分。みんなの分析を出さないときは 3 区分になる(順序は見本どおり)。
+    static func tabs(communityEnabled: Bool) -> [StrategyAnalysisTab] {
+        StrategyAnalysisTab.allCases.filter { communityEnabled || $0 != .communityAnalysis }
+    }
+}
+
+/// 4 区分への入口(指標タブの分析入口)の出し分け。
+/// 現状は定数で常に有効(DEBUG 限定にはしない)。みんなの分析そのものは、サーバー側の許可リスト
+/// (NOT_INVITED)と書き込み停止(WRITES_PAUSED)で制御される。出し分けを端末側でも行いたくなったら、
+/// この 1 か所を差し替える(サーバーの entitlements フラグ・Info.plist のキー・リモート設定など。報告書に案を記録)。
+enum StrategyAnalysisEntryPolicy {
+    /// 指標タブに 4 区分への入口を出すか。
+    static let isHubEntryVisible = true
+    /// 4 区分のうち、みんなの分析を出すか。
+    static let isCommunityTabVisible = true
+
+    static var visibleTabs: [StrategyAnalysisTab] {
+        StrategyAnalysisContainerState.tabs(communityEnabled: isCommunityTabVisible)
+    }
+}
+
+/// 区分ごとの中身を差し込むビルダー。未設定(nil)の区分は「準備中」を表示する。
+/// 先行実装済みの部品(市場分析・価格帯分析・イベント戦略 Y1)や、別担当の CommunityFeedRootView は、
+/// 後でここへ 1 行ずつ差し込むだけでつなげる(このブランチでは取り込まない)。
+struct StrategyAnalysisSectionBuilders {
+    var eventAnalysis: (() -> AnyView)?
+    var marketAnalysis: (() -> AnyView)?
+    var priceRangeAnalysis: (() -> AnyView)?
+    var communityAnalysis: (() -> AnyView)?
+
+    init(
+        eventAnalysis: (() -> AnyView)? = nil,
+        marketAnalysis: (() -> AnyView)? = nil,
+        priceRangeAnalysis: (() -> AnyView)? = nil,
+        communityAnalysis: (() -> AnyView)? = nil
+    ) {
+        self.eventAnalysis = eventAnalysis
+        self.marketAnalysis = marketAnalysis
+        self.priceRangeAnalysis = priceRangeAnalysis
+        self.communityAnalysis = communityAnalysis
+    }
+
+    func builder(for tab: StrategyAnalysisTab) -> (() -> AnyView)? {
+        switch tab {
+        case .eventAnalysis: return eventAnalysis
+        case .marketAnalysis: return marketAnalysis
+        case .priceRangeAnalysis: return priceRangeAnalysis
+        case .communityAnalysis: return communityAnalysis
+        }
+    }
+
+    /// 既定の構成。みんなの分析は、CommunityFeedRootView が出来るまで既存の骨組み(組み込み表示)を出す。
+    /// CommunityFeedRootView を差し込むときは、`communityAnalysis` の中身をそれに置き換える。
+    static func standard(apiClient: APIClient, tabSelection: Binding<Int>) -> StrategyAnalysisSectionBuilders {
+        StrategyAnalysisSectionBuilders(
+            communityAnalysis: {
+                AnyView(CommunityRootSkeletonView(apiClient: apiClient, tabSelection: tabSelection, embedded: true))
+            }
+        )
+    }
+}
+
+/// 非イベント区分(市場分析・価格帯分析・みんなの分析、およびイベント指定の無い入口でのイベント分析)の中身。
+/// ビルダーがあればそれを、無ければ「準備中」を出す。
+struct StrategyAnalysisSectionContent: View {
+    let tab: StrategyAnalysisTab
+    let builders: StrategyAnalysisSectionBuilders
+    /// ビルダーが無いときの説明文。
+    var fallbackMessage: String = "分析データ準備中"
+
+    var body: some View {
+        if let build = builders.builder(for: tab) {
+            build()
+        } else {
+            VStack(alignment: .leading, spacing: 7) {
+                StrategySectionHeaderCard(icon: tab.icon, title: tab.title, subtitle: tab.comingSoonSubtitle)
+                StrategyAnalysisComingSoonCard(message: fallbackMessage)
+                    .accessibilityIdentifier("strategyAnalysisComingSoon_\(tab.testIdentifier)")
+            }
+        }
+    }
+}
+
+/// 4 区分の切り替え(見本: アイコン+ラベルの等幅の列、列の間に縦の区切り線、上下に横線、選択中は青+角丸の枠線)。
+/// 他のカードと同じ ScrollView の中に置いて一緒にスクロールする(ScrollView の外に出す構成は A 側の CI で
+/// 高さの伝播不良によるタップ不能を起こした)。
+struct StrategyAnalysisTabBar: View {
+    @Binding var selection: StrategyAnalysisTab
+    var tabs: [StrategyAnalysisTab] = StrategyAnalysisTab.allCases
+
+    private static let selectedColor = V5P.blue
+    /// V5BottomBar の非選択色に揃える。
+    private static let unselectedColor = Color(red: 128.0 / 255, green: 174.0 / 255, blue: 228.0 / 255)
+    private static let dividerColor = Color(red: 0.35, green: 0.62, blue: 0.92).opacity(0.3)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Self.dividerColor).frame(height: 0.6)
+            HStack(spacing: 0) {
+                ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
+                    tabCell(tab)
+                    if index < tabs.count - 1 {
+                        Rectangle().fill(Self.dividerColor).frame(width: 0.6, height: 24)
+                    }
+                }
+            }
+            Rectangle().fill(Self.dividerColor).frame(height: 0.6)
+        }
+        .frame(width: 214)
+    }
+
+    private func tabCell(_ tab: StrategyAnalysisTab) -> some View {
+        let isSelected = tab == selection
+        let color = isSelected ? Self.selectedColor : Self.unselectedColor
+        return VStack(spacing: 3) {
+            Image(systemName: tab.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(color)
+            NotoText.text(tab.title, size: 6.3)
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .padding(.vertical, 5)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 2)
+        .padding(.horizontal, 2)
+        .overlay(
+            RoundedRectangle(cornerRadius: 4)
+                .stroke(isSelected ? Self.selectedColor : .clear, lineWidth: 1)
+        )
+        .contentShape(Rectangle())
+        // V5BottomBar と同じ理由(Button でもシステム既定のハイライトが写り込む)で onTapGesture。
+        .onTapGesture { selection = tab }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("strategyAnalysisTab_\(tab.testIdentifier)")
+    }
+}
+
+/// 「準備中」のプレースホルダー。架空の値は一切描かない。
+struct StrategyAnalysisComingSoonCard: View {
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            NotoText.text(message, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
+        }
+        .padding(9)
+        .frame(width: 214, alignment: .leading)
+        .background(GradientCardBackground())
+    }
+}
+
+/// 各区分の見出しカード(アイコン+タイトル+サブタイトル)。
+struct StrategySectionHeaderCard: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+    var iconColor: Color = V5P.cyan
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(iconColor)
+            VStack(alignment: .leading, spacing: 1) {
+                NotoText.text(title, size: 12.81).foregroundStyle(.white)
+                NotoText.text(subtitle, size: 7.57).foregroundStyle(SettingsCardStyle.subtitleColor)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(9)
+        .frame(width: 214, alignment: .leading)
+        .background(GradientCardBackground())
+    }
+}
+
+/// 指標タブからの入口で開く、イベント指定の無い 4 区分の画面。
+/// イベント分析はイベントごとの画面(イベント詳細 → トレード戦略分析)で開くため、ここでは案内のカードを出す。
+/// 初期選択はみんなの分析(この入口から実際に操作できる区分)。
+struct StrategyAnalysisHubView: View {
+    @Binding var tabSelection: Int
+    @State private var container: StrategyAnalysisContainerState
+    @Environment(\.dismiss) private var dismiss
+    private let builders: StrategyAnalysisSectionBuilders
+
+    init(
+        apiClient: APIClient,
+        tabSelection: Binding<Int>,
+        availableTabs: [StrategyAnalysisTab] = StrategyAnalysisEntryPolicy.visibleTabs,
+        builders: StrategyAnalysisSectionBuilders? = nil
+    ) {
+        _tabSelection = tabSelection
+        _container = State(initialValue: StrategyAnalysisContainerState(availableTabs: availableTabs, initial: .communityAnalysis))
+        self.builders = builders ?? .standard(apiClient: apiClient, tabSelection: tabSelection)
+    }
+
+    var body: some View {
+        V5Viewport {
+            V5Header(title: "分析", back: true, onBack: { dismiss() })
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 7) {
+                    StrategyAnalysisTabBar(selection: selectionBinding, tabs: container.availableTabs)
+                    StrategyAnalysisSectionContent(
+                        tab: container.selection,
+                        builders: builders,
+                        fallbackMessage: container.selection == .eventAnalysis
+                            ? "イベントごとの分析は、イベント詳細の「トレード戦略分析」から開きます。"
+                            : "分析データ準備中"
+                    )
+                }
+                .padding(.bottom, 8)
+            }
+            .accessibilityIdentifier("strategyAnalysisHubContent")
+            .frame(width: 214)
+            .padding(.top, 8)
+            .frame(width: V5P.W, height: 398, alignment: .top)
+            .position(x: V5P.W / 2, y: 54 + 398 / 2)
+            V5BottomBar(selected: $tabSelection)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var selectionBinding: Binding<StrategyAnalysisTab> {
+        Binding(get: { container.selection }, set: { _ = container.select($0) })
+    }
+}

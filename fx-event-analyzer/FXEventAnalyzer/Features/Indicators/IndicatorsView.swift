@@ -38,6 +38,7 @@ struct IndicatorsView: View {
             V5Viewport {
                 V5Header(title: "指標一覧", back: false)
                 VStack(alignment: .leading, spacing: 7) {
+                    if StrategyAnalysisEntryPolicy.isHubEntryVisible { analysisEntry }
                     HelpSearchField(text: $viewModel.searchText, placeholder: "指標名・国・通貨ペアで検索")
                     filterBar
                     ListSortBar(countText: "\(viewModel.filtered.count)件", order: $viewModel.sortOrder)
@@ -62,6 +63,30 @@ struct IndicatorsView: View {
                 .padding(.top, 53)
             V5BottomBar(selected: $tabSelection)
         }
+    }
+
+    // MARK: - 分析(4 区分)への入口
+
+    /// イベント分析 / 市場分析 / 価格帯分析 / みんなの分析の 4 区分へ進む細い行。
+    /// 見本(stages_v7)には入口が描かれていないため、既存の導線を変えない最小の配線として、指標一覧の最上段に置く。
+    private var analysisEntry: some View {
+        NavigationLink(value: AppRoute.analysisHub) {
+            HStack(spacing: 5) {
+                Image(systemName: "chart.bar.doc.horizontal").font(.system(size: 9, weight: .semibold)).foregroundStyle(V5P.cyan)
+                NotoText.text("分析(イベント・市場・価格帯・みんなの分析)", size: 7.5)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.right").font(.system(size: 7, weight: .semibold)).foregroundStyle(V5P.cyan)
+            }
+            .padding(.horizontal, 8)
+            .frame(width: 214, height: 22)
+            .background(Capsule().fill(SettingsCardStyle.cardFill))
+            .overlay(Capsule().stroke(SettingsCardStyle.cardBorder, lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("indicatorsAnalysisHubEntry")
     }
 
     // MARK: - 絞り込み

@@ -35,6 +35,8 @@ enum AppRoute: Hashable {
     case historicalComparison(indicatorId: String, indicatorName: String, fxPairId: String, fxPairSymbol: String)
     /// Pro イベント別トレード戦略分析(HQ指示 2026-11-06、api-design v1.48)。イベント詳細から開く。
     case eventStrategyAnalysis(eventId: String, indicatorName: String, fxPairId: String?)
+    /// 分析の 4 区分(イベント分析 / 市場分析 / 価格帯分析 / みんなの分析)の入口。イベントの指定は無い(指標タブから開く)。
+    case analysisHub
 
     // MARK: - ui-screens.md v2.0 (2026-09-29 HQ承認, 2-b) 向けの新規ケース
     //

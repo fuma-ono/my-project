@@ -47,6 +47,9 @@ struct AppRouteDestinationView: View {
                     tabSelection: $tabSelection
                 )
             }
+        case .analysisHub:
+            // 価格機能のフラグでは隠さない(みんなの分析は価格に依存しない。サーバー側の許可リストと書き込み停止で制御)。
+            StrategyAnalysisHubView(apiClient: apiClient, tabSelection: $tabSelection)
         case .account:
             AccountView(apiClient: apiClient, tabSelection: $tabSelection)
         case .notifications:

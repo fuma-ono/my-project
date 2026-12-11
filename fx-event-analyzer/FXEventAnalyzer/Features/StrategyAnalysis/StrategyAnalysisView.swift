@@ -14,15 +14,25 @@ struct StrategyAnalysisView: View {
     @StateObject private var viewModel: StrategyAnalysisViewModel
     @Binding var tabSelection: Int
     @State private var planPrompt: String?
+    /// 上部 4 区分(イベント分析 / 市場分析 / 価格帯分析 / みんなの分析)の選択。既定はイベント分析(従来どおりの内容)。
+    @State private var container: StrategyAnalysisContainerState
     @Environment(\.dismiss) private var dismiss
     private let apiClient: APIClient
+    /// 区分ごとの中身のビルダー(市場分析・価格帯分析・みんなの分析を後から差し込む。StrategyAnalysisTabs.swift)。
+    private let sectionBuilders: StrategyAnalysisSectionBuilders
 
     /// 「両方ブレイク」専用の色(既存のV5P.blue/green/red/cyan/yellowとは別の3色目が要るため、
     /// この画面だけで使うトークンとして追加)。
     private static let overlapPurple = Color(red: 0.62, green: 0.46, blue: 0.98)
 
-    init(apiClient: APIClient, eventId: String, indicatorName: String, fxPairId: String?, tabSelection: Binding<Int>) {
+    init(
+        apiClient: APIClient, eventId: String, indicatorName: String, fxPairId: String?, tabSelection: Binding<Int>,
+        availableTabs: [StrategyAnalysisTab] = StrategyAnalysisEntryPolicy.visibleTabs,
+        sectionBuilders: StrategyAnalysisSectionBuilders? = nil
+    ) {
         self.apiClient = apiClient
+        _container = State(initialValue: StrategyAnalysisContainerState(availableTabs: availableTabs))
+        self.sectionBuilders = sectionBuilders ?? .standard(apiClient: apiClient, tabSelection: tabSelection)
         _viewModel = StateObject(wrappedValue: StrategyAnalysisViewModel(
             apiClient: apiClient, eventId: eventId, indicatorName: indicatorName, fxPairId: fxPairId
         ))
@@ -37,12 +47,38 @@ struct StrategyAnalysisView: View {
             // V5Header自体(共通コンポーネント)は変更しない)。ロック表示カードの見出しと同じ
             // 「トレード戦略分析」(8文字)に短縮した。
             V5Header(title: "トレード戦略分析", back: true, onBack: { dismiss() })
-            content
+            tabbedContent
             V5BottomBar(selected: $tabSelection)
         }
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .planLimitPrompt($planPrompt, apiClient: apiClient, tabSelection: $tabSelection)
+    }
+
+    private var selectionBinding: Binding<StrategyAnalysisTab> {
+        Binding(get: { container.selection }, set: { _ = container.select($0) })
+    }
+
+    private var tabBar: some View {
+        StrategyAnalysisTabBar(selection: selectionBinding, tabs: container.availableTabs)
+    }
+
+    /// イベント分析は従来の内容(`content`)。それ以外の区分はビルダーの中身(無ければ「準備中」)。
+    @ViewBuilder private var tabbedContent: some View {
+        if container.selection == .eventAnalysis {
+            content
+        } else {
+            column {
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        tabBar
+                        StrategyAnalysisSectionContent(tab: container.selection, builders: sectionBuilders)
+                    }
+                    .padding(.bottom, 8)
+                }
+                .accessibilityIdentifier("strategyAnalysisSectionContent")
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -54,7 +90,12 @@ struct StrategyAnalysisView: View {
                 FXEmptyState(icon: "chart.xyaxis.line", title: StrategyAnalysisText.preparing, message: "比べられる過去の値動きがありません。")
             }
         case .locked:
-            column { lockedCard }
+            column {
+                VStack(alignment: .leading, spacing: 7) {
+                    tabBar
+                    lockedCard
+                }
+            }
         // HQ指示(2026-11-07)「403などの権限エラーを単なる通信失敗として扱わず、適切な表示にする」:
         // ロック(Proへの案内)とは別の、権限そのものの問題(ログイン切れ等)の案内。
         case .notEntitled:
@@ -72,6 +113,7 @@ struct StrategyAnalysisView: View {
             column {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 7) {
+                        tabBar
                         topDisclaimerBanner
                         currencyIndicatorCard(pair: pair)
                         if !analysis.isReady {
