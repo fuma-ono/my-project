@@ -1,0 +1,515 @@
+import SwiftUI
+
+/// 公式アンケートのカード(stages_v7 s1_09 の 6 状態)。
+/// - 1 open(投票できる。結果は投票後)/ 2 voted(投票済み。あなたの回答と結果)/ 3 closed(終了。最終結果)は `CommunityPollCardView`。
+/// - 4 loading / 5 empty(実施中なし。人数・割合は出さない)/ 6 error は `CommunityPollPlaceholderCard`。
+/// 結果(割合・人数)は `CommunityPollCardDisplay` が出してよいときだけ値を持つ(クライアントで割合を推測しない)。
+/// 「投票する」は通常のボタン(錠のアイコンなし)。投票の変更・取り消しは無い。
+
+/// アンケートのカードの背景(左上に青い光の入ったカード)。
+private struct CommunityPollBackground: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CommunityMetrics.u(24), style: .continuous)
+        shape
+            .fill(CommunityPalette.cardGradient)
+            .overlay(
+                shape.fill(
+                    RadialGradient(
+                        colors: [Color(red: 0, green: 140 / 255, blue: 1).opacity(0.45), Color.clear],
+                        center: .topLeading,
+                        startRadius: 0,
+                        endRadius: CommunityMetrics.u(380)
+                    )
+                )
+            )
+            .overlay(shape.stroke(CommunityPalette.cardBorder, lineWidth: CommunityMetrics.u(2)))
+    }
+}
+
+/// 見出しの行(メガホン + 「公式アンケート」+ 右側の吹き出し)。
+private struct CommunityPollHeaderRow: View {
+    let callout: String
+    let isClosed: Bool
+
+    var body: some View {
+        HStack(spacing: CommunityMetrics.u(16)) {
+            Image(systemName: "megaphone.fill")
+                .font(.system(size: CommunityMetrics.u(34)))
+                .foregroundStyle(Color.white)
+                .accessibilityHidden(true)
+            CommunityFont.text(CommunityViewText.pollHeader.text, px: 28)
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: CommunityMetrics.u(8))
+            CommunityFont.text(callout, px: 22)
+                .foregroundStyle(isClosed ? CommunityPalette.textSecondary : Color(red: 140 / 255, green: 201 / 255, blue: 1))
+                .lineLimit(1)
+                .padding(.horizontal, CommunityMetrics.u(22))
+                .frame(height: CommunityMetrics.u(48))
+                .background(
+                    Capsule()
+                        .fill(Color(red: 2 / 255, green: 60 / 255, blue: 130 / 255).opacity(0.45))
+                        .overlay(Capsule().stroke(CommunityPalette.hex(0x0A63C0), lineWidth: CommunityMetrics.u(2)))
+                )
+        }
+    }
+}
+
+/// 選択肢の結果をドーナツで示す(割合の順に色を分ける。中央に最多の割合)。
+private struct CommunityPollDonut: View {
+    let options: [CommunityPollOptionDisplay]
+    let centerText: String?
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(CommunityPalette.pollTrack, lineWidth: CommunityMetrics.u(26))
+            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                Circle()
+                    .trim(from: segment.start, to: segment.end)
+                    .stroke(segment.color, style: StrokeStyle(lineWidth: CommunityMetrics.u(26), lineCap: .butt))
+                    .rotationEffect(.degrees(-90))
+            }
+            if let centerText {
+                CommunityFont.text(centerText, px: 26)
+                    .foregroundStyle(Color.white)
+            }
+        }
+        .padding(CommunityMetrics.u(13))
+        .frame(width: CommunityMetrics.u(172), height: CommunityMetrics.u(172))
+        .accessibilityHidden(true)
+    }
+
+    private struct Segment {
+        let start: CGFloat
+        let end: CGFloat
+        let color: Color
+    }
+
+    private var segments: [Segment] {
+        var result: [Segment] = []
+        var cursor: Double = 0
+        for (index, option) in options.enumerated() {
+            guard let fraction = option.fraction, fraction > 0 else { continue }
+            let end = min(cursor + fraction, 1)
+            result.append(Segment(
+                start: CGFloat(cursor),
+                end: CGFloat(end),
+                color: CommunityPalette.pollBars[index % CommunityPalette.pollBars.count]
+            ))
+            cursor = end
+        }
+        return result
+    }
+}
+
+struct CommunityPollCardView: View {
+    let display: CommunityPollCardDisplay
+    @Binding var selectedOptionId: String?
+    let isVoting: Bool
+    /// 投票の失敗の一文(重複・締切・通信など)。nil なら出さない。
+    let failureText: String?
+    let onVote: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CommunityMetrics.u(14)) {
+            CommunityPollHeaderRow(
+                callout: display.status == .closed
+                    ? CommunityViewText.pollClosedCallout.text
+                    : CommunityViewText.pollCallout.text,
+                isClosed: display.status == .closed
+            )
+            questionRow
+            HStack(alignment: .center, spacing: CommunityMetrics.u(20)) {
+                optionsColumn
+                trailingVisual
+            }
+            if display.isSmallSample {
+                CommunityFont.text(CommunityPollText.smallSample.text, px: 20)
+                    .foregroundStyle(CommunityPalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let mine = display.myAnswerText, display.status != .open {
+                CommunityFont.text(mine, px: 20)
+                    .foregroundStyle(CommunityPalette.linkLight)
+                    .accessibilityIdentifier("community.poll.myAnswer")
+            }
+            footerRow
+            if let failureText {
+                CommunityFont.text(failureText, px: 21)
+                    .foregroundStyle(CommunityPalette.hex(0xF25577))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("community.poll.failure")
+            }
+        }
+        .padding(.horizontal, CommunityMetrics.u(37))
+        .padding(.vertical, CommunityMetrics.u(22))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(CommunityPollBackground())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("community.poll.card.\(display.id)")
+    }
+
+    // MARK: 設問
+
+    private var questionRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(24)) {
+            CommunityFont.text(display.question, px: 34)
+                .foregroundStyle(Color.white)
+                .fixedSize(horizontal: false, vertical: true)
+            if display.status == .closed {
+                CommunityFont.text(CommunityViewText.pollFinalResults.text, px: 21)
+                    .foregroundStyle(CommunityPalette.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            } else if let remaining = display.remainingText {
+                HStack(spacing: CommunityMetrics.u(8)) {
+                    Image(systemName: "clock")
+                        .font(.system(size: CommunityMetrics.u(22)))
+                    CommunityFont.text(remaining, px: 21)
+                        .lineLimit(1)
+                }
+                .foregroundStyle(CommunityPalette.textSecondary)
+                .fixedSize()
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: 選択肢
+
+    @ViewBuilder private var optionsColumn: some View {
+        if display.showsResults {
+            VStack(spacing: CommunityMetrics.u(12)) {
+                ForEach(Array(display.options.enumerated()), id: \.element.id) { index, option in
+                    resultRow(option, index: index)
+                }
+            }
+        } else {
+            VStack(spacing: CommunityMetrics.u(10)) {
+                ForEach(display.options) { option in
+                    radioRow(option)
+                }
+            }
+        }
+    }
+
+    private func radioRow(_ option: CommunityPollOptionDisplay) -> some View {
+        let isSelected = selectedOptionId == option.id
+        return Button {
+            guard display.canVote, !isVoting else { return }
+            selectedOptionId = option.id
+        } label: {
+            HStack(spacing: CommunityMetrics.u(16)) {
+                ZStack {
+                    Circle()
+                        .stroke(isSelected ? CommunityPalette.accent : CommunityPalette.textSecondary, lineWidth: CommunityMetrics.u(2))
+                        .frame(width: CommunityMetrics.u(28), height: CommunityMetrics.u(28))
+                    if isSelected {
+                        Circle()
+                            .fill(CommunityPalette.accent)
+                            .frame(width: CommunityMetrics.u(16), height: CommunityMetrics.u(16))
+                    }
+                }
+                CommunityFont.text(option.label, px: 25)
+                    .foregroundStyle(CommunityPalette.textBody)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, CommunityMetrics.u(18))
+            .frame(maxWidth: .infinity, minHeight: CommunityMetrics.u(46))
+            .background(
+                Capsule()
+                    .fill(CommunityPalette.optionFill)
+                    .overlay(
+                        Capsule().stroke(
+                            isSelected ? CommunityPalette.accent : CommunityPalette.optionBorder,
+                            lineWidth: CommunityMetrics.u(2)
+                        )
+                    )
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!display.canVote || isVoting)
+        .accessibilityLabel(option.label)
+        .accessibilityHint(CommunityViewText.a11yPollOptionHint.text)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("community.poll.option.\(option.id)")
+    }
+
+    private func resultRow(_ option: CommunityPollOptionDisplay, index: Int) -> some View {
+        HStack(spacing: CommunityMetrics.u(14)) {
+            CommunityFont.text(option.label, px: 22)
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+                .frame(width: CommunityMetrics.u(96), alignment: .leading)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(CommunityPalette.pollTrack)
+                    .frame(height: CommunityMetrics.u(21))
+                if let fraction = option.fraction {
+                    GeometryReader { proxy in
+                        Capsule()
+                            .fill(CommunityPalette.pollBars[index % CommunityPalette.pollBars.count])
+                            .frame(width: max(CommunityMetrics.u(21), proxy.size.width * CGFloat(fraction)))
+                    }
+                    .frame(height: CommunityMetrics.u(21))
+                }
+            }
+            CommunityFont.text(option.percentText ?? option.votesText ?? "", px: 22)
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+                .frame(width: CommunityMetrics.u(70), alignment: .trailing)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(option.label)
+        .accessibilityValue(option.percentText ?? option.votesText ?? "")
+        .accessibilityAddTraits(option.isMine ? .isSelected : [])
+    }
+
+    // MARK: 右側(結果の円・「結果は投票後」)
+
+    @ViewBuilder private var trailingVisual: some View {
+        if display.showsResults {
+            if display.options.contains(where: { $0.fraction != nil }) {
+                CommunityPollDonut(options: display.options, centerText: display.centerPercentText)
+            }
+        } else {
+            ZStack {
+                Circle()
+                    .stroke(
+                        CommunityPalette.textDisabled,
+                        style: StrokeStyle(lineWidth: CommunityMetrics.u(2), dash: [CommunityMetrics.u(6), CommunityMetrics.u(6)])
+                    )
+                    .frame(width: CommunityMetrics.u(72), height: CommunityMetrics.u(72))
+                CommunityFont.text(CommunityViewText.pollResultsAfterVote.text, px: 20)
+                    .foregroundStyle(CommunityPalette.textDisabled)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .frame(width: CommunityMetrics.u(172))
+            .accessibilityHidden(true)
+        }
+    }
+
+    // MARK: 下段
+
+    private var footerRow: some View {
+        HStack(spacing: CommunityMetrics.u(16)) {
+            if let voters = display.voterCountText {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: CommunityMetrics.u(24)))
+                    .foregroundStyle(CommunityPalette.linkLight)
+                    .accessibilityHidden(true)
+                CommunityFont.text(voters, px: 21)
+                    .foregroundStyle(CommunityPalette.textSecondary)
+                    .lineLimit(1)
+            } else if display.status == .open {
+                CommunityFont.text(CommunityPollText.resultsAfterVote.text, px: 21)
+                    .foregroundStyle(CommunityPalette.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: CommunityMetrics.u(8))
+            voteButton
+        }
+    }
+
+    @ViewBuilder private var voteButton: some View {
+        switch display.status {
+        case .open:
+            let canSubmit = selectedOptionId != nil && !isVoting
+            Button {
+                if let selectedOptionId { onVote(selectedOptionId) }
+            } label: {
+                ZStack {
+                    if isVoting {
+                        ProgressView().tint(.white).scaleEffect(0.5)
+                    } else {
+                        CommunityFont.text(CommunityPollText.vote.text, px: 24)
+                            .foregroundStyle(canSubmit ? Color.white : CommunityPalette.textDisabled)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(width: CommunityMetrics.u(236), height: CommunityMetrics.u(64))
+                .background(
+                    Capsule()
+                        .fill(canSubmit ? AnyShapeStyle(CommunityPalette.primaryGradient) : AnyShapeStyle(CommunityPalette.disabledButtonFill))
+                        .overlay(
+                            Capsule().stroke(
+                                canSubmit ? CommunityPalette.primaryBorder : CommunityPalette.disabledButtonBorder,
+                                lineWidth: CommunityMetrics.u(2)
+                            )
+                        )
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSubmit)
+            .accessibilityLabel(CommunityPollText.vote.text)
+            .accessibilityIdentifier("community.poll.vote")
+        case .voted:
+            statusPill(text: CommunityPollText.voted.text, showsCheck: true)
+        case .closed:
+            statusPill(text: CommunityViewText.pollVoteClosedButton.text, showsCheck: false)
+        }
+    }
+
+    private func statusPill(text: String, showsCheck: Bool) -> some View {
+        HStack(spacing: CommunityMetrics.u(10)) {
+            if showsCheck {
+                Image(systemName: "checkmark.circle")
+                    .font(.system(size: CommunityMetrics.u(26)))
+                    .foregroundStyle(CommunityPalette.accent)
+            }
+            CommunityFont.text(text, px: 24)
+                .foregroundStyle(CommunityPalette.textDisabled)
+                .lineLimit(1)
+        }
+        .frame(width: CommunityMetrics.u(236), height: CommunityMetrics.u(64))
+        .background(
+            Capsule()
+                .fill(CommunityPalette.disabledButtonFill)
+                .overlay(Capsule().stroke(CommunityPalette.disabledButtonBorder, lineWidth: CommunityMetrics.u(2)))
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+    }
+}
+
+// MARK: - 4 loading / 5 empty / 6 error
+
+/// アンケート欄の読み込み中・実施中なし・エラー(s1_09 の 4〜6)。カードと同じ背景に入れる。
+struct CommunityPollPlaceholderCard: View {
+    enum Kind: Equatable {
+        case loading
+        case empty
+        case error(message: String)
+    }
+
+    let kind: Kind
+    var onRetry: (() -> Void)?
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, CommunityMetrics.u(37))
+            .padding(.vertical, CommunityMetrics.u(36))
+            .background(CommunityPollBackground())
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(identifier)
+    }
+
+    private var identifier: String {
+        switch kind {
+        case .loading: return "community.poll.loading"
+        case .empty: return "community.poll.empty"
+        case .error: return "community.poll.error"
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch kind {
+        case .loading:
+            VStack(alignment: .leading, spacing: CommunityMetrics.u(16)) {
+                bar(width: 270, height: 30)
+                bar(width: 340, height: 34)
+                ForEach(0..<3, id: \.self) { _ in
+                    bar(width: 480, height: 46)
+                }
+                CommunityFont.text(CommunityViewText.pollLoading.text, px: 21)
+                    .foregroundStyle(CommunityPalette.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(CommunityViewText.a11yLoading.text)
+        case .empty:
+            VStack(spacing: CommunityMetrics.u(14)) {
+                Image(systemName: "megaphone.fill")
+                    .font(.system(size: CommunityMetrics.u(40)))
+                    .foregroundStyle(CommunityPalette.textDisabled)
+                    .accessibilityHidden(true)
+                CommunityFont.text(CommunityViewText.pollEmptyTitle.text, px: 28)
+                    .foregroundStyle(Color.white)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                CommunityFont.text(CommunityViewText.pollEmptyMessage.text, px: 21)
+                    .foregroundStyle(CommunityPalette.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .error(let message):
+            VStack(spacing: CommunityMetrics.u(14)) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: CommunityMetrics.u(40)))
+                    .foregroundStyle(CommunityPalette.eventText)
+                    .accessibilityHidden(true)
+                CommunityFont.text(CommunityViewText.pollErrorTitle.text, px: 28)
+                    .foregroundStyle(Color.white)
+                    .accessibilityAddTraits(.isHeader)
+                CommunityFont.text(message, px: 21)
+                    .foregroundStyle(CommunityPalette.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let onRetry {
+                    CommunityOutlineButton(
+                        title: CommunityPollText.retry.text,
+                        px: 24,
+                        textColor: Color.white,
+                        minWidth: 200,
+                        height: 58,
+                        action: onRetry
+                    )
+                }
+            }
+        }
+    }
+
+    private func bar(width: CGFloat, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: CommunityMetrics.u(height / 2), style: .continuous)
+            .fill(Color(red: 80 / 255, green: 130 / 255, blue: 200 / 255).opacity(0.22))
+            .frame(width: CommunityMetrics.u(width), height: CommunityMetrics.u(height))
+    }
+}
+
+// MARK: - フィード先頭のアンケート欄
+
+/// `CommunityPollViewModel` を観測して、一覧の状態に応じたカードを縦に並べる(複数あれば受付中の並びのまま)。
+/// 選択中の選択肢は、投票を押すまでこの View の `@State`(アンケート ID ごと)。
+struct CommunityPollSectionView: View {
+    @ObservedObject var viewModel: CommunityPollViewModel
+    @State private var selections: [String: String] = [:]
+
+    var body: some View {
+        switch viewModel.state {
+        case .loading:
+            CommunityPollPlaceholderCard(kind: .loading)
+        case .empty:
+            CommunityPollPlaceholderCard(kind: .empty)
+        case .error(let failure):
+            CommunityPollPlaceholderCard(
+                kind: .error(message: CommunityModerationText.message(for: failure).text),
+                onRetry: { Task { await viewModel.load() } }
+            )
+        case .loaded(let polls):
+            VStack(spacing: CommunityMetrics.u(24)) {
+                ForEach(polls) { poll in
+                    CommunityPollCardView(
+                        display: CommunityPollCardDisplay(poll: poll, now: Date()),
+                        selectedOptionId: Binding(
+                            get: { selections[poll.id] },
+                            set: { selections[poll.id] = $0 }
+                        ),
+                        isVoting: viewModel.votingPollIds.contains(poll.id),
+                        failureText: viewModel.voteFailures[poll.id].map { CommunityPollText.message(for: $0).text },
+                        onVote: { optionId in
+                            Task { await viewModel.vote(pollId: poll.id, optionId: optionId) }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
