@@ -95,18 +95,36 @@ struct CommunityTagChip: View {
     enum Kind {
         case pair
         case event
+        /// 予想のタグ(機能フラグ ON のときだけ使う。色は【仮】)。
+        case prediction
     }
 
     let text: String
     let kind: Kind
 
+    private var textColor: Color {
+        switch kind {
+        case .pair: return CommunityPalette.pairText
+        case .event: return CommunityPalette.eventText
+        case .prediction: return CommunityPalette.linkLight
+        }
+    }
+
+    private var fillColor: Color {
+        switch kind {
+        case .pair: return CommunityPalette.pairFill
+        case .event: return CommunityPalette.eventFill
+        case .prediction: return CommunityPalette.hex(0x0A2A5C)
+        }
+    }
+
     var body: some View {
         CommunityFont.text(text, px: 22)
-            .foregroundStyle(kind == .pair ? CommunityPalette.pairText : CommunityPalette.eventText)
+            .foregroundStyle(textColor)
             .lineLimit(1)
             .padding(.horizontal, CommunityMetrics.u(20))
             .frame(height: CommunityMetrics.u(41))
-            .background(Capsule().fill(kind == .pair ? CommunityPalette.pairFill : CommunityPalette.eventFill))
+            .background(Capsule().fill(fillColor))
     }
 }
 

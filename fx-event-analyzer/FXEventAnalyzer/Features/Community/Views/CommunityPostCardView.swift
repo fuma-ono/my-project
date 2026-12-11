@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 投稿カード(stages_v7 s1_01・s1_05・s1_36)。フィードのカードと、投稿詳細の本体で共有する。
 /// - 構成: アバター(頭文字の丸)・名前・時刻・編集済み・「・・・」/ 通貨ペアとイベントのタグ / タイトル / 本文 / 下段(いいね・コメント数・保存)。
-/// - 予想(prediction)のタグ・ラベルは第 1 版が OFF のため出さない(投稿に予想が付いていても読み飛ばす)。
+/// - 予想(prediction)のタグは機能フラグ ON のときだけ出す(OFF では投稿に予想が付いていても出さない。`display.predictionText`)。
 /// - 枠だけの投稿(非表示・確認中・削除済み)は枠の表示に切り替える(s1_15。本文・投稿者・理由は出さない)。
 /// - 一覧では本文を 2 行に省略し「もっと見る」でカード内に全文を展開、「詳しく見る」で詳細へ(`isDetail` なら省略しない)。
 /// - 「・・・」は他人の投稿の通報・ブロックの入口(自分の投稿の編集・削除は 2 巡目)。クロージャが両方 nil なら出さない。
@@ -75,13 +75,16 @@ struct CommunityPostCardView: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(CommunityViewText.a11yAuthorLine(author: display.authorName, time: display.timeText))
-                if display.pairText != nil || display.eventText != nil {
+                if display.pairText != nil || display.eventText != nil || display.predictionText != nil {
                     HStack(spacing: CommunityMetrics.u(22)) {
                         if let pair = display.pairText {
                             CommunityTagChip(text: pair, kind: .pair)
                         }
                         if let event = display.eventText {
                             CommunityTagChip(text: event, kind: .event)
+                        }
+                        if let prediction = display.predictionText {
+                            CommunityTagChip(text: prediction, kind: .prediction)
                         }
                     }
                 }

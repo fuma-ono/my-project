@@ -1,0 +1,106 @@
+import SwiftUI
+
+/// 『みんなの分析』の機能フラグ(端末側の設定)。予想(prediction)と投票(poll)は別々のフラグ。
+/// backend の COMMUNITY_PREDICTIONS_ENABLED は今の API(/community/me/access ほか)では返らないため、
+/// 端末側の既定値を持ち、View へ環境値(`communityFeatureFlags`)で注入する。
+/// 【後続】backend からフラグを返す API ができたら、ここの値をそれに差し替える(呼び出し側は変えない)。
+struct CommunityFeatureFlags: Equatable {
+    var predictionsEnabled: Bool
+    var pollsEnabled: Bool
+    /// マイメニューに退会の入口の行を出すか(既定 OFF = 行ごと隠す)。DELETE /account はここでは配線しない。
+    var showsWithdrawalEntry: Bool
+
+    init(predictionsEnabled: Bool = false, pollsEnabled: Bool = true, showsWithdrawalEntry: Bool = false) {
+        self.predictionsEnabled = predictionsEnabled
+        self.pollsEnabled = pollsEnabled
+        self.showsWithdrawalEntry = showsWithdrawalEntry
+    }
+
+    /// 既定: 予想 OFF・投票 ON。
+    static let `default` = CommunityFeatureFlags()
+
+    /// フィルタ行の「予想・投票」ピルの題名。両方 OFF のとき nil(ピルごと隠す)。
+    var pollPillTitle: String? {
+        if predictionsEnabled && pollsEnabled { return CommunityFlagText.pillPredictionAndPoll.text }
+        if pollsEnabled { return CommunityFlagText.pillPoll.text }
+        if predictionsEnabled { return CommunityFlagText.pillPrediction.text }
+        return nil
+    }
+
+    /// 投稿作成で予想の入力欄を出すか。
+    var showsPredictionInput: Bool { predictionsEnabled }
+
+    /// カードに予想のタグを出すか。
+    var showsPredictionTag: Bool { predictionsEnabled }
+}
+
+/// フィルタ行の「予想・投票」ピルの振る舞い(純粋なロジック。View の状態 `pollsOnly` = 投票だけを見せる表示)。
+/// - 予想 ON: 押すと kind=prediction で絞る。選択中は filter.kind == .prediction。
+/// - 予想 OFF・投票 ON: 押すと投票だけの表示(`pollsOnly`)。フィードの一覧は隠す。
+extension CommunityFeatureFlags {
+    func isPollPillSelected(filter: CommunityFeedFilter, pollsOnly: Bool) -> Bool {
+        guard pollPillTitle != nil else { return false }
+        if predictionsEnabled { return filter.kind == .prediction }
+        return pollsOnly
+    }
+
+    /// 「新着」の選択状態(通貨ペア・イベントが無く、予想・投票のピルも選ばれていない)。
+    func isNewPillSelected(filter: CommunityFeedFilter, pollsOnly: Bool) -> Bool {
+        filter.fxPairId == nil && filter.eventId == nil
+            && !isPollPillSelected(filter: filter, pollsOnly: pollsOnly)
+    }
+
+    /// ピルを押したときの絞り込み(通貨ペア・イベントは外す)。
+    func filterAfterPollPill(from filter: CommunityFeedFilter) -> CommunityFeedFilter {
+        CommunityFeedFilter(fxPairId: nil, eventId: nil, kind: predictionsEnabled ? .prediction : nil)
+    }
+
+    /// ピルを押したときの `pollsOnly`(予想 ON のときは使わない)。
+    var pollsOnlyAfterPollPill: Bool { !predictionsEnabled && pollsEnabled }
+
+    /// 公式アンケートの帯を出すか(投票 ON、かつ通貨ペア・イベントで絞っていないとき)。
+    func showsPollSection(filter: CommunityFeedFilter) -> Bool {
+        pollsEnabled && filter.fxPairId == nil && filter.eventId == nil
+    }
+
+    /// フィードの一覧(投稿カード)を出すか。投票だけの表示では隠す。
+    func showsFeedList(pollsOnly: Bool) -> Bool {
+        !(pollsOnly && !predictionsEnabled)
+    }
+}
+
+/// フラグに関わる文言(【仮】)。
+enum CommunityFlagText {
+    static let pillPredictionAndPoll = CommunityDraftText(text: "予想・投票", gate: .ungated)
+    static let pillPoll = CommunityDraftText(text: "投票", gate: .ungated)
+    static let pillPrediction = CommunityDraftText(text: "予想", gate: .ungated)
+    static let predictionUp = CommunityDraftText(text: "予想: 上昇", gate: .ungated)
+    static let predictionDown = CommunityDraftText(text: "予想: 下落", gate: .ungated)
+    static let predictionOther = CommunityDraftText(text: "予想", gate: .ungated)
+
+    /// 予想のタグの文字。フラグ OFF・予想なしは nil(カードに出さない)。
+    static func predictionTag(for prediction: CommunityPostPrediction?, flags: CommunityFeatureFlags) -> String? {
+        guard flags.showsPredictionTag, let prediction else { return nil }
+        let base: String
+        switch prediction.direction {
+        case "UP": base = predictionUp.text
+        case "DOWN": base = predictionDown.text
+        default: base = predictionOther.text
+        }
+        if prediction.windowMinutes > 0 {
+            return base + "(\(prediction.windowMinutes)分)"
+        }
+        return base
+    }
+}
+
+private struct CommunityFeatureFlagsKey: EnvironmentKey {
+    static let defaultValue = CommunityFeatureFlags.default
+}
+
+extension EnvironmentValues {
+    var communityFeatureFlags: CommunityFeatureFlags {
+        get { self[CommunityFeatureFlagsKey.self] }
+        set { self[CommunityFeatureFlagsKey.self] = newValue }
+    }
+}

@@ -4,14 +4,19 @@ import Foundation
 /// 純粋なロジックは `CommunityPostCardDisplay` などが持ち(テストあり)、設定の読み取りだけをここに集める。
 extension CommunityPostCardDisplay {
     @MainActor
-    static func make(post: CommunityPost, now: Date = Date()) -> CommunityPostCardDisplay {
+    static func make(
+        post: CommunityPost,
+        now: Date = Date(),
+        flags: CommunityFeatureFlags = .default
+    ) -> CommunityPostCardDisplay {
         let preferences = AppPreferences.shared
         return CommunityPostCardDisplay(
             post: post,
             now: now,
             timeZone: preferences.timeZone,
             dateFormat: preferences.display.dateFormat,
-            timeFormat: preferences.display.timeFormat
+            timeFormat: preferences.display.timeFormat,
+            flags: flags
         )
     }
 }

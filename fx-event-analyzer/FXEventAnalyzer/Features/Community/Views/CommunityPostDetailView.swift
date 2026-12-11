@@ -11,6 +11,7 @@ struct CommunityPostDetailView: View {
     @StateObject private var composer: CommunityCommentComposerViewModel
     @StateObject private var keyboard = CommunityKeyboardObserver()
     @ObservedObject private var access: CommunityAccessViewModel
+    @Environment(\.communityFeatureFlags) private var flags
     @Environment(\.dismiss) private var dismiss
 
     private let apiClient: APIClient
@@ -109,7 +110,7 @@ struct CommunityPostDetailView: View {
         case .loaded(let post):
             VStack(spacing: CommunityMetrics.u(16)) {
                 CommunityPostCardView(
-                    display: CommunityPostCardDisplay.make(post: post),
+                    display: CommunityPostCardDisplay.make(post: post, flags: flags),
                     reaction: detail.reaction,
                     isDetail: true,
                     onReport: reportAction(for: post),

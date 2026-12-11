@@ -47,19 +47,23 @@ struct CommunityFilterSheetHost: View {
 /// フィード(stages_v7 s1_01〜s1_04・s1_16〜s1_18)。フィルタ行・条件チップ・公式アンケート・投稿カード・下部の投稿の入口。
 /// 状態の見た目は `CommunityFeedViewModel.state` の切り替えだけで決まる(loading はスケルトン、empty は条件のクリア、
 /// error は再試行)。追加読み込みは末尾の「さらに表示」ボタン(HQ 既定)。引っ張って更新で先頭から読み直す。
-/// 予想・投票のフィルタ、予想タグ、「N件の投稿」、アバター画像は第 1 版では出さない(予想 OFF・API に総数・画像が無い)。
+/// 「予想・投票」ピルと予想タグは機能フラグ(`CommunityFeatureFlags`。予想は既定 OFF、投票は既定 ON)で出し分ける。
+/// 「N件の投稿」、アバター画像は出さない(API に総数・画像が無い)。
 /// 詳細への遷移(push)と投稿作成の呼び出しは親に渡す(`onOpenPost`・`onCompose`)。
 struct CommunityFeedView: View {
     @StateObject private var feed: CommunityFeedViewModel
     @StateObject private var polls: CommunityPollViewModel
     @StateObject private var reactions: CommunityReactionRegistry
     @ObservedObject private var access: CommunityAccessViewModel
+    @Environment(\.communityFeatureFlags) private var flags
 
     private let apiClient: APIClient
     private let onOpenPost: (CommunityPost) -> Void
     private let onCompose: (() -> Void)?
 
     @State private var didLoad = false
+    /// 予想 OFF のとき、「投票」ピルで投票だけを見せる表示。
+    @State private var pollsOnly = false
     @State private var filterSheet: CommunityFilterSheetKind?
     @State private var pairLabel: String?
     @State private var eventLabel: String?
@@ -88,10 +92,12 @@ struct CommunityFeedView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: CommunityMetrics.u(28)) {
                         conditionChips
-                        if feed.filter.isEmpty {
+                        if flags.showsPollSection(filter: feed.filter) {
                             CommunityPollSectionView(viewModel: polls)
                         }
-                        feedContent
+                        if flags.showsFeedList(pollsOnly: pollsOnly) {
+                            feedContent
+                        }
                     }
                     .padding(.horizontal, CommunityMetrics.cardMargin)
                     .padding(.top, CommunityMetrics.u(12))
@@ -167,9 +173,10 @@ struct CommunityFeedView: View {
         return HStack(spacing: CommunityMetrics.u(13)) {
             CommunityFilterPill(
                 title: CommunityViewText.pillNew.text,
-                isSelected: row.isNewSelected,
+                isSelected: flags.isNewPillSelected(filter: feed.filter, pollsOnly: pollsOnly),
                 accessibilityId: "community.feed.pill.new"
             ) {
+                pollsOnly = false
                 applyDirect(CommunityFilterRowDisplay.clearedFilter(from: feed.filter))
             }
             CommunityFilterPill(
@@ -177,6 +184,7 @@ struct CommunityFeedView: View {
                 isSelected: row.isPairSelected,
                 accessibilityId: "community.feed.pill.pair"
             ) {
+                pollsOnly = false
                 filterSheet = .pair
             }
             CommunityFilterPill(
@@ -184,7 +192,18 @@ struct CommunityFeedView: View {
                 isSelected: row.isEventSelected,
                 accessibilityId: "community.feed.pill.event"
             ) {
+                pollsOnly = false
                 filterSheet = .event
+            }
+            if let pollTitle = flags.pollPillTitle {
+                CommunityFilterPill(
+                    title: pollTitle,
+                    isSelected: flags.isPollPillSelected(filter: feed.filter, pollsOnly: pollsOnly),
+                    accessibilityId: "community.feed.pill.poll"
+                ) {
+                    pollsOnly = flags.pollsOnlyAfterPollPill
+                    applyDirect(flags.filterAfterPollPill(from: feed.filter))
+                }
             }
             Spacer(minLength: 0)
         }
@@ -290,7 +309,7 @@ struct CommunityFeedView: View {
         let reaction = reactions.viewModel(for: post)
         return VStack(spacing: CommunityMetrics.u(12)) {
             CommunityPostCardView(
-                display: CommunityPostCardDisplay.make(post: post),
+                display: CommunityPostCardDisplay.make(post: post, flags: flags),
                 reaction: reaction,
                 onOpenDetail: post.state.showsBody ? { onOpenPost(post) } : nil,
                 onReport: canModerate(post) ? { reportTarget = CommunityReportTarget(type: .post, id: post.id) } : nil,

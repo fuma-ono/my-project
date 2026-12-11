@@ -25,8 +25,11 @@ struct CommunityOpenedPost: Hashable, Identifiable {
 struct CommunityFeedRootView: View {
     @Binding var tabSelection: Int
     @StateObject private var access: CommunityAccessViewModel
+    @StateObject private var notices: CommunityNoticeViewModel
     @State private var openedPost: CommunityOpenedPost?
+    @State private var headerRoute: CommunityHeaderRoute?
 
+    private let flags: CommunityFeatureFlags
     private let apiClient: APIClient
     private let onBack: (() -> Void)?
     private let onCompose: (() -> Void)?
@@ -37,8 +40,10 @@ struct CommunityFeedRootView: View {
         tabSelection: Binding<Int>,
         onBack: (() -> Void)? = nil,
         onCompose: (() -> Void)? = nil,
-        embedded: Bool = false
+        embedded: Bool = false,
+        flags: CommunityFeatureFlags = .default
     ) {
+        self.flags = flags
         self.embedded = embedded
         self.apiClient = apiClient
         self.onBack = onBack
@@ -47,6 +52,9 @@ struct CommunityFeedRootView: View {
         _access = StateObject(wrappedValue: CommunityAccessViewModel(
             service: CommunityAccessService(apiClient: apiClient)
         ))
+        _notices = StateObject(wrappedValue: CommunityNoticeViewModel(
+            service: CommunityNoticeService(apiClient: apiClient)
+        ))
     }
 
     var body: some View {
@@ -54,16 +62,26 @@ struct CommunityFeedRootView: View {
     }
 
     /// 4 区分のハブの中に置く形。ヘッダー・下部タブ・NavigationStack はハブ側のものを使う。
+    /// ベルとアバターは、ハブのヘッダーを触らないよう、フィードの上の細い行(高さ 24)に置く。
     private var embeddedBody: some View {
-        CommunityFeedView(
-            apiClient: apiClient,
-            access: access,
-            onOpenPost: { post in openedPost = CommunityOpenedPost(post: post) },
-            onCompose: onCompose
-        )
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                headerActions
+            }
+            .frame(width: 214, height: 24)
+            feedView
+                .frame(width: 214, height: 316)
+        }
         .frame(width: 214, height: 340)
+        .environment(\.communityFeatureFlags, flags)
+        .task { await notices.load() }
         .navigationDestination(item: $openedPost) { opened in
             CommunityPostDetailView(apiClient: apiClient, post: opened.post, access: access)
+                .environment(\.communityFeatureFlags, flags)
+        }
+        .navigationDestination(item: $headerRoute) { route in
+            headerDestination(route)
         }
     }
 
@@ -71,20 +89,52 @@ struct CommunityFeedRootView: View {
         NavigationStack {
             V5Viewport {
                 V5Header(title: CommunityFeedText.feedTitle.text, back: onBack != nil, onBack: onBack)
-                CommunityFeedView(
-                    apiClient: apiClient,
-                    access: access,
-                    onOpenPost: { post in openedPost = CommunityOpenedPost(post: post) },
-                    onCompose: onCompose
-                )
-                .frame(width: V5P.W, height: 398)
-                .position(x: V5P.W / 2, y: 54 + 398 / 2)
+                headerActions
+                    .frame(width: V5P.W, height: 54, alignment: .trailing)
+                    .padding(.trailing, 12)
+                    .position(x: V5P.W / 2, y: 27)
+                feedView
+                    .frame(width: V5P.W, height: 398)
+                    .position(x: V5P.W / 2, y: 54 + 398 / 2)
                 V5BottomBar(selected: $tabSelection)
             }
             .toolbar(.hidden, for: .navigationBar)
+            .environment(\.communityFeatureFlags, flags)
+            .task { await notices.load() }
             .navigationDestination(item: $openedPost) { opened in
                 CommunityPostDetailView(apiClient: apiClient, post: opened.post, access: access)
+                    .environment(\.communityFeatureFlags, flags)
             }
+            .navigationDestination(item: $headerRoute) { route in
+                headerDestination(route)
+            }
+        }
+    }
+
+    private var feedView: some View {
+        CommunityFeedView(
+            apiClient: apiClient,
+            access: access,
+            onOpenPost: { post in openedPost = CommunityOpenedPost(post: post) },
+            onCompose: onCompose
+        )
+    }
+
+    private var headerActions: some View {
+        CommunityHeaderActions(
+            unreadCount: notices.unreadCount,
+            onBell: { headerRoute = .notices },
+            onAvatar: { headerRoute = .myMenu }
+        )
+    }
+
+    @ViewBuilder
+    private func headerDestination(_ route: CommunityHeaderRoute) -> some View {
+        switch route {
+        case .notices:
+            CommunityNoticeListView(viewModel: notices, tabSelection: $tabSelection)
+        case .myMenu:
+            CommunityMyMenuView(apiClient: apiClient, tabSelection: $tabSelection, flags: flags)
         }
     }
 }

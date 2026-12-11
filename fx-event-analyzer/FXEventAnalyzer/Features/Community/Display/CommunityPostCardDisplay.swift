@@ -35,7 +35,7 @@ enum CommunityPostFrameKind: Equatable {
 /// - 件数は素の数字(桁区切りなし・短縮なし。見本のとおり)。nil は 0 件として出す。
 /// - 『N件』は出さない(総数を返す API が無い。gap 文書 C6)。
 /// - アバターは頭文字の丸(画像項目が API に無い。gap 文書 C7・E-1(9))。
-/// - 予想(prediction)は第 1 版が OFF のため、ラベルは作らない(受け取っても表示しない)。
+/// - 予想(prediction)のタグは機能フラグ(`CommunityFeatureFlags.predictionsEnabled`。既定 OFF)が ON のときだけ作る。OFF では nil。
 struct CommunityPostCardDisplay: Equatable {
     let id: String
     /// nil = 本文のあるカード。値があれば枠だけ。
@@ -55,6 +55,8 @@ struct CommunityPostCardDisplay: Equatable {
     let likeCount: Int
     let commentCount: Int
     let saveCount: Int
+    /// 予想のタグの文字(フラグ OFF・予想なしは nil)。
+    let predictionText: String?
 
     /// 本文を省略する目安の文字数(見本の 1 行はおよそ 22 文字で 2 行 = 44 文字)。【仮】
     static let collapsedBodyCharacterLimit = 44
@@ -64,7 +66,8 @@ struct CommunityPostCardDisplay: Equatable {
         now: Date,
         timeZone: TimeZone,
         dateFormat: String = "YYYY/MM/DD",
-        timeFormat: String = "24H"
+        timeFormat: String = "24H",
+        flags: CommunityFeatureFlags = .default
     ) {
         id = post.id
         frame = CommunityPostFrameKind.kind(for: post.state)
@@ -84,6 +87,7 @@ struct CommunityPostCardDisplay: Equatable {
         likeCount = max(0, post.likeCount ?? 0)
         commentCount = max(0, post.commentCount ?? 0)
         saveCount = max(0, post.saveCount ?? 0)
+        predictionText = CommunityFlagText.predictionTag(for: post.prediction, flags: flags)
     }
 
     /// 頭文字(先頭の 1 文字)。空なら「?」。
