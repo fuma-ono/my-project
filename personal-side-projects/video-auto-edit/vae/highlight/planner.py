@@ -83,6 +83,16 @@ def frame_scores(clips):
             k += 1
 
 
+def _trim_to_best(c, nd, by_idx):
+    """区間 c を長さ nd に縮める。区間の中で最も評価の高い部分を残す"""
+    fr = by_idx[c["clip"]]["frames"]
+    ia, ib, n = int(c["start"] * FPS), int(c["end"] * FPS), max(1, int(round(nd * FPS)))
+    sc = np.array([f["score"] for f in fr[ia:ib]])
+    i = int(np.convolve(sc, np.ones(n) / n, mode="valid").argmax()) if len(sc) >= n else 0
+    c["start"] = round(c["start"] + i / FPS, 3)
+    c["end"] = round(min(c["end"], c["start"] + nd), 3)
+
+
 CUT_MARGIN = 0.12                         # 場面の切り替わりから離す秒数(前後のコマが混ざらないように)
 MIN_SEC_PER_CUT = 3.0                     # 完成動画の中で、区間1つあたりの平均の長さの目安(切れ目が多すぎないように)
 MIN_OUTPUT_SEC = 8.0         # 完成の最低の長さ。これに満たないうちは、評価の下限(FILL_MIN_SCORE)を適用しない
@@ -92,6 +102,8 @@ FILL_MIN_SCORE = 0.0         # 長さを埋めるためだけに足す区間の�
 STILL_MOTION = 0.5           # 動きがこれ未満の区間は、止まった画(写真・静止した映像)
 STILL_EDGE_SEC = 1.0         # 動いている区間の端に、止まった画はこの長さまで残す(Q-13)
 SHRINK_OVER = 1.1           # 完成が目標の長さのこの割合を超えたら、会話の無い区間をそろって短くする
+WEAK_REP = 0.3              # 各動画の代表でも、評価がこれ未満(会話なし)なら短く見せる(Q-15。0.5 以上では UGC-DAILY の動物の場面まで縮み、選ぶ場面の質が下がった)
+WEAK_REP_SEC = 3.0          # その長さ。2.0 では UGC-VERT の区間の長さの中央値が 2 秒になり、カット・テンポが 5.00→4.69 に下がった
 ROOM_GAIN = 0.1             # 短くする区間より、この分以上評価の高い場面だけを、場所を空けて足す(Q-12、C-03)
 STILL_MAX_SEC = 2.0          # 止まった画で話の無い区間は、この長さまで(長く映すと、動画が止まったように見える。Q-08)
 SPEECH_MERGE_GAP = 1.0       # 会話どうしの区間は、これ以内の間隔なら1つにつなぐ(会話の途中を切らない)
@@ -429,10 +441,15 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
     by_clip = {}
     for c in uniq:
         by_clip.setdefault(c["clip"], []).append(c)
+    by_idx = {c["idx"]: c for c in clips}
     for k, cs in by_clip.items():
         best = max(cs, key=lambda c: c["score"])
         chosen.append(best)
         reasons[id(best)] = f"採用: この動画で最も評価の高い場面({best['cat_ja']})"
+        # 撮った素材として残すが、見どころの少ない動画は短く見せ、空いた時間を良い場面に回す(Q-15。Owner の比較で「庭 2 秒」を選んだ、C-03)
+        if best["score"] < WEAK_REP and not best["speech"] and best["end"] - best["start"] > WEAK_REP_SEC + 1e-3:
+            _trim_to_best(best, WEAK_REP_SEC, by_idx)
+            reasons[id(best)] += f"。見どころが少ないため {WEAK_REP_SEC:.1f} 秒に短縮"
     total = sum(c["end"] - c["start"] for c in chosen)
     rest = [c for c in uniq if c not in chosen]
     while rest and total < target:
@@ -455,7 +472,6 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
             f"採用: 完成が短すぎるため、評価は低いが足した({nxt['cat_ja']})"
     # 4b) 各動画の代表だけで長さが埋まり、それより良い場面が入らないとき: 評価の低い代表(会話なし)を最短まで縮めて場所を空け、
     #     良い場面を足す。1 つの平凡な場面を長く見せるより、良い場面を 1 つ多く見せる(Q-12。Owner の比較で「庭 2 秒 + 自撮りもう 1 場面」を選んだ、C-03)
-    by_idx = {c["idx"]: c for c in clips}
     max_seg0 = max(len(by_clip), int(target / MIN_SEC_PER_CUT))
     for x in sorted(rest, key=lambda c: -c["score"]):
         if x["score"] < FILL_MIN_SCORE or len(chosen) >= max_seg0:
@@ -473,12 +489,7 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
                 break
             d = c["end"] - c["start"]
             nd = max(MIN_CUT_SEC, d - need)
-            fr = by_idx[c["clip"]]["frames"]
-            ia, ib, n = int(c["start"] * FPS), int(c["end"] * FPS), max(1, int(round(nd * FPS)))
-            sc = np.array([f["score"] for f in fr[ia:ib]])
-            i = int(np.convolve(sc, np.ones(n) / n, mode="valid").argmax()) if len(sc) >= n else 0
-            c["start"] = round(c["start"] + i / FPS, 3)                     # 区間の中で最も評価の高い部分を残す
-            c["end"] = round(min(c["end"], c["start"] + nd), 3)
+            _trim_to_best(c, nd, by_idx)
             need -= d - (c["end"] - c["start"])
             total -= d - (c["end"] - c["start"])
             reasons[id(c)] = reasons.get(id(c), "") + f"。より良い場面を入れるため {nd:.1f} 秒に短縮"
@@ -508,6 +519,18 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
         total -= worst["end"] - worst["start"]
         reasons[id(worst)] = "不採用: 全体の長さに収めるため(評価が下位)"
     # まだ長いとき: 会話の無い区間を中央に寄せて短くする(最短 2 秒)。会話は切らない
+    if total > target * SHRINK_OVER:
+        # まず、見どころの少ない場面(会話なし)を最短まで縮める。他の場面までそろって削るのはその後(Q-15)
+        excess = total - (SHRINK_OVER * target - 0.05)
+        for c in sorted((c for c in chosen if not c["speech"] and c["score"] < WEAK_REP), key=lambda c: c["score"]):
+            d = c["end"] - c["start"]
+            if excess <= 1e-6 or d <= MIN_CUT_SEC + 1e-3:
+                continue
+            nd = max(MIN_CUT_SEC, d - excess)
+            _trim_to_best(c, nd, by_idx)
+            excess -= d - (c["end"] - c["start"])
+            reasons[id(c)] = reasons.get(id(c), "") + f"。全体の長さに収めるため {nd:.1f} 秒に短縮"
+        total = sum(c["end"] - c["start"] for c in chosen)
     if total > target * SHRINK_OVER:
         quiet = [c for c in chosen if not c["speech"]]
         fixed = sum(c["end"] - c["start"] for c in chosen if c["speech"])

@@ -680,3 +680,23 @@ def test_a_title_card_is_not_treated_as_a_highlight():
     edl = planner.plan([vlog, other])
     seg = [s for s in edl["segments"] if s["clip"] == 0]
     assert seg and all(s["start"] >= 10.0 - 1e-6 for s in seg)              # 人の部分(10 秒以降)を使う
+
+
+def test_a_clip_with_little_to_show_is_kept_short(monkeypatch):
+    """Q-15(UGC-VERT の庭 4730): どの動画からも 1 場面は使うが、見どころの少ない動画を 4 秒見せていた。
+    Owner の比較(C-03)では「庭 2 秒」を選んだ。評価の低い代表は短くし、良い場面に時間を回す"""
+    a = _clip(0, 20, 1000, 0, "scenery")
+    b = _clip(1, 20, 1060, 1, "people", faces=1)
+    weak = _clip(2, 20, 1120, 2, "transport")                              # 平凡な庭の映像
+    base = {0: 1.0, 1: 1.6, 2: 0.15}                                       # 評価は低いが、捨てるほどではない(0 以上)
+
+    def fake_scores(clips):
+        for c in clips:
+            for f in c["frames"]:
+                f["score"], f["top"] = base[c["idx"]], max(f["cat"], key=f["cat"].get)
+    monkeypatch.setattr(planner, "frame_scores", fake_scores)
+    edl = planner.plan([a, b, weak])
+    seg = [s for s in edl["segments"] if s["clip"] == 2]
+    assert len(seg) == 1                                                   # 撮った素材として残す
+    assert seg[0]["end"] - seg[0]["start"] <= planner.WEAK_REP_SEC + 1e-6
+    assert any(s["end"] - s["start"] > planner.MIN_CUT_SEC + 1e-6 for s in edl["segments"] if s["clip"] != 2)
