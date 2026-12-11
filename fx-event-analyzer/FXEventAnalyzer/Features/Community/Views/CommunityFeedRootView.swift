@@ -34,6 +34,8 @@ struct CommunityFeedRootView: View {
     private let onBack: (() -> Void)?
     private let onCompose: (() -> Void)?
     private let embedded: Bool
+    @State private var showPostFlow = false
+    @State private var feedReloadToken = 0
 
     init(
         apiClient: APIClient,
@@ -116,8 +118,21 @@ struct CommunityFeedRootView: View {
             apiClient: apiClient,
             access: access,
             onOpenPost: { post in openedPost = CommunityOpenedPost(post: post) },
-            onCompose: onCompose
+            onCompose: {
+                onCompose?()
+                showPostFlow = true
+            }
         )
+        .id(feedReloadToken)
+        .fullScreenCover(isPresented: $showPostFlow) {
+            CommunityPostFlowView(
+                apiClient: apiClient,
+                access: access,
+                options: CommunityComposeOptions(predictionsEnabled: flags.showsPredictionInput),
+                onPosted: { _ in feedReloadToken += 1 },
+                onFinished: { _ in showPostFlow = false }
+            )
+        }
     }
 
     private var headerActions: some View {
