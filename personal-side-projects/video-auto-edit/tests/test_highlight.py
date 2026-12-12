@@ -690,7 +690,7 @@ def test_a_clip_with_little_to_show_is_kept_short(monkeypatch):
     weak = _clip(2, 20, 1120, 2, "transport")                              # 平凡な庭の映像
     base = {0: 1.0, 1: 1.6, 2: 0.15}                                       # 評価は低いが、捨てるほどではない(0 以上)
 
-    def fake_scores(clips):
+    def fake_scores(clips, *a, **k):
         for c in clips:
             for f in c["frames"]:
                 f["score"], f["top"] = base[c["idx"]], max(f["cat"], key=f["cat"].get)
@@ -772,3 +772,71 @@ def test_scenes_shot_far_apart_are_joined_with_a_short_dissolve(tmp_path):
     assert n == 120                                                        # 2 秒 + 2 秒のまま
     assert red_minus_blue(50) > 150 and red_minus_blue(110) < -150         # 前は赤、後は青
     assert abs(red_minus_blue(67)) < 80                                    # 境目の少し後は、2 つが混ざっている
+
+
+def test_edit_style_changes_length_tempo_and_joins():
+    """目的別の編集スタイル(Phase 2-5): 同じ素材から、SNS は短くテンポよく縦、シネマは長めでディゾルブ。既定は今までの Vlog"""
+    from vae.highlight import styles
+
+    def mk():
+        return [_clip(i, 40, 1000 + i * 60, i, c, motion=8.0) for i, c in enumerate(["scenery", "people", "water", "nature", "food", "city"])]
+
+    beat = 60 / 118
+    runs = {}
+    for st in (None, "vlog", "sns", "cinema"):
+        first = planner.plan(mk(), style=st)
+        runs[st] = planner.plan(mk(), target=first["target_sec"], mood=first["mood"], beat=beat, style=st)
+    seg = lambda e: [(s["clip"], s["start"], s["end"]) for s in e["segments"]]
+    assert seg(runs[None]) == seg(runs["vlog"]) and runs[None]["style"] == "vlog"          # 既定は Vlog のまま
+    sns, vlog, cin = runs["sns"], runs["vlog"], runs["cinema"]
+    assert sns["total_sec"] < vlog["total_sec"] < cin["total_sec"]
+    assert max(s["dur"] for s in sns["segments"] if not s["speech"]) <= styles.STYLES["sns"]["max_cut"] + beat
+    assert sns["mood"] == "bright" and cin["mood"] == "emotional"
+    clips = mk()
+    assert hrender.canvas_for(clips, [{"clip": 0, "dur": 3.0}], 1080, "portrait") == (1080, 1920)
+    land = [dict(c, width=1920, height=1080) for c in clips]
+    assert hrender.canvas_for(land, [{"clip": 0, "dur": 3.0}], 1080, "portrait") == (1080, 1920)   # 横の素材でも SNS は縦
+    assert hrender.canvas_for(land, [{"clip": 0, "dur": 3.0}], 1080) == (1920, 1080)
+    two = [{"clip": 0, "dur": 3.0, "chapter": 0}, {"clip": 1, "dur": 3.0, "chapter": 0}, {"clip": 1, "dur": 3.0, "chapter": 0}]
+    assert hrender.dissolve_after(two, "clip", 0.8) == [True, False, False]            # シネマ: 元の動画が変わる所
+    assert hrender.dissolve_after(two, "chapter", 0.5) == [False, False, False]
+    assert hrender.dissolve_after(two, "none", 0.0) == [False, False, False]
+
+
+def test_loud_peaks_are_held_below_the_ceiling_before_export():
+    """シネマの静かな BGM を -16 LUFS まで持ち上げると、書き出しのリミッターだけでは True Peak が +0.9 dBTP になった。
+    書き出しの前に、ピークを先読みで抑える。ピークの無い所の音量は変えない"""
+    sr = 48000
+    t = np.arange(sr * 2) / sr
+    x = (0.2 * np.sin(2 * np.pi * 220 * t))[:, None].repeat(2, 1).astype(np.float32)
+    x[sr:sr + 480] *= 8.0                                                   # 10 ms の大きな山(1.6)
+    y = hrender.limit_peaks(x, sr)
+    assert np.abs(y).max() <= 10 ** (hrender.PEAK_CEIL_DB / 20) + 1e-4
+    assert np.allclose(y[: sr // 2], x[: sr // 2])                          # 山から離れた所はそのまま
+    quiet = x[: sr // 2].copy()
+    assert np.array_equal(hrender.limit_peaks(quiet, sr), quiet)           # 天井を超えなければ何もしない
+
+
+def test_a_shot_that_stops_partway_also_slowly_zooms():
+    """SNS の 2 秒の区間で、後半 1.2 秒が止まって見えた(動きの中央値では判定できない)。止まった画が 4 割以上なら寄る"""
+    part = [{"motion": 48.9}, {"motion": 61.6}, {"motion": 2.0}, {"motion": 0.07}, {"motion": 0.01}]
+    assert hrender.wants_ken_burns(part, 2.0)
+    assert not hrender.wants_ken_burns([{"motion": 30.0}] * 4 + [{"motion": 0.0}], 2.0)
+
+
+def test_finished_video_never_exceeds_the_true_peak_limit(tmp_path):
+    """AAC にすると、抑えたはずのピークが 2 dB ほど上がることがある(シネマで -0.8 dBTP)。書き出した後に測り、
+    超えていれば音だけを下げて付け直す"""
+    import subprocess
+    from vae import audio
+    sr = 48000
+    t = np.arange(sr * 2) / sr
+    hot = (0.99 * np.sin(2 * np.pi * 997 * t))[:, None].repeat(2, 1).astype(np.float32)
+    wav = str(tmp_path / "mix.f32")
+    hot.tofile(wav)
+    mp4 = str(tmp_path / "out.mp4")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=320x180:d=2:r=30", "-f", "f32le", "-ar", str(sr),
+                    "-ac", "2", "-i", wav, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", mp4], check=True)
+    assert audio.integrated_lufs(mp4)[1] > hrender.TP_MAX_DB                # そのままでは上限を超える
+    g = hrender._keep_true_peak(mp4, wav, sr)
+    assert g < 0 and audio.integrated_lufs(mp4)[1] <= hrender.TP_MAX_DB + 0.2

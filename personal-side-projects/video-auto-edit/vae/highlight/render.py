@@ -5,7 +5,7 @@ import os
 import numpy as np
 
 from .. import proc, subtitles
-from . import music
+from . import music, styles
 
 FPS = 30
 LUFS_MUSIC = -16.0           # 完成動画の音の大きさの目標(統合ラウドネス)。SNS・動画サービスの目安に合わせる
@@ -69,8 +69,10 @@ def confident_words(clip, start, end, min_conf=SUB_MIN_CONF, min_word=SUB_MIN_WO
     return keep, dropped
 
 
-def canvas_for(clips, segments, short=1080):
-    """書き出しの向き: 採用した区間の長さで多い向き。短辺 short"""
+def canvas_for(clips, segments, short=1080, orientation="auto"):
+    """書き出しの向き: 採用した区間の長さで多い向き(スタイルが縦を指定したら縦)。短辺 short"""
+    if orientation == "portrait":
+        return short, short * 16 // 9
     by = {c["idx"]: c for c in clips}
     port = sum(s["dur"] for s in segments if by[s["clip"]]["height"] > by[s["clip"]]["width"])
     land = sum(s["dur"] for s in segments) - port
@@ -146,11 +148,13 @@ def segment_frames(clip, s):
 XFADE_SEC = 0.5              # 章の境目のディゾルブの長さ(前の区間の続きを、次の区間の頭に重ねる。完成の長さは変わらない)
 
 
-def dissolve_after(segs):
-    """区間 i の後に、章の境目のディゾルブを入れるか(区間 i と i+1 の章が違い、どちらも十分に長いとき)"""
+def dissolve_after(segs, rule="chapter", d=XFADE_SEC):
+    """区間 i の後にディゾルブを入れるか。rule: chapter = 章(撮影時間が離れた所)の境目、clip = 元の動画が変わる所すべて
+    (シネマ)、none = 入れない。どちらの区間も d の 2 倍以上の長さのときだけ"""
     out = []
     for a, b in zip(segs, segs[1:]):
-        out.append(a.get("chapter", 0) != b.get("chapter", 0) and min(a["dur"], b["dur"]) >= 2 * XFADE_SEC)
+        edge = (a.get("chapter", 0) != b.get("chapter", 0)) if rule == "chapter" else (a["clip"] != b["clip"]) if rule == "clip" else False
+        out.append(bool(edge) and d > 0 and min(a["dur"], b["dur"]) >= 2 * d)
     return out + [False]
 
 
@@ -188,6 +192,7 @@ def join_with_dissolves(parts, durs, xf_after, out, d=XFADE_SEC):
 
 
 KB_MOTION = 1.0              # 区間のフレームの動きの中央値がこれ未満(ほぼ止まった画)なら、ゆっくり寄る(Ken Burns)
+KB_STILL_SHARE = 0.4         # 区間の中の止まった画(動き < KB_MOTION)がこの割合以上なら寄る
 KB_MIN_SEC = 1.5             # これより短い区間には使わない
 KB_ZOOM = 0.06               # 区間の終わりまでに寄る割合(6%。気づかない程度に、画が止まって見えないように)
 
@@ -197,7 +202,8 @@ def wants_ken_burns(frames, dur):
     ゆっくり寄って、画に動きを付ける。動いている映像には使わない"""
     if dur < KB_MIN_SEC or not frames:
         return False
-    return float(np.median([f["motion"] for f in frames])) < KB_MOTION
+    # 止まった画が区間の 4 割以上(2 秒の区間で 0.8 秒ほど)。中央値では、SNS の 2 秒の区間で 1.2 秒止まって見えた(2026-12-12)
+    return float(np.mean([f["motion"] < KB_MOTION for f in frames])) >= KB_STILL_SHARE
 
 
 def ken_burns_filter(w, h, n, zoom=KB_ZOOM):
@@ -262,17 +268,72 @@ def normalize_loudness(mix, sr, work, target=LUFS_MUSIC, max_gain=NORM_MAX_GAIN_
     return (mix * 10 ** (g / 20)).astype(np.float32), {"lufs_before": round(lufs, 1), "gain_db": round(g, 1)}
 
 
+PEAK_CEIL_DB = -3.0          # 書き出しの前に、標本のピークをここまでに抑える(AAC と標本の間のピークの余裕。リミッターはその後の保険)
+LIMIT_BLOCK_SEC = 0.002      # 先読みリミッターの計算の単位
+LIMIT_LOOKAHEAD_SEC = 0.006  # ピークの手前から下げ始める長さ
+LIMIT_RELEASE_SEC = 0.15     # 下げた音量を戻す速さ(短いと音が揺れて聞こえる)
+
+
+def limit_peaks(mix, sr, ceil_db=PEAK_CEIL_DB):
+    """先読みのピークリミッター(ブロック単位)。シネマの静かな BGM を -16 LUFS まで持ち上げたとき、書き出しのリミッター
+    (alimiter)だけでは True Peak が +0.9 dBTP まで出た(2026-12-12)。ピークの手前から下げ、ゆっくり戻す"""
+    ceil = 10 ** (ceil_db / 20)
+    n = len(mix)
+    if n == 0:
+        return mix
+    blk = max(1, int(LIMIT_BLOCK_SEC * sr))
+    nb = (n + blk - 1) // blk
+    pk = np.abs(np.pad(mix, ((0, nb * blk - n), (0, 0)))).max(axis=1).reshape(nb, blk).max(axis=1)
+    if pk.max() <= ceil:
+        return mix
+    need = np.minimum(1.0, ceil / np.maximum(pk, 1e-9))
+    la = max(1, int(round(LIMIT_LOOKAHEAD_SEC / LIMIT_BLOCK_SEC)))
+    padded = np.concatenate([need, np.ones(la)])
+    g = np.min(np.stack([padded[i:i + nb] for i in range(la + 1)]), axis=0)       # 先読み: この先 la ブロックの最小
+    g = np.minimum(g, np.concatenate([[1.0], g[:-1]]))                            # 前のブロックからも下げ始める
+    rel = 1 - np.exp(-LIMIT_BLOCK_SEC / LIMIT_RELEASE_SEC)
+    out = np.empty(nb)
+    cur = 1.0
+    for i in range(nb):
+        cur = g[i] if g[i] < cur else cur + (min(1.0, g[i]) - cur) * rel
+        out[i] = cur
+    gs = np.interp(np.arange(n), np.arange(nb) * blk + blk / 2, out)
+    gs = np.minimum(gs, np.repeat(out, blk)[:n])                                  # 補間でピークのブロックの下げが緩まないように
+    return (mix * gs[:, None]).astype(np.float32)
+
+
+TP_MAX_DB = -1.2             # 完成の True Peak の上限(書き出しの検査は -1 dBTP)。AAC にすると、標本のピークより 2 dB ほど上がることがある
+
+
+def _keep_true_peak(mp4, wav, sr):
+    """書き出した後の True Peak を測り、上限を超えていれば、音だけを下げて付け直す(映像はそのまま)。
+    シネマの BGM では、-3 dBFS に抑えた音が AAC で -0.8 dBTP になった(2026-12-12)。戻り値: 下げた dB(0 は何もしない)"""
+    from .. import audio
+    _, tp = audio.integrated_lufs(mp4)
+    if tp is None or not np.isfinite(tp) or tp <= TP_MAX_DB:
+        return 0.0
+    g = round(TP_MAX_DB - 0.3 - tp, 2)
+    fix = mp4 + ".tp.mp4"
+    proc.run(["ffmpeg", "-y", "-v", "error", "-i", mp4, "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", os.path.abspath(wav),
+              "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", f"volume={g}dB,alimiter=limit=0.75:level=false",
+              "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", fix], timeout=1200, mem_limit_mb=3000)
+    os.replace(fix, mp4)
+    return g
+
+
 def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=1080, subtitle_style=DEFAULT_SUB_STYLE):
     """戻り値: dict(書き出しの情報)"""
     os.makedirs(work, exist_ok=True)
     by = {c["idx"]: c for c in clips}
     segs = edl["segments"]
-    w, h = canvas_for(clips, segs, short)
+    st = styles.get(edl.get("style"))
+    xd = st["xfade"] or XFADE_SEC
+    w, h = canvas_for(clips, segs, short, st["orientation"])
     parts, lst, t, timeline = [], [], 0.0, []
     seg_fr = [segment_frames(by[s["clip"]], s) for s in segs]
     expo = [exposure_gamma(fr) for fr in seg_fr]
     match = match_gammas([segment_edges(fr) for fr in seg_fr], expo)
-    xf = dissolve_after(segs)
+    xf = dissolve_after(segs, st["dissolve"], xd)
     for i, s in enumerate(segs):
         p = os.path.join(work, f"seg{i:03d}.mp4")
         s["exposure_gamma"] = round(expo[i] * match[i], 3)
@@ -281,12 +342,12 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
         s["dissolve_out"] = xf[i]
         _segment(by[s["clip"]]["path"], s, w, h, p, fade_in=0.6 if i == 0 else 0.0,
                  fade_out=1.2 if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"], ken_burns=s["ken_burns"],
-                 tail=XFADE_SEC if xf[i] else 0.0)
+                 tail=xd if xf[i] else 0.0)
         parts.append(p)
         timeline.append((t, t + s["dur"]))
         t += s["dur"]
     total = t
-    lst = [f"file '{os.path.abspath(p)}'" for p in join_with_dissolves(parts, [s["dur"] for s in segs], xf, os.path.join(work, "x"))]
+    lst = [f"file '{os.path.abspath(p)}'" for p in join_with_dissolves(parts, [s["dur"] for s in segs], xf, os.path.join(work, "x"), xd)]
     with open(os.path.join(work, "concat.txt"), "w") as f:
         f.write("\n".join(lst) + "\n")
     video = os.path.join(work, "video.mp4")
@@ -298,7 +359,7 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     orig = np.zeros((n, 2), np.float32)
     duck = np.ones(n)
     for k, ((a, b), s) in enumerate(zip(timeline, segs)):
-        tail = XFADE_SEC if xf[k] else 0.0                     # 章の境目では、元の音も映像と同じ長さで重ねて入れ替える
+        tail = xd if xf[k] else 0.0                     # 章の境目では、元の音も映像と同じ長さで重ねて入れ替える
         x = _audio(by[s["clip"]]["path"], s["start"], s["dur"] + tail) if by[s["clip"]]["has_audio"] \
             else np.zeros((int(round((s["dur"] + tail) * sr)), 2))
         i0 = int(round(a * sr))
@@ -309,7 +370,7 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
         g = 10 ** ((target - level) / 20) if level > -70 else 0.0
         g = min(g, 10.0)
         env = _ramp(len(x), sr)
-        kk = min(len(x), int(XFADE_SEC * sr))
+        kk = min(len(x), int(xd * sr))
         if tail and kk:
             env[-kk:] = np.minimum(env[-kk:], np.linspace(1, 0, kk))
         if k and xf[k - 1] and kk:
@@ -329,6 +390,7 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     m[-fo:] *= np.linspace(1, 0, fo)[:, None]                  # 終わりはフェードアウト
     mix = m * duck[:, None] + orig
     mix, norm = normalize_loudness(mix, sr, work)
+    mix = limit_peaks(mix, sr)
     wav = os.path.join(work, "mix.f32")
     mix.astype(np.float32).tofile(wav)
     # 字幕: 採用した区間の会話だけ(元の動画の時刻 → 完成動画の時刻)
@@ -363,7 +425,8 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
               "-i", os.path.abspath(wav), *vf, "-af", "alimiter=limit=0.75:level=false",
               "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
               "-movflags", "+faststart", "-shortest", tmp], timeout=1200, mem_limit_mb=3000, cwd=work if ass else None)
+    tp_fix = _keep_true_peak(tmp, wav, sr)
     os.replace(tmp, out)
-    return {"size": [w, h], "duration": round(total, 3), "segments": len(segs), "subtitles": bool(ass), "loudness": norm,
+    return {"size": [w, h], "duration": round(total, 3), "segments": len(segs), "subtitles": bool(ass), "loudness": norm, "true_peak_fix_db": tp_fix,
             "subtitle_sentences_dropped_low_confidence": sub_dropped,
             "subtitle_events": [(round(e["s"], 2), round(e["e"], 2), "/".join(e["lines"])) for e in (evs if subtitles_on else [])]}

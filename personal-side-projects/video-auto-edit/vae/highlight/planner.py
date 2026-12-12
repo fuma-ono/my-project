@@ -5,6 +5,7 @@
 """
 import numpy as np
 
+from . import styles
 from .analyze import CATEGORIES, FPS
 
 CAT_WEIGHT = {"scenery": 1.0, "night": 1.0, "food": 0.9, "people": 0.9, "water": 0.9, "animal": 0.9,
@@ -49,8 +50,10 @@ def clip_usable_share(c):
     return 1.0 - sum(frame_unusable(f) for f in fr) / max(1, len(fr))
 
 
-def frame_scores(clips):
-    """すべての動画のフレームを同じ基準で採点する(動画どうしを比べるため、全体で標準化)"""
+def frame_scores(clips, boost=None, face_boost=0.0):
+    """すべての動画のフレームを同じ基準で採点する(動画どうしを比べるため、全体で標準化)。
+    boost: 編集スタイルが重視する場面の種類への加点(ペットなら動物)、face_boost: 人の顔への加点"""
+    boost = boost or {}
     allf = [f for c in clips for f in c["frames"]]
     sharp = _z([np.log1p(f["sharp"]) for f in allf])
     appeal = _z([f["appeal"] for f in allf])
@@ -67,9 +70,9 @@ def frame_scores(clips):
                 q -= pen * (SHARP_MOTION_FACTOR if f["sharp"] >= SHAKE_SHARP else 1.0)
             interest = 0.9 * appeal[k]
             top = max(f["cat"], key=f["cat"].get)
-            interest += 0.6 * CAT_WEIGHT.get(top, 0.6)
+            interest += 0.6 * CAT_WEIGHT.get(top, 0.6) + sum(b * f["cat"].get(k, 0.0) for k, b in boost.items())
             if f["faces"]:
-                interest += 0.4 + min(0.6, f["face_area"] * 12)    # 人の表情は思い出の中心
+                interest += 0.4 + min(0.6, f["face_area"] * 12) + face_boost    # 人の表情は思い出の中心
             if f["loud"] - med_loud > 8:
                 interest += 0.3                              # 歓声・笑い声などの盛り上がり(音の山)
             # 鮮明でも地面ばかりの映像は、思い出の見どころにならない。場面の種類の判定(人・自然など)が付いても下げる(Q-17)
@@ -374,10 +377,18 @@ def snap_to_beats(chosen, clips, beat):
             c["dur"] = round(c["end"] - c["start"], 3)
 
 
-def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93, mmr_lambda=0.75):
-    """EDL を作る。target(秒)を省くと素材から決める。beat(秒)を渡すと区間の長さを拍の倍数にそろえる"""
-    frame_scores(clips)
-    cands = candidates(clips)
+def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93, mmr_lambda=0.75, style=None):
+    """EDL を作る。target(秒)を省くと素材から決める。beat(秒)を渡すと区間の長さを拍の倍数にそろえる。
+    style: 目的別の編集スタイル(styles.STYLES の名前。省くと Vlog)"""
+    st = dict(styles.get(style))
+    st["sec_per_cut"] = st["sec_per_cut"] or MIN_SEC_PER_CUT
+    st["weak_sec"] = st["weak_sec"] or WEAK_REP_SEC
+    fill_min = FILL_MIN_SCORE if st.get("fill_min") is None else st["fill_min"]
+    style = style if style in styles.STYLES else styles.DEFAULT
+    if mood is None and st["mood"]:
+        mood = st["mood"]
+    frame_scores(clips, st["boost"], st["face_boost"])
+    cands = candidates(clips, max_len=st["cand_max"]) if st.get("cand_max") else candidates(clips)
     reasons = {}
     warning = None
     # 0) 映像として使えない動画を、動画ごと除外する(Q-03)。以前は「各動画から必ず 1 区間を残す」だったため、
@@ -432,30 +443,37 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
             reasons[id(c)] = f"除外: {dup['name']} の {dup['start']:.1f}秒 とほぼ同じ場面(評価の高い方を使用)"
         else:
             uniq.append(c)
-    # 3) 長さの決定: 良い素材の量に応じて 15〜75 秒
+    # 2b) スタイルの区間の長さの上限(SNS はテンポよく 3 秒まで)。会話の区間は切らない
+    by_idx = {c["idx"]: c for c in clips}
+    if st["max_cut"]:
+        for c in uniq:
+            if not c["speech"] and c["end"] - c["start"] > st["max_cut"] + 1e-3:
+                _trim_to_best(c, st["max_cut"], by_idx)
+                reasons[id(c)] = f"{styles.get(style)['label']}のテンポに合わせて {st['max_cut']:.1f} 秒に短縮"
+    # 3) 長さの決定: 良い素材の量に応じて(Vlog は 15〜75 秒。スタイルごとに変える)
     material = sum(c["end"] - c["start"] for c in uniq)
     if target is None:
-        target = float(np.clip(10 + 0.3 * material, 15, 75))
+        a_, b_, lo_, hi_ = st["target"]
+        target = float(np.clip(a_ + b_ * material, lo_, hi_))
     # 4) 選択: 使える動画のすべてから少なくとも1区間(撮った素材を無意味に捨てない)→ 残りを評価と多様性(MMR)で
     chosen = []
     by_clip = {}
     for c in uniq:
         by_clip.setdefault(c["clip"], []).append(c)
-    by_idx = {c["idx"]: c for c in clips}
     for k, cs in by_clip.items():
         best = max(cs, key=lambda c: c["score"])
         chosen.append(best)
         reasons[id(best)] = f"採用: この動画で最も評価の高い場面({best['cat_ja']})"
         # 撮った素材として残すが、見どころの少ない動画は短く見せ、空いた時間を良い場面に回す(Q-15。Owner の比較で「庭 2 秒」を選んだ、C-03)
-        if best["score"] < WEAK_REP and not best["speech"] and best["end"] - best["start"] > WEAK_REP_SEC + 1e-3:
-            _trim_to_best(best, WEAK_REP_SEC, by_idx)
-            reasons[id(best)] += f"。見どころが少ないため {WEAK_REP_SEC:.1f} 秒に短縮"
+        if best["score"] < WEAK_REP and not best["speech"] and best["end"] - best["start"] > st["weak_sec"] + 1e-3:
+            _trim_to_best(best, st["weak_sec"], by_idx)
+            reasons[id(best)] += f"。見どころが少ないため {st['weak_sec']:.1f} 秒に短縮"
     total = sum(c["end"] - c["start"] for c in chosen)
     rest = [c for c in uniq if c not in chosen]
     while rest and total < target:
         # 長さを埋めるためだけの追加は、評価の下限(FILL_MIN_SCORE)を満たすものに限る。ただし、完成が最低の長さ(MIN_OUTPUT_SEC)に
         # 満たないうちは、評価が低くても足す(短すぎる動画より、少し質の落ちる場面を含む動画のほうが良い)
-        pool = [c for c in rest if c["score"] >= FILL_MIN_SCORE or total < MIN_OUTPUT_SEC]
+        pool = [c for c in rest if c["score"] >= fill_min or total < MIN_OUTPUT_SEC]
         # 目標の長さに近いときは、大きく超える区間を足さない(足した後に他の区間を削ることになる。Q-09)
         if total >= FILL_NEAR * target:
             pool = [c for c in pool if total + (c["end"] - c["start"]) <= FILL_OVER * target]
@@ -468,13 +486,13 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
         rest.remove(nxt)
         chosen.append(nxt)
         total += nxt["end"] - nxt["start"]
-        reasons[id(nxt)] = f"採用: 評価が高く、他と違う場面({nxt['cat_ja']})" if nxt["score"] >= FILL_MIN_SCORE else \
+        reasons[id(nxt)] = f"採用: 評価が高く、他と違う場面({nxt['cat_ja']})" if nxt["score"] >= fill_min else \
             f"採用: 完成が短すぎるため、評価は低いが足した({nxt['cat_ja']})"
     # 4b) 各動画の代表だけで長さが埋まり、それより良い場面が入らないとき: 評価の低い代表(会話なし)を最短まで縮めて場所を空け、
     #     良い場面を足す。1 つの平凡な場面を長く見せるより、良い場面を 1 つ多く見せる(Q-12。Owner の比較で「庭 2 秒 + 自撮りもう 1 場面」を選んだ、C-03)
-    max_seg0 = max(len(by_clip), int(target / MIN_SEC_PER_CUT))
+    max_seg0 = max(len(by_clip), int(target / st["sec_per_cut"]))
     for x in sorted(rest, key=lambda c: -c["score"]):
-        if x["score"] < FILL_MIN_SCORE or len(chosen) >= max_seg0:
+        if x["score"] < fill_min or len(chosen) >= max_seg0:
             break
         xd = x["end"] - x["start"]
         need = total + xd - (SHRINK_OVER * target - 0.05)    # 少し余裕を持たせる(後の全体の短縮が働かないように)
@@ -498,14 +516,18 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
         total += xd
         reasons[id(x)] = f"採用: 評価の低い場面を短くして足した、より良い場面({x['cat_ja']})"
     chosen = merge_adjacent(chosen, reasons)
+    if st["max_cut"]:                                              # つないだ区間も、スタイルの長さの上限に収める
+        for c in chosen:
+            if not c["speech"] and c["end"] - c["start"] > st["max_cut"] + 1e-3:
+                _trim_to_best(c, st["max_cut"], by_idx)
     total = sum(c["end"] - c["start"] for c in chosen)
     rest = [c for c in rest if c not in chosen]
     for c in rest:
-        reasons.setdefault(id(c), "不採用: 評価が低く、長さを埋めるためだけには使わない" if c["score"] < FILL_MIN_SCORE else "不採用: 長さの上限に収まらない(評価が下位)")
+        reasons.setdefault(id(c), "不採用: 評価が低く、長さを埋めるためだけには使わない" if c["score"] < fill_min else "不採用: 長さの上限に収まらない(評価が下位)")
     # 長すぎるとき: 評価の低いものから落とす(各動画の代表は残す)
     reps = {max(cs, key=lambda c: c["score"])["clip"]: max(cs, key=lambda c: c["score"]) for cs in by_clip.values()}
     # 切れ目が多すぎないように: 区間1つあたり平均 3 秒以上になる数まで(各動画の代表は残す)
-    max_seg = max(len(reps), int(target / MIN_SEC_PER_CUT))
+    max_seg = max(len(reps), int(target / st["sec_per_cut"]))
     while len(chosen) > max_seg:
         worst = min((c for c in chosen if reps.get(c["clip"]) is not c), key=lambda c: c["score"], default=None)
         if worst is None:
@@ -577,7 +599,7 @@ def plan(clips, target=None, mood=None, beat=None, min_score=-0.8, dup_sim=0.93,
     edl = [{k: v for k, v in c.items() if k != "emb"} | {"reason": reasons.get(id(c), "")} for c in chosen]
     rejected = [{k: v for k, v in c.items() if k != "emb"} | {"reason": reasons.get(id(c), "")}
                 for c in cands if c not in chosen]
-    return {"target_sec": round(target, 2), "material_good_sec": round(material, 2), "mood": mood, "warning": warning,
+    return {"target_sec": round(target, 2), "material_good_sec": round(material, 2), "mood": mood, "warning": warning, "style": style,
             "clips_excluded_unusable": sorted(bad_clips),
             "total_sec": round(sum(c["dur"] for c in chosen), 2), "segments": edl, "rejected": rejected,
             "n_candidates": len(cands)}
