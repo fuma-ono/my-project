@@ -725,3 +725,19 @@ def test_still_picture_slowly_zooms_in_and_moving_footage_does_not(tmp_path):
     assert np.abs(frame(plain, 0) - frame(plain, 59)).mean() < 1.0        # そのままでは止まっている
     assert np.abs(frame(zoomed, 0) - frame(zoomed, 59)).mean() > 3.0      # 寄っていくので、画が変わる
     assert np.abs(frame(zoomed, 0) - frame(plain, 0)).mean() < 3.0        # 始まりは元の画のまま
+
+
+def test_finished_audio_is_brought_to_the_target_loudness(tmp_path):
+    """BGM だけの動画は -21 LUFS 前後で、他の動画より小さく聞こえた。完成の音全体を目標の大きさ(-16 LUFS)にそろえる"""
+    from vae import audio
+    sr = 48000
+    t = np.arange(sr * 4) / sr
+    quiet = (0.05 * np.sin(2 * np.pi * 330 * t))[:, None].repeat(2, 1).astype(np.float32)
+    out, info = hrender.normalize_loudness(quiet, sr, str(tmp_path))
+    p = str(tmp_path / "out.wav")
+    audio.write_wav(p, out, sr)
+    lufs, _ = audio.integrated_lufs(p)
+    assert info["gain_db"] > 0 and abs(lufs - hrender.LUFS_MUSIC) < 0.5
+    silent = np.zeros((sr * 2, 2), np.float32)                             # 音の無い動画は持ち上げない
+    out2, info2 = hrender.normalize_loudness(silent, sr, str(tmp_path))
+    assert info2["gain_db"] == 0.0 and not out2.any()

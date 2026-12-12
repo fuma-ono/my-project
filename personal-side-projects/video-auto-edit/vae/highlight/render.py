@@ -8,7 +8,9 @@ from .. import proc, subtitles
 from . import music
 
 FPS = 30
-LUFS_MUSIC = -16.0
+LUFS_MUSIC = -16.0           # 完成動画の音の大きさの目標(統合ラウドネス)。SNS・動画サービスの目安に合わせる
+NORM_MAX_GAIN_DB = 12.0      # 音の大きさをそろえるときの増減の上限(ほぼ無音の動画を大きく持ち上げない)
+# 書き出しのリミッターの上限(0.75 ≒ -2.5 dBFS)。0.84 では、音の大きさをそろえた後に標本の間のピーク(True Peak)が -0.8 dBTP まで出た
 SUB_MIN_CONF = 0.70          # 字幕にする文(Whisper の区切り)の、語の確信度の平均の下限。間違った字幕より、字幕なしを選ぶ
 SUB_MIN_WORD = 0.10          # 1語でもこれを下回る文は出さない
 SUB_MIN_SEC = 0.70           # これより短い文(相づち・単語の途中で切れた断片)は出さない
@@ -200,6 +202,19 @@ def _ramp(n, sr, a=0.02):
     return g
 
 
+def normalize_loudness(mix, sr, work, target=LUFS_MUSIC, max_gain=NORM_MAX_GAIN_DB):
+    """完成の音全体を、目標の統合ラウドネスにそろえる(BGM だけの動画は -21 LUFS 前後で、他の動画より小さく聞こえた)。
+    ピークは書き出しのリミッターで抑える"""
+    from .. import audio
+    p = os.path.join(work, "mix_measure.wav")
+    audio.write_wav(p, mix.astype(np.float32), sr)
+    lufs, _ = audio.integrated_lufs(p)
+    if lufs is None or not np.isfinite(lufs) or lufs <= -69.0:           # 無音(ebur128 は -70 を返す)
+        return mix, {"lufs_before": lufs, "gain_db": 0.0}
+    g = float(np.clip(target - lufs, -max_gain, max_gain))
+    return (mix * 10 ** (g / 20)).astype(np.float32), {"lufs_before": round(lufs, 1), "gain_db": round(g, 1)}
+
+
 def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=1080, subtitle_style=DEFAULT_SUB_STYLE):
     """戻り値: dict(書き出しの情報)"""
     os.makedirs(work, exist_ok=True)
@@ -253,6 +268,7 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     fo = int(min(2.0, total / 4) * sr)
     m[-fo:] *= np.linspace(1, 0, fo)[:, None]                  # 終わりはフェードアウト
     mix = m * duck[:, None] + orig
+    mix, norm = normalize_loudness(mix, sr, work)
     wav = os.path.join(work, "mix.f32")
     mix.astype(np.float32).tofile(wav)
     # 字幕: 採用した区間の会話だけ(元の動画の時刻 → 完成動画の時刻)
@@ -284,10 +300,10 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     vf = ["-vf", "ass=subs.ass"] if ass else []
     tmp = os.path.abspath(out) + ".part.mp4"
     proc.run(["ffmpeg", "-y", "-v", "error", "-i", os.path.abspath(video), "-f", "f32le", "-ar", str(sr), "-ac", "2",
-              "-i", os.path.abspath(wav), *vf, "-af", "alimiter=limit=0.84:level=false",
+              "-i", os.path.abspath(wav), *vf, "-af", "alimiter=limit=0.75:level=false",
               "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
               "-movflags", "+faststart", "-shortest", tmp], timeout=1200, mem_limit_mb=3000, cwd=work if ass else None)
     os.replace(tmp, out)
-    return {"size": [w, h], "duration": round(total, 3), "segments": len(segs), "subtitles": bool(ass),
+    return {"size": [w, h], "duration": round(total, 3), "segments": len(segs), "subtitles": bool(ass), "loudness": norm,
             "subtitle_sentences_dropped_low_confidence": sub_dropped,
             "subtitle_events": [(round(e["s"], 2), round(e["e"], 2), "/".join(e["lines"])) for e in (evs if subtitles_on else [])]}
