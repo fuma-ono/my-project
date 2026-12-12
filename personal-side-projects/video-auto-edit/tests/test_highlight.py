@@ -700,3 +700,28 @@ def test_a_clip_with_little_to_show_is_kept_short(monkeypatch):
     assert len(seg) == 1                                                   # 撮った素材として残す
     assert seg[0]["end"] - seg[0]["start"] <= planner.WEAK_REP_SEC + 1e-6
     assert any(s["end"] - s["start"] > planner.MIN_CUT_SEC + 1e-6 for s in edl["segments"] if s["clip"] != 2)
+
+
+def test_still_picture_slowly_zooms_in_and_moving_footage_does_not(tmp_path):
+    """止まった画をそのまま映すと、動画が止まったように見える(Q-08・Q-13)。ゆっくり寄って画に動きを付ける(Ken Burns)"""
+    import subprocess
+    still = [{"motion": 0.0}] * 6
+    moving = [{"motion": 20.0}] * 6
+    assert hrender.wants_ken_burns(still, 3.0) and not hrender.wants_ken_burns(moving, 3.0)
+    assert not hrender.wants_ken_burns(still, 1.0)                         # 短すぎる区間には使わない
+    src = str(tmp_path / "still.mp4")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:d=3:r=30,trim=end_frame=1,loop=89:1",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", src], check=True)
+
+    def frame(path, i):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", f"select=eq(n\\,{i}),scale=80:45,format=gray",
+                              "-frames:v", "1", "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+        return np.frombuffer(raw, np.uint8).astype(float)
+
+    seg = {"start": 0.0, "end": 2.0, "dur": 2.0}
+    plain, zoomed = str(tmp_path / "plain.mp4"), str(tmp_path / "zoomed.mp4")
+    hrender._segment(src, seg, 320, 180, plain)
+    hrender._segment(src, seg, 320, 180, zoomed, ken_burns=True)
+    assert np.abs(frame(plain, 0) - frame(plain, 59)).mean() < 1.0        # そのままでは止まっている
+    assert np.abs(frame(zoomed, 0) - frame(zoomed, 59)).mean() > 3.0      # 寄っていくので、画が変わる
+    assert np.abs(frame(zoomed, 0) - frame(plain, 0)).mean() < 3.0        # 始まりは元の画のまま

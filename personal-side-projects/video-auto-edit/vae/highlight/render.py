@@ -140,17 +140,37 @@ def segment_frames(clip, s):
     return clip["frames"][ia:ib]
 
 
-def _segment(src, s, w, h, out, fade_in=0.0, fade_out=0.0, gamma=1.0):
+KB_MOTION = 1.0              # 区間のフレームの動きの中央値がこれ未満(ほぼ止まった画)なら、ゆっくり寄る(Ken Burns)
+KB_MIN_SEC = 1.5             # これより短い区間には使わない
+KB_ZOOM = 0.06               # 区間の終わりまでに寄る割合(6%。気づかない程度に、画が止まって見えないように)
+
+
+def wants_ken_burns(frames, dur):
+    """止まった画(写真・三脚の映像・動きの止まった場面)は、そのままだと動画が止まったように見える(Q-08・Q-13)。
+    ゆっくり寄って、画に動きを付ける。動いている映像には使わない"""
+    if dur < KB_MIN_SEC or not frames:
+        return False
+    return float(np.median([f["motion"] for f in frames])) < KB_MOTION
+
+
+def ken_burns_filter(w, h, n, zoom=KB_ZOOM):
+    """中央に向かってゆっくり寄る。2 倍に拡大してから寄せ、1 画素ずつのがたつきを抑える"""
+    return (f"scale={2 * w}:{2 * h},zoompan=z='1+{zoom}*on/{max(1, n - 1)}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+            f":d=1:s={w}x{h}:fps={FPS}")
+
+
+def _segment(src, s, w, h, out, fade_in=0.0, fade_out=0.0, gamma=1.0, ken_burns=False):
     """1区間を切り出して、大きさ・fps・色をそろえた中間ファイル(映像のみ)を作る"""
+    n = int(round(s["dur"] * FPS))
     expo = f"eq=gamma={gamma:.3f}," if gamma and abs(gamma - 1.0) > 1e-3 else ""
+    kb = f"{ken_burns_filter(w, h, n)}," if ken_burns else ""
     vf = (f"{expo}split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,eq=brightness=-0.08[bg];"
           f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,"
-          f"fps={FPS},eq=saturation=1.08:contrast=1.03,format=yuv420p")
+          f"fps={FPS},{kb}eq=saturation=1.08:contrast=1.03,format=yuv420p")
     if fade_in:
         vf += f",fade=t=in:st=0:d={fade_in}"
     if fade_out:
         vf += f",fade=t=out:st={max(0.0, s['dur'] - fade_out):.3f}:d={fade_out}"
-    n = int(round(s["dur"] * FPS))
     proc.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{s['start']:.3f}", "-i", src, "-t", f"{s['dur'] + 0.5:.3f}",
               "-filter_complex", vf, "-frames:v", str(n), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
               "-r", str(FPS), out], timeout=600, mem_limit_mb=3000)
@@ -194,8 +214,9 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
         p = os.path.join(work, f"seg{i:03d}.mp4")
         s["exposure_gamma"] = round(expo[i] * match[i], 3)
         s["match_gamma"] = match[i]
+        s["ken_burns"] = wants_ken_burns(seg_fr[i], s["dur"])
         _segment(by[s["clip"]]["path"], s, w, h, p, fade_in=0.6 if i == 0 else 0.0,
-                 fade_out=1.2 if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"])
+                 fade_out=1.2 if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"], ken_burns=s["ken_burns"])
         lst.append(f"file '{os.path.abspath(p)}'")
         timeline.append((t, t + s["dur"]))
         t += s["dur"]
