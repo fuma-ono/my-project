@@ -741,3 +741,34 @@ def test_finished_audio_is_brought_to_the_target_loudness(tmp_path):
     silent = np.zeros((sr * 2, 2), np.float32)                             # 音の無い動画は持ち上げない
     out2, info2 = hrender.normalize_loudness(silent, sr, str(tmp_path))
     assert info2["gain_db"] == 0.0 and not out2.any()
+
+
+def test_scenes_shot_far_apart_are_joined_with_a_short_dissolve(tmp_path):
+    """撮影の時間が離れた場面(章)の境目だけ、短いディゾルブでつなぐ(Q-21)。同じ章の中はハードカット。完成の長さは変わらない"""
+    import subprocess
+    segs = [{"dur": 2.0, "chapter": 0}, {"dur": 2.0, "chapter": 0}, {"dur": 2.0, "chapter": 1}, {"dur": 0.6, "chapter": 2}]
+    assert hrender.dissolve_after(segs) == [False, True, False, False]   # 短すぎる区間との境目は切り替えのまま
+    srcs = []
+    for name, color in [("red", "red"), ("blue", "blue")]:
+        p = str(tmp_path / f"{name}.mp4")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={color}:s=320x180:d=3:r=30",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", p], check=True)
+        srcs.append(p)
+    a, b = str(tmp_path / "a.mp4"), str(tmp_path / "b.mp4")
+    seg = {"start": 0.0, "end": 2.0, "dur": 2.0}
+    hrender._segment(srcs[0], seg, 320, 180, a, tail=hrender.XFADE_SEC)
+    hrender._segment(srcs[1], seg, 320, 180, b)
+    files = hrender.join_with_dissolves([a, b], [2.0, 2.0], [True, False], str(tmp_path / "x"))
+    assert len(files) == 1
+
+    def red_minus_blue(i):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", files[0], "-vf", f"select=eq(n\\,{i}),scale=8:8,format=rgb24",
+                              "-frames:v", "1", "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+        px = np.frombuffer(raw, np.uint8).reshape(-1, 3).astype(float)
+        return px[:, 0].mean() - px[:, 2].mean()
+
+    n = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
+                            "stream=nb_read_frames", "-of", "csv=p=0", files[0]], check=True, capture_output=True, text=True).stdout)
+    assert n == 120                                                        # 2 秒 + 2 秒のまま
+    assert red_minus_blue(50) > 150 and red_minus_blue(110) < -150         # 前は赤、後は青
+    assert abs(red_minus_blue(67)) < 80                                    # 境目の少し後は、2 つが混ざっている

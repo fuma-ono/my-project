@@ -29,7 +29,7 @@ HUMAN_ONLY = {"understanding": "映像の内容を正しく理解して選んで
 EFFECT_CAPABILITIES = {
     "ハードカット": True, "拍に合わせたカット": True, "冒頭のフェードイン": True, "終わりのフェードアウト": True,
     "BGM のダッキング(会話のとき下げる)": True, "縦横のちがいをぼかした背景で埋める": True,
-    "クロスフェード・ディゾルブ": False, "J カット・L カット(音を先行・遅延)": False, "ズーム・パン(Ken Burns)": True,
+    "クロスフェード・ディゾルブ": True, "J カット・L カット(音を先行・遅延)": False, "ズーム・パン(Ken Burns)": True,
     "スロー・速度変化": False, "タイトル・テロップ(字幕以外)": False, "色の統一(カラーマッチ)": False,
     "手ブレ補正": False, "拍に乗せた場面転換の演出(フラッシュ等)": False,
 }

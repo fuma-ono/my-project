@@ -142,6 +142,51 @@ def segment_frames(clip, s):
     return clip["frames"][ia:ib]
 
 
+# Q-21(2026-12-12): 撮影の時間が離れた場面(章)の境目だけ、短いディゾルブでつなぐ。同じ章の中は拍に乗せたハードカットのまま
+XFADE_SEC = 0.5              # 章の境目のディゾルブの長さ(前の区間の続きを、次の区間の頭に重ねる。完成の長さは変わらない)
+
+
+def dissolve_after(segs):
+    """区間 i の後に、章の境目のディゾルブを入れるか(区間 i と i+1 の章が違い、どちらも十分に長いとき)"""
+    out = []
+    for a, b in zip(segs, segs[1:]):
+        out.append(a.get("chapter", 0) != b.get("chapter", 0) and min(a["dur"], b["dur"]) >= 2 * XFADE_SEC)
+    return out + [False]
+
+
+def join_with_dissolves(parts, durs, xf_after, out, d=XFADE_SEC):
+    """parts: 区間ごとの中間ファイル(xf_after[i] のとき、区間 i は d 秒長く書き出してある)。
+    ディゾルブでつながる区間をまとめて 1 つに書き出し直す。戻り値: concat に渡すファイルの一覧"""
+    runs, cur = [], [0]
+    for i in range(1, len(parts)):
+        if xf_after[i - 1]:
+            cur.append(i)
+        else:
+            runs.append(cur)
+            cur = [i]
+    runs.append(cur)
+    files = []
+    for r in runs:
+        if len(r) == 1:
+            files.append(parts[r[0]])
+            continue
+        ins, fc, prev, off = [], [], "[0:v]", 0.0
+        for j, i in enumerate(r):
+            ins += ["-i", parts[i]]
+        for j in range(1, len(r)):
+            off += durs[r[j - 1]]
+            lab = f"[x{j}]"
+            fc.append(f"{prev}[{j}:v]xfade=transition=fade:duration={d}:offset={off:.3f}{lab}")
+            prev = lab
+        o = os.path.join(os.path.dirname(out), f"run{r[0]:03d}.mp4")
+        n = int(round(sum(durs[i] for i in r) * FPS))
+        proc.run(["ffmpeg", "-y", "-v", "error", *ins, "-filter_complex", ";".join(fc), "-map", prev, "-frames:v", str(n),
+                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-r", str(FPS), o],
+                 timeout=600, mem_limit_mb=3000)
+        files.append(o)
+    return files
+
+
 KB_MOTION = 1.0              # 区間のフレームの動きの中央値がこれ未満(ほぼ止まった画)なら、ゆっくり寄る(Ken Burns)
 KB_MIN_SEC = 1.5             # これより短い区間には使わない
 KB_ZOOM = 0.06               # 区間の終わりまでに寄る割合(6%。気づかない程度に、画が止まって見えないように)
@@ -161,19 +206,21 @@ def ken_burns_filter(w, h, n, zoom=KB_ZOOM):
             f":d=1:s={w}x{h}:fps={FPS}")
 
 
-def _segment(src, s, w, h, out, fade_in=0.0, fade_out=0.0, gamma=1.0, ken_burns=False):
-    """1区間を切り出して、大きさ・fps・色をそろえた中間ファイル(映像のみ)を作る"""
-    n = int(round(s["dur"] * FPS))
+def _segment(src, s, w, h, out, fade_in=0.0, fade_out=0.0, gamma=1.0, ken_burns=False, tail=0.0):
+    """1区間を切り出して、大きさ・fps・色をそろえた中間ファイル(映像のみ)を作る。
+    tail: 次の区間へのディゾルブのために、区間の後ろに足す秒数(元の動画が足りなければ最後のコマを伸ばす)"""
+    n = int(round((s["dur"] + tail) * FPS))
     expo = f"eq=gamma={gamma:.3f}," if gamma and abs(gamma - 1.0) > 1e-3 else ""
     kb = f"{ken_burns_filter(w, h, n)}," if ken_burns else ""
+    pad = f"tpad=stop_mode=clone:stop_duration={tail:.3f}," if tail else ""
     vf = (f"{expo}split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,eq=brightness=-0.08[bg];"
           f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,"
-          f"fps={FPS},{kb}eq=saturation=1.08:contrast=1.03,format=yuv420p")
+          f"fps={FPS},{pad}{kb}eq=saturation=1.08:contrast=1.03,format=yuv420p")
     if fade_in:
         vf += f",fade=t=in:st=0:d={fade_in}"
     if fade_out:
         vf += f",fade=t=out:st={max(0.0, s['dur'] - fade_out):.3f}:d={fade_out}"
-    proc.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{s['start']:.3f}", "-i", src, "-t", f"{s['dur'] + 0.5:.3f}",
+    proc.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{s['start']:.3f}", "-i", src, "-t", f"{s['dur'] + tail + 0.5:.3f}",
               "-filter_complex", vf, "-frames:v", str(n), "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "17",
               "-r", str(FPS), out], timeout=600, mem_limit_mb=3000)
     return n
@@ -225,17 +272,21 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     seg_fr = [segment_frames(by[s["clip"]], s) for s in segs]
     expo = [exposure_gamma(fr) for fr in seg_fr]
     match = match_gammas([segment_edges(fr) for fr in seg_fr], expo)
+    xf = dissolve_after(segs)
     for i, s in enumerate(segs):
         p = os.path.join(work, f"seg{i:03d}.mp4")
         s["exposure_gamma"] = round(expo[i] * match[i], 3)
         s["match_gamma"] = match[i]
         s["ken_burns"] = wants_ken_burns(seg_fr[i], s["dur"])
+        s["dissolve_out"] = xf[i]
         _segment(by[s["clip"]]["path"], s, w, h, p, fade_in=0.6 if i == 0 else 0.0,
-                 fade_out=1.2 if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"], ken_burns=s["ken_burns"])
-        lst.append(f"file '{os.path.abspath(p)}'")
+                 fade_out=1.2 if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"], ken_burns=s["ken_burns"],
+                 tail=XFADE_SEC if xf[i] else 0.0)
+        parts.append(p)
         timeline.append((t, t + s["dur"]))
         t += s["dur"]
     total = t
+    lst = [f"file '{os.path.abspath(p)}'" for p in join_with_dissolves(parts, [s["dur"] for s in segs], xf, os.path.join(work, "x"))]
     with open(os.path.join(work, "concat.txt"), "w") as f:
         f.write("\n".join(lst) + "\n")
     video = os.path.join(work, "video.mp4")
@@ -246,17 +297,26 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     n = int(round(total * sr))
     orig = np.zeros((n, 2), np.float32)
     duck = np.ones(n)
-    for (a, b), s in zip(timeline, segs):
-        x = _audio(by[s["clip"]]["path"], s["start"], s["dur"]) if by[s["clip"]]["has_audio"] else np.zeros((int(round(s["dur"] * sr)), 2))
+    for k, ((a, b), s) in enumerate(zip(timeline, segs)):
+        tail = XFADE_SEC if xf[k] else 0.0                     # 章の境目では、元の音も映像と同じ長さで重ねて入れ替える
+        x = _audio(by[s["clip"]]["path"], s["start"], s["dur"] + tail) if by[s["clip"]]["has_audio"] \
+            else np.zeros((int(round((s["dur"] + tail) * sr)), 2))
         i0 = int(round(a * sr))
+        nd = int(round(s["dur"] * sr))
+        level = _rms_db(x[:nd])
         x = x[:max(0, min(len(x), n - i0))]
-        level = _rms_db(x)
         target = -20.0 if s["speech"] else -34.0               # 会話ははっきり、環境音は小さく残す
         g = 10 ** ((target - level) / 20) if level > -70 else 0.0
         g = min(g, 10.0)
-        orig[i0:i0 + len(x)] += (x * g * _ramp(len(x), sr)[:, None]).astype(np.float32)
+        env = _ramp(len(x), sr)
+        kk = min(len(x), int(XFADE_SEC * sr))
+        if tail and kk:
+            env[-kk:] = np.minimum(env[-kk:], np.linspace(1, 0, kk))
+        if k and xf[k - 1] and kk:
+            env[:kk] = np.minimum(env[:kk], np.linspace(0, 1, kk))
+        orig[i0:i0 + len(x)] += (x * g * env[:, None]).astype(np.float32)
         if s["speech"]:
-            duck[i0:i0 + len(x)] = 10 ** (-12 / 20)            # 会話の間は BGM を 12dB 下げる
+            duck[i0:i0 + min(len(x), nd)] = 10 ** (-12 / 20)   # 会話の間は BGM を 12dB 下げる
     k = int(0.3 * sr)                                          # 下げ・戻しを滑らかに
     duck = np.convolve(duck, np.ones(k) / k, mode="same")
     if music_track is None:
