@@ -132,13 +132,15 @@ def load_set(set_id, synth_dir=None):
 
 
 def analyze_all(files, model, cache):
-    """素材ごとの解析(キャッシュあり)。キャッシュの鍵: パス・サイズ・更新日時・文字起こしのモデル"""
+    """素材ごとの解析(キャッシュあり)。キャッシュの鍵: パス・サイズ・更新日時・文字起こしのモデル・解析の版・場面の分類の文言"""
     from vae import vad
     from vae.highlight import analyze as an
     clips, analyzer, t_model = [], None, 0.0
+    # 解析の版や場面の分類の文言が変わったら、古い解析を使わない
+    prompts = hashlib.sha256(json.dumps([an.ANALYSIS_VERSION, an.CATEGORIES, an.NEGATIVE, an.APPEAL, getattr(an, "GROUND", None), getattr(an, "TEXTCARD", None)], ensure_ascii=False).encode()).hexdigest()[:12]
     for i, (name, path) in enumerate(files):
         st = os.stat(path)
-        key = hashlib.sha256(f"{path}|{st.st_size}|{st.st_mtime_ns}|{model}|v1".encode()).hexdigest()[:20]
+        key = hashlib.sha256(f"{path}|{st.st_size}|{st.st_mtime_ns}|{model}|v1|{prompts}".encode()).hexdigest()[:20]
         cp = os.path.join(cache, key + ".pkl") if cache else None
         if cp and os.path.exists(cp):
             c = pickle.load(open(cp, "rb"))
@@ -184,7 +186,7 @@ def run(a):
     os.makedirs(a.out, exist_ok=True)
     ev = os.path.join(a.out, "evidence")
     os.makedirs(ev, exist_ok=True)
-    cfg = {"set": a.set, "kind": s["kind"], "model": a.model, "subtitles": a.subtitles, "target_sec": a.target, "short": a.short, "mood": None,
+    cfg = {"set": a.set, "kind": s["kind"], "model": a.model, "subtitles": a.subtitles, "target_sec": a.target, "short": a.short, "mood": None, "style": a.style,
            "music_seed": 1, "llm": "off(外部 API は使わない)", "git": git_info(), "versions": versions(), "external_send": s.get("external_send"),
            "files": [{"name": n, "bytes": os.path.getsize(p), "sha256_first64MB": sha256(p, 64 << 20)} for n, p in files]}
     t = {}
@@ -192,13 +194,13 @@ def run(a):
     clips, t["model_load"] = analyze_all(files, a.model, None if a.no_cache else a.cache)
     t["analyze"] = round(time.time() - t0 - t["model_load"], 1)
     t1 = time.time()
-    first = planner.plan(clips, target=a.target)
+    first = planner.plan(clips, target=a.target, style=a.style)
     mood = first["mood"]
     track, _, _, bpm = music.generate(first["target_sec"] * 1.5 + 10, mood)
     beat = 60.0 / bpm
-    edl = planner.plan(clips, target=first["target_sec"], mood=mood, beat=beat)
+    edl = planner.plan(clips, target=first["target_sec"], mood=mood, beat=beat, style=a.style)
     edl["bpm"] = bpm
-    edl2 = planner.plan(clips, target=first["target_sec"], mood=mood, beat=beat)
+    edl2 = planner.plan(clips, target=first["target_sec"], mood=mood, beat=beat, style=a.style)
     plan_identical = json.dumps(edl["segments"], default=str, sort_keys=True) == json.dumps(edl2["segments"], default=str, sort_keys=True)
     t["plan"] = round(time.time() - t1, 1)
     t2 = time.time()
@@ -377,6 +379,7 @@ def main(argv=None):
     s2.add_argument("--model", default="medium", help="文字起こし: Whisper のモデル名、または reazon(ReazonSpeech。huggingface.co に届かない環境向け)")
     s2.add_argument("--target", type=float)
     s2.add_argument("--short", type=int, default=1080)
+    s2.add_argument("--style", default="vlog", choices=["vlog", "sns", "cinema"], help="目的別の編集スタイル(vae/highlight/styles.py)")
     s2.add_argument("--cache", default=os.path.join(tempfile.gettempdir(), "vae_eval_cache"))
     s2.add_argument("--no-cache", action="store_true", help="解析のキャッシュを使わない(解析の再現性を確かめるとき)")
     s2.add_argument("--synth-dir")

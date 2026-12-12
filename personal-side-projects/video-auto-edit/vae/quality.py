@@ -29,7 +29,7 @@ HUMAN_ONLY = {"understanding": "映像の内容を正しく理解して選んで
 EFFECT_CAPABILITIES = {
     "ハードカット": True, "拍に合わせたカット": True, "冒頭のフェードイン": True, "終わりのフェードアウト": True,
     "BGM のダッキング(会話のとき下げる)": True, "縦横のちがいをぼかした背景で埋める": True,
-    "クロスフェード・ディゾルブ": False, "J カット・L カット(音を先行・遅延)": False, "ズーム・パン(Ken Burns)": False,
+    "クロスフェード・ディゾルブ": True, "J カット・L カット(音を先行・遅延)": False, "ズーム・パン(Ken Burns)": True,
     "スロー・速度変化": False, "タイトル・テロップ(字幕以外)": False, "色の統一(カラーマッチ)": False,
     "手ブレ補正": False, "拍に乗せた場面転換の演出(フラッシュ等)": False,
 }
@@ -202,8 +202,20 @@ def moment_quality(f):
     return 0.35 * sharp + 0.30 * expo + 0.20 * steady + 0.15 * face
 
 
+CAL_SHAKE_MOTION, CAL_SHAKE_SHARP = 40, 150   # 動きがこれを超え、かつ鮮明さがこれ未満なら「大きなブレ」
+
+
 def is_unusable(f):
-    return f["bright"] < 30 or f["bright"] > 235 or f["sharp"] < 8 or f["motion"] > 40
+    """見られない映像: 暗すぎ・白飛び・ぼけ・大きなブレ。
+    以前は「動き 40 超」だけで使えないとしていた。Owner が前後の動画を見て、鮮明な速い動き(パラグライダー)のある方を
+    良いと判断した(2026-12-06、eval/calibration.md の C-01)ので、動きが大きく、かつぼやけているときだけ使えないとする"""
+    return (f["bright"] < 30 or f["bright"] > 235 or f["sharp"] < 8
+            or (f["motion"] > CAL_SHAKE_MOTION and f["sharp"] < CAL_SHAKE_SHARP))
+
+
+def is_sharp_fast(f):
+    """動きは大きいが、鮮明な映像(スポーツ・乗り物など)。使える映像として扱う(C-01)。参考値として数えるだけで、点数には使わない"""
+    return f["motion"] > CAL_SHAKE_MOTION and f["sharp"] >= CAL_SHAKE_SHARP and 30 <= f["bright"] <= 235
 
 
 def _frames_of(c, start, end):
@@ -211,25 +223,62 @@ def _frames_of(c, start, end):
     return c["frames"][ia:ib] or c["frames"][-1:]
 
 
+CAL_PAUSE_MOTION, CAL_PAUSE_SEC = 0.5, 1.0     # 動いている動画の中で、動きがこれ未満の状態がこの秒数を超えて続く部分 = 止まった画
+
+
+def paused_flags(c):
+    """フレームごとに「動いている動画の途中で、画が止まっている」か。止まり始めから CAL_PAUSE_SEC までは数えない。
+    動画の大半が止まっている(写真・静止した映像)ときは数えない。
+    Owner が前後の動画を見て、歩く映像の後の止まった森の画は 1 秒の方が自然と判断した(2026-12-07、eval/calibration.md の C-02)。
+    鮮明な止まった画を「安定した良い瞬間」と数えていたため、止まった画を長く使う編集ほど点が高くなっていた"""
+    fr = c["frames"]
+    still = [f["motion"] < CAL_PAUSE_MOTION for f in fr]
+    if not fr or sum(still) > 0.5 * len(fr):
+        return [False] * len(fr)
+    out, run = [], 0
+    for st in still:
+        run = run + 1 if st else 0
+        out.append(run > CAL_PAUSE_SEC * FPS)
+    return out
+
+
+def moment_quality_in(c, i):
+    """クリップ c の i 番目のフレームの瞬間の質。止まった画(paused_flags)には「安定」の加点をしない(C-02)"""
+    f = c["frames"][i]
+    q = moment_quality(f)
+    if c.setdefault("_paused", paused_flags(c))[i]:
+        q -= 0.20 * (1 - min(1.0, f["motion"] / 40.0))
+    return q
+
+
 def selection_stats(clips, edl):
     by = {c["idx"]: c for c in clips}
-    pool = [moment_quality(f) for c in clips for f in c["frames"]]
+    pool = [moment_quality_in(c, i) for c in clips for i in range(len(c["frames"]))]
     pool_sorted = np.sort(pool)
-    sel_q, sel_bad, n_sel = [], 0, 0
+    sel_q, sel_bad, sel_fast, n_sel = [], 0, 0, 0
     for s in edl["segments"]:
-        for f in _frames_of(by[s["clip"]], s["start"], s["end"]):
-            sel_q.append(moment_quality(f))
+        c = by[s["clip"]]
+        ia = int(s["start"] * FPS)
+        ib = max(ia + 1, int(math.ceil(s["end"] * FPS)))
+        idx = list(range(ia, min(ib, len(c["frames"])))) or [len(c["frames"]) - 1]
+        for i in idx:
+            f = c["frames"][i]
+            sel_q.append(moment_quality_in(c, i))
             sel_bad += is_unusable(f)
+            sel_fast += is_sharp_fast(f)
             n_sel += 1
     pct = [100.0 * np.searchsorted(pool_sorted, q) / len(pool_sorted) for q in sel_q] if pool else []
     pool_bad = sum(is_unusable(f) for c in clips for f in c["frames"])
-    allf = [(f.get("score"), moment_quality(f)) for c in clips for f in c["frames"] if f.get("score") is not None]
+    allf = [(f.get("score"), moment_quality_in(c, i)) for c in clips for i, f in enumerate(c["frames"]) if f.get("score") is not None]
+    for c in clips:
+        c.pop("_paused", None)
     rho = None
     if len(allf) > 5:
         a = np.argsort(np.argsort([x for x, _ in allf]))
         b = np.argsort(np.argsort([y for _, y in allf]))
         rho = round(float(np.corrcoef(a, b)[0, 1]), 3)
     return {"selected_frames": n_sel, "unusable_selected_share": round(sel_bad / max(1, n_sel), 3),
+            "sharp_fast_selected_share": round(sel_fast / max(1, n_sel), 3),
             "pool_unusable_share": round(pool_bad / max(1, sum(len(c["frames"]) for c in clips)), 3),
             "lift_percentile": round(float(np.mean(pct)), 1) if pct else None, "scorer_agreement_spearman": rho}
 

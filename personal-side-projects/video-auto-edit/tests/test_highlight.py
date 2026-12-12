@@ -436,6 +436,65 @@ def test_sharp_fast_action_is_not_excluded_but_blurry_shaking_is():
     assert edl["clips_excluded_unusable"] == [2]
 
 
+# ------------------------------------------------------------ Q-06(2026-12-06): スポーツ・イベントの場面
+def test_sports_and_event_are_scene_categories_weighted_as_highlights():
+    from vae.highlight.analyze import CATEGORIES as C
+    assert "sports" in C and "event" in C and "イベント" not in " ".join(C["indoor"][1])
+    assert planner.CAT_WEIGHT["sports"] >= planner.CAT_WEIGHT["scenery"] and planner.CAT_WEIGHT["event"] > planner.CAT_WEIGHT["indoor"]
+
+
+def test_sharp_fast_action_is_chosen_even_when_its_appeal_is_low():
+    """UGC-SPORT のパラグライダー: 鮮明(sharp 4700)だが動きが大きい(motion 48)。以前は評価で -2 点され、
+    『動き 40 超 = 欠陥』として各動画の代表からも外れ、1 秒も使われなかった"""
+    calm = [_clip(i, 20, 1000 * (i + 1), i, faces=1) for i in range(3)]
+    action = _clip(3, 20, 5000, 3, motion=48.0, sharp=4700.0, cat="sports")
+    for f in action["frames"]:
+        f["appeal"] = -0.3
+    edl = planner.plan(calm + [action])
+    assert 3 in {s["clip"] for s in edl["segments"]}
+
+
+def test_camera_swing_is_not_mistaken_for_cuts_but_real_cuts_are_kept():
+    from vae.highlight.analyze import hard_cuts
+    swing = [round(0.3 + 0.2 * i, 2) for i in range(80)]                  # パラグライダー: 0.2 秒ごとに「場面変化」
+    assert hard_cuts(swing) == []
+    assert hard_cuts([4.1, 14.8]) == [4.1, 14.8]                           # 編集済みの動画の本当の切り替わり
+    assert hard_cuts([4.1, 4.2, 14.8]) == [4.1, 14.8]                     # 切り替わり + 直後の 1 コマ
+    assert hard_cuts([2.0] + swing[40:]) == [2.0]                         # 動きの前の切り替わりは残す
+
+
+def test_a_real_cut_inside_fast_motion_is_kept():
+    """UGC-VLOG の湖 → 岸辺: 切り替わりの直後にカメラが動き、7 回の「場面変化」のひと続きになった。
+    以前は丸ごと捨てて、区間が切り替わりをまたいだ"""
+    from vae.highlight.analyze import hard_cuts
+    n = 40
+    emb = np.zeros((n, 4))
+    emb[:, 0] = 1.0
+    emb[37:] = [0.6, 0.8, 0, 0]                                            # 18.5 秒から別の場面(類似度 0.6)
+    burst = [18.7, 18.77, 18.97, 19.17, 19.37, 19.57, 19.77]
+    assert hard_cuts(burst, emb) == [18.7]
+    assert hard_cuts([round(0.3 + 0.2 * i, 2) for i in range(80)], np.tile([1.0, 0, 0, 0], (n, 1))) == []   # 同じ場面の振り回し
+
+
+def test_a_still_image_without_talk_is_kept_short():
+    """Q-08: 止まった画(写真・静止した映像)を長く使うと、動画が止まって見える"""
+    still = _clip(0, 16, 1000, 0, motion=0.0, faces=1)
+    planner.frame_scores([still])
+    cands = planner.candidates([still])
+    assert cands and all(c["end"] - c["start"] <= 2.0 + 1e-6 for c in cands)
+    talk = _clip(0, 16, 1000, 0, motion=0.0, faces=1, speech=[(1.0, 6.0)])
+    planner.frame_scores([talk])
+    assert max(c["end"] - c["start"] for c in planner.candidates([talk])) >= 5.0      # 話している間は切らない
+
+
+def test_blurry_shaking_still_scores_lower_than_sharp_action():
+    sharp = _clip(0, 10, 1000, 0, motion=60.0, sharp=4000.0)
+    blurry = _clip(1, 10, 2000, 1, motion=60.0, sharp=100.0)
+    planner.frame_scores([sharp, blurry])
+    gap = sharp["frames"][0]["score"] - blurry["frames"][0]["score"]
+    assert gap > 1.5                                   # 鮮明さの差だけでなく、ぶれの減点(2 点)がほぼ丸ごと効く
+
+
 def test_when_every_clip_is_unusable_the_best_one_is_used_with_a_warning():
     a = _clip(0, 20, 1000, 0, bright=10.0)
     b = _clip(1, 20, 2000, 1, bright=25.0)
@@ -469,3 +528,337 @@ def test_dark_segment_is_rendered_brighter(tmp_path):
     hrender._segment(src, seg, 320, 180, plain)
     hrender._segment(src, seg, 320, 180, lifted, gamma=g)
     assert g > 1.0 and mean_luma(lifted) > mean_luma(plain) + 20
+
+
+def test_sharp_fast_motion_stays_one_shot_but_blurry_whip_pan_splits():
+    """Q-09: 鮮明な速い動き(スポーツ)は 1 つの場面として続け、ぶれた振り回しと意味の変化では区切る"""
+    from vae.highlight.analyze import shots_from_embeddings
+    n = 20
+    emb = np.zeros((n, 512), np.float32)
+    emb[:, 0] = 1.0
+    emb[14:, 0], emb[14:, 1] = 0.0, 1.0                                    # 14 フレーム目で別の場面
+    stats = [{"motion": 55.0, "sharp": 3000.0} for _ in range(n)]          # ずっと鮮明で速い動き
+    assert shots_from_embeddings(emb, stats) == [(0, 14), (14, 20)]
+    stats[6] = {"motion": 60.0, "sharp": 40.0}                             # 6 フレーム目だけ、ぶれた振り回し
+    assert shots_from_embeddings(emb, stats) == [(0, 6), (6, 14), (14, 20)]
+
+
+def test_long_shot_gives_several_candidates():
+    """Q-09: 長い 1 つの場面(スポーツの連続した動きなど)からも、複数の候補を作る"""
+    c = _clip(0, 40, 1000, 0)                                              # 20 秒、場面は 1 つ
+    planner.frame_scores([c])
+    cands = planner.candidates([c])
+    assert len(cands) >= 3
+    spans = sorted((x["start"], x["end"]) for x in cands)
+    assert all(b <= a2 + 1e-6 for (_, b), (a2, _) in zip(spans, spans[1:]))  # 候補どうしは重ならない
+
+
+def test_shot_pieces_also_split_at_detected_cuts():
+    c = _clip(0, 40, 1000, 0)
+    c["cuts"] = [7.0]
+    assert list(planner.shot_pieces(c)) == [(0, 14), (14, 40)]
+
+
+def test_speech_at_clip_end_still_lands_on_the_beat():
+    """Q-09(SYN-1): 話が動画の終わりまで続くと拍の倍数にできず、後のカットがすべて拍からずれた。話の無い端を削ってそろえる"""
+    c = _clip(0, 23, 1000, 0, speech=[(0.5, 11.2)])                      # 11.5 秒、話は 0.5〜11.2 秒
+    beat = 60 / 92
+    seg = {"clip": 0, "start": 0.0, "end": 11.5, "speech": True, "dur": 11.5}
+    planner.snap_to_beats([seg], [c], beat)
+    n = seg["dur"] / beat
+    assert abs(n - round(n)) < 0.01                                       # 拍の倍数
+    assert seg["start"] <= 0.5 + 1e-6 and seg["end"] >= 11.2 - 1e-6       # 話は切らない
+
+
+def test_speech_is_not_trimmed_when_it_fills_the_whole_clip():
+    c = _clip(0, 23, 1000, 0, speech=[(0.0, 11.5)])
+    seg = {"clip": 0, "start": 0.0, "end": 11.5, "speech": True, "dur": 11.5}
+    planner.snap_to_beats([seg], [c], 60 / 92)
+    assert seg["start"] == 0.0 and seg["end"] == 11.5                      # 拍より話を優先する
+
+
+def test_filling_does_not_overshoot_the_target():
+    """Q-09: 目標の長さに近いときは、大きく超える区間を足さない(足した後に他の区間を削ることになる)"""
+    c0 = _clip(0, 60, 1000, 0)
+    for k in range(6):                                                    # 30 秒の 1 場面。5 秒ごとに違う画
+        c0["emb"][k * 10:(k + 1) * 10] = 0
+        c0["emb"][k * 10:(k + 1) * 10, 10 + k] = 1
+    edl = planner.plan([c0, _clip(1, 20, 2000, 1), _clip(2, 6, 3000, 2)], target=15.0)
+    # 各動画の代表で 13 秒。5 秒の区間を足すと 18 秒になり、足した後に全体を削ることになる
+    assert [(s["start"], s["end"]) for s in edl["segments"]] == [(0.0, 5.0), (0.0, 5.0), (0.0, 3.0)]
+    assert not any("短縮" in s["reason"] for s in edl["segments"])
+
+
+def test_match_gammas_softens_only_large_brightness_steps():
+    """Q-11: カットの前後で明るさが大きく違うときだけ、両側を少しずつ寄せる"""
+    g = hrender.match_gammas([(137.0, 126.0, 148.0), (100.0, 100.0, 100.0)], [1.0, 1.0])
+    assert g[0] < 1.0 < g[1]                                               # 明るい方を少し暗く、暗い方を少し明るく
+    after = [hrender._lifted(137.0, g[0]), hrender._lifted(100.0, g[1])]
+    assert 137.0 - hrender.MATCH_MAX - 1e-6 <= after[0] < 137.0 and 100.0 < after[1] <= 100.0 + hrender.MATCH_MAX + 1e-6
+    assert hrender.match_gammas([(120.0, 120.0, 120.0), (100.0, 100.0, 100.0)], [1.0, 1.0]) == [1.0, 1.0]   # 小さな差はそのまま
+    assert hrender.match_gammas([(20.0, 20.0, 20.0), (150.0, 150.0, 150.0)], [1.0, 1.0])[0] == 1.0          # とても暗い区間(夜景など)は動かさない
+
+
+def test_frozen_tail_of_moving_footage_is_not_used():
+    """Q-13(UGC-VLOG): 元動画の途中で画が止まっている部分を、動いている場面に続けて 3 秒使い、再生が止まったように見えた"""
+    c = _clip(0, 20, 1000, 0, motion=20.0)                                 # 10 秒
+    for f in c["frames"][12:]:
+        f["motion"] = 0.0                                                  # 6 秒目から止まった画(動画の大半は動いている)
+    planner.frame_scores([c])
+    for x in planner.candidates([c]):
+        ia, ib = int(x["start"] * 2), int(x["end"] * 2)
+        moving = [f["motion"] for f in c["frames"][ia:ib]]
+        if moving[0] >= planner.STILL_MOTION:
+            tail = len(moving) - max(i for i, m in enumerate(moving) if m >= planner.STILL_MOTION) - 1
+            assert tail / 2 <= planner.STILL_EDGE_SEC + 1e-6               # 動いている区間の後ろに、止まった画を長く続けない
+        else:
+            assert x["end"] - x["start"] <= planner.STILL_MAX_SEC + 1e-6   # 止まった画だけの候補は 2 秒まで(Q-08)
+
+
+def test_a_weak_scene_is_shortened_to_make_room_for_a_better_one():
+    """Q-12、C-03: 各動画の代表だけで長さが埋まるときも、平凡な場面を長く見せるより、
+    その場面を短くして良い場面をもう 1 つ入れる(Owner の比較で「庭 2 秒 + 自撮りもう 1 場面」を選んだ)"""
+    a = _clip(0, 20, 1000, 0, "people", faces=1, shots=[(0, 10), (14, 20)])   # 良い動画。5 秒と 3 秒の、離れた 2 場面
+    a["emb"][10:] = 0
+    a["emb"][10:, 7] = 1
+    b = _clip(1, 10, 2000, 1, "transport", sharp=30.0)                         # 平凡な動画(5 秒)
+    edl = planner.plan([a, b], target=9.5)
+    assert any(s["clip"] == 0 and s["start"] >= 7.0 for s in edl["segments"])          # 良い動画の 2 場面目を使う
+    weak = [s for s in edl["segments"] if s["clip"] == 1]
+    assert len(weak) == 1 and weak[0]["end"] - weak[0]["start"] < 5.0 - 1e-6          # 平凡な場面は短くした
+    assert weak[0]["end"] - weak[0]["start"] >= planner.MIN_CUT_SEC - 1e-6
+    assert not any("全体の長さに合わせて短縮" in s["reason"] for s in edl["segments"])    # 他の場面までそろって削らない
+
+
+def test_blurry_footage_of_the_floor_is_unusable_but_sharp_ground_is_kept():
+    """Q-16(IMG_4217): 会話は入っているが、映像は暗くぶれた床だけ。暗さ・鮮明さの閾値に掛からず 10 秒採用していた"""
+    floor = _clip(0, 20, 1000, 0, "indoor", sharp=21.0, bright=63.0, motion=22.0)
+    for f in floor["frames"]:
+        f["ground"] = True                                               # 場面の種類のどれより床・地面に近い
+    rocks = _clip(1, 20, 2000, 1, "nature", sharp=3000.0, motion=20.0)  # 意図して撮った鮮明な足元(岩場)
+    for f in rocks["frames"]:
+        f["ground"] = True
+    good = _clip(2, 20, 3000, 2, "scenery")
+    assert planner.frame_unusable(floor["frames"][0]) and not planner.frame_unusable(rocks["frames"][0])
+    edl = planner.plan([floor, rocks, good])
+    used = {s["clip"] for s in edl["segments"]}
+    assert 0 not in used and {1, 2} <= used
+    assert 0 in edl["clips_excluded_unusable"]
+
+
+def test_sharp_footage_of_only_the_ground_is_not_treated_as_a_highlight():
+    """Q-17(UGC-DAILY の 62fc): 鮮明に映った地面ばかりの映像を、評価のいちばん高い場面として使っていた。
+    使えない映像ではない(足元の岩場などは残す)が、見どころとしては下げ、同じ動画の景色の部分を選ぶ"""
+    walk = _clip(0, 40, 1000, 0, "scenery", sharp=3000.0)                 # 前半は鮮明な地面、後半は景色
+    for i, f in enumerate(walk["frames"]):
+        if i < 20:
+            f["ground"], f["ground_margin"] = True, 0.07                    # 種類の判定は「風景」だが、地面ばかり
+        else:
+            f["ground"], f["ground_margin"] = False, -0.05
+            f["cat"] = {k: (0.9 if k == "nature" else 0.01) for k in CATEGORIES}   # 種類の重みは風景より少し低い
+    other = _clip(1, 20, 1060, 1, "food")
+    planner.frame_scores([walk, other])
+    assert walk["frames"][5]["score"] < walk["frames"][30]["score"]
+    assert not planner.frame_unusable(walk["frames"][5])                   # 鮮明な地面は、使えない映像ではない
+    edl = planner.plan([walk, other])
+    seg = [s for s in edl["segments"] if s["clip"] == 0]
+    assert seg and all(s["start"] >= 10.0 - 1e-6 for s in seg)              # 景色の部分(10 秒以降)を使う
+
+
+def test_a_title_card_is_not_treated_as_a_highlight():
+    """Q-18(UGC-DAILY の 3744): 題字だけの画面を「スポーツ」と分類し、評価の高い場面として使っていた。同じ動画の人の場面を選ぶ"""
+    vlog = _clip(0, 40, 1000, 0, "sports")                                 # 前半は題字(種類の判定は「スポーツ」)、後半は人
+    for i, f in enumerate(vlog["frames"]):
+        if i < 20:
+            f["text_margin"] = 0.13
+        else:
+            f["text_margin"] = -0.05
+            f["cat"] = {k: (0.9 if k == "people" else 0.01) for k in CATEGORIES}   # 種類の重みはスポーツより低い
+    other = _clip(1, 20, 1060, 1, "food")
+    planner.frame_scores([vlog, other])
+    assert vlog["frames"][5]["score"] < vlog["frames"][30]["score"]
+    edl = planner.plan([vlog, other])
+    seg = [s for s in edl["segments"] if s["clip"] == 0]
+    assert seg and all(s["start"] >= 10.0 - 1e-6 for s in seg)              # 人の部分(10 秒以降)を使う
+
+
+def test_a_clip_with_little_to_show_is_kept_short(monkeypatch):
+    """Q-15(UGC-VERT の庭 4730): どの動画からも 1 場面は使うが、見どころの少ない動画を 4 秒見せていた。
+    Owner の比較(C-03)では「庭 2 秒」を選んだ。評価の低い代表は短くし、良い場面に時間を回す"""
+    a = _clip(0, 20, 1000, 0, "scenery")
+    b = _clip(1, 20, 1060, 1, "people", faces=1)
+    weak = _clip(2, 20, 1120, 2, "transport")                              # 平凡な庭の映像
+    base = {0: 1.0, 1: 1.6, 2: 0.15}                                       # 評価は低いが、捨てるほどではない(0 以上)
+
+    def fake_scores(clips, *a, **k):
+        for c in clips:
+            for f in c["frames"]:
+                f["score"], f["top"] = base[c["idx"]], max(f["cat"], key=f["cat"].get)
+    monkeypatch.setattr(planner, "frame_scores", fake_scores)
+    edl = planner.plan([a, b, weak])
+    seg = [s for s in edl["segments"] if s["clip"] == 2]
+    assert len(seg) == 1                                                   # 撮った素材として残す
+    assert seg[0]["end"] - seg[0]["start"] <= planner.WEAK_REP_SEC + 1e-6
+    assert any(s["end"] - s["start"] > planner.MIN_CUT_SEC + 1e-6 for s in edl["segments"] if s["clip"] != 2)
+
+
+def test_still_picture_slowly_zooms_in_and_moving_footage_does_not(tmp_path):
+    """止まった画をそのまま映すと、動画が止まったように見える(Q-08・Q-13)。ゆっくり寄って画に動きを付ける(Ken Burns)"""
+    import subprocess
+    still = [{"motion": 0.0}] * 6
+    moving = [{"motion": 20.0}] * 6
+    assert hrender.wants_ken_burns(still, 3.0) and not hrender.wants_ken_burns(moving, 3.0)
+    assert not hrender.wants_ken_burns(still, 1.0)                         # 短すぎる区間には使わない
+    src = str(tmp_path / "still.mp4")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:d=3:r=30,trim=end_frame=1,loop=89:1",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", src], check=True)
+
+    def frame(path, i):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", f"select=eq(n\\,{i}),scale=80:45,format=gray",
+                              "-frames:v", "1", "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+        return np.frombuffer(raw, np.uint8).astype(float)
+
+    seg = {"start": 0.0, "end": 2.0, "dur": 2.0}
+    plain, zoomed = str(tmp_path / "plain.mp4"), str(tmp_path / "zoomed.mp4")
+    hrender._segment(src, seg, 320, 180, plain)
+    hrender._segment(src, seg, 320, 180, zoomed, ken_burns=True)
+    assert np.abs(frame(plain, 0) - frame(plain, 59)).mean() < 1.0        # そのままでは止まっている
+    assert np.abs(frame(zoomed, 0) - frame(zoomed, 59)).mean() > 3.0      # 寄っていくので、画が変わる
+    assert np.abs(frame(zoomed, 0) - frame(plain, 0)).mean() < 3.0        # 始まりは元の画のまま
+
+
+def test_finished_audio_is_brought_to_the_target_loudness(tmp_path):
+    """BGM だけの動画は -21 LUFS 前後で、他の動画より小さく聞こえた。完成の音全体を目標の大きさ(-16 LUFS)にそろえる"""
+    from vae import audio
+    sr = 48000
+    t = np.arange(sr * 4) / sr
+    quiet = (0.05 * np.sin(2 * np.pi * 330 * t))[:, None].repeat(2, 1).astype(np.float32)
+    out, info = hrender.normalize_loudness(quiet, sr, str(tmp_path))
+    p = str(tmp_path / "out.wav")
+    audio.write_wav(p, out, sr)
+    lufs, _ = audio.integrated_lufs(p)
+    assert info["gain_db"] > 0 and abs(lufs - hrender.LUFS_MUSIC) < 0.5
+    silent = np.zeros((sr * 2, 2), np.float32)                             # 音の無い動画は持ち上げない
+    out2, info2 = hrender.normalize_loudness(silent, sr, str(tmp_path))
+    assert info2["gain_db"] == 0.0 and not out2.any()
+
+
+def test_scenes_shot_far_apart_are_joined_with_a_short_dissolve(tmp_path):
+    """撮影の時間が離れた場面(章)の境目だけ、短いディゾルブでつなぐ(Q-21)。同じ章の中はハードカット。完成の長さは変わらない"""
+    import subprocess
+    segs = [{"dur": 2.0, "chapter": 0}, {"dur": 2.0, "chapter": 0}, {"dur": 2.0, "chapter": 1}, {"dur": 0.6, "chapter": 2}]
+    assert hrender.dissolve_after(segs) == [False, True, False, False]   # 短すぎる区間との境目は切り替えのまま
+    srcs = []
+    for name, color in [("red", "red"), ("blue", "blue")]:
+        p = str(tmp_path / f"{name}.mp4")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={color}:s=320x180:d=3:r=30",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", p], check=True)
+        srcs.append(p)
+    a, b = str(tmp_path / "a.mp4"), str(tmp_path / "b.mp4")
+    seg = {"start": 0.0, "end": 2.0, "dur": 2.0}
+    hrender._segment(srcs[0], seg, 320, 180, a, tail=hrender.XFADE_SEC)
+    hrender._segment(srcs[1], seg, 320, 180, b)
+    files = hrender.join_with_dissolves([a, b], [2.0, 2.0], [True, False], str(tmp_path / "x"))
+    assert len(files) == 1
+
+    def red_minus_blue(i):
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", files[0], "-vf", f"select=eq(n\\,{i}),scale=8:8,format=rgb24",
+                              "-frames:v", "1", "-f", "rawvideo", "-"], check=True, capture_output=True).stdout
+        px = np.frombuffer(raw, np.uint8).reshape(-1, 3).astype(float)
+        return px[:, 0].mean() - px[:, 2].mean()
+
+    n = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
+                            "stream=nb_read_frames", "-of", "csv=p=0", files[0]], check=True, capture_output=True, text=True).stdout)
+    assert n == 120                                                        # 2 秒 + 2 秒のまま
+    assert red_minus_blue(50) > 150 and red_minus_blue(110) < -150         # 前は赤、後は青
+    assert abs(red_minus_blue(67)) < 80                                    # 境目の少し後は、2 つが混ざっている
+
+
+def test_edit_style_changes_length_tempo_and_joins():
+    """目的別の編集スタイル(Phase 2-5): 同じ素材から、SNS は短くテンポよく縦、シネマは長めでディゾルブ。既定は今までの Vlog"""
+    from vae.highlight import styles
+
+    def mk():
+        return [_clip(i, 40, 1000 + i * 60, i, c, motion=8.0) for i, c in enumerate(["scenery", "people", "water", "nature", "food", "city"])]
+
+    beat = 60 / 118
+    runs = {}
+    for st in (None, "vlog", "sns", "cinema"):
+        first = planner.plan(mk(), style=st)
+        runs[st] = planner.plan(mk(), target=first["target_sec"], mood=first["mood"], beat=beat, style=st)
+    seg = lambda e: [(s["clip"], s["start"], s["end"]) for s in e["segments"]]
+    assert seg(runs[None]) == seg(runs["vlog"]) and runs[None]["style"] == "vlog"          # 既定は Vlog のまま
+    sns, vlog, cin = runs["sns"], runs["vlog"], runs["cinema"]
+    assert sns["total_sec"] < vlog["total_sec"] < cin["total_sec"]
+    assert max(s["dur"] for s in sns["segments"] if not s["speech"]) <= styles.STYLES["sns"]["max_cut"] + beat
+    assert sns["mood"] == "bright" and cin["mood"] == "emotional"
+    clips = mk()
+    assert hrender.canvas_for(clips, [{"clip": 0, "dur": 3.0}], 1080, "portrait") == (1080, 1920)
+    land = [dict(c, width=1920, height=1080) for c in clips]
+    assert hrender.canvas_for(land, [{"clip": 0, "dur": 3.0}], 1080, "portrait") == (1080, 1920)   # 横の素材でも SNS は縦
+    assert hrender.canvas_for(land, [{"clip": 0, "dur": 3.0}], 1080) == (1920, 1080)
+    two = [{"clip": 0, "dur": 3.0, "chapter": 0}, {"clip": 1, "dur": 3.0, "chapter": 0}, {"clip": 1, "dur": 3.0, "chapter": 0}]
+    assert hrender.dissolve_after(two, "clip", 0.8) == [True, False, False]            # シネマ: 元の動画が変わる所
+    assert hrender.dissolve_after(two, "chapter", 0.5) == [False, False, False]
+    assert hrender.dissolve_after(two, "none", 0.0) == [False, False, False]
+
+
+def test_loud_peaks_are_held_below_the_ceiling_before_export():
+    """シネマの静かな BGM を -16 LUFS まで持ち上げると、書き出しのリミッターだけでは True Peak が +0.9 dBTP になった。
+    書き出しの前に、ピークを先読みで抑える。ピークの無い所の音量は変えない"""
+    sr = 48000
+    t = np.arange(sr * 2) / sr
+    x = (0.2 * np.sin(2 * np.pi * 220 * t))[:, None].repeat(2, 1).astype(np.float32)
+    x[sr:sr + 480] *= 8.0                                                   # 10 ms の大きな山(1.6)
+    y = hrender.limit_peaks(x, sr)
+    assert np.abs(y).max() <= 10 ** (hrender.PEAK_CEIL_DB / 20) + 1e-4
+    assert np.allclose(y[: sr // 2], x[: sr // 2])                          # 山から離れた所はそのまま
+    quiet = x[: sr // 2].copy()
+    assert np.array_equal(hrender.limit_peaks(quiet, sr), quiet)           # 天井を超えなければ何もしない
+
+
+def test_a_shot_that_stops_partway_also_slowly_zooms():
+    """SNS の 2 秒の区間で、後半 1.2 秒が止まって見えた(動きの中央値では判定できない)。止まった画が 4 割以上なら寄る"""
+    part = [{"motion": 48.9}, {"motion": 61.6}, {"motion": 2.0}, {"motion": 0.07}, {"motion": 0.01}]
+    assert hrender.wants_ken_burns(part, 2.0)
+    assert not hrender.wants_ken_burns([{"motion": 30.0}] * 4 + [{"motion": 0.0}], 2.0)
+
+
+def test_finished_video_never_exceeds_the_true_peak_limit(tmp_path):
+    """AAC にすると、抑えたはずのピークが 2 dB ほど上がることがある(シネマで -0.8 dBTP)。書き出した後に測り、
+    超えていれば音だけを下げて付け直す"""
+    import subprocess
+    from vae import audio
+    sr = 48000
+    t = np.arange(sr * 2) / sr
+    hot = (0.99 * np.sin(2 * np.pi * 997 * t))[:, None].repeat(2, 1).astype(np.float32)
+    wav = str(tmp_path / "mix.f32")
+    hot.tofile(wav)
+    mp4 = str(tmp_path / "out.mp4")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=320x180:d=2:r=30", "-f", "f32le", "-ar", str(sr),
+                    "-ac", "2", "-i", wav, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", mp4], check=True)
+    assert audio.integrated_lufs(mp4)[1] > hrender.TP_MAX_DB                # そのままでは上限を超える
+    g = hrender._keep_true_peak(mp4, wav, sr)
+    assert g < 0 and audio.integrated_lufs(mp4)[1] <= hrender.TP_MAX_DB + 0.2
+
+
+def test_sns_crop_follows_the_face_and_falls_back_when_it_cannot():
+    """縦の書き出しで横の素材を切り抜くとき、顔を中心にする。拡大しすぎる素材・人が左右に離れた場面は切り抜かない"""
+    from vae.highlight import render as R
+    seg = {"start": 0.0, "dur": 2.0}
+    frame = np.zeros((360, 640, 3), np.uint8)
+    hd = {"width": 1920, "height": 1080, "path": "x"}
+    right = lambda f: [(480.0, 100.0, 60.0, 60.0, 0.9)]          # 右寄りの顔(x 0.75〜0.84)
+    cx = R.crop_center(hd, seg, 1080, 1920, faces_fn=right, frames=[frame])
+    assert cx is not None and cx > 0.8                              # 窓が右へ寄る
+    win = 1080 * 1080 / 1920 / 1920
+    left = cx * (1 - win)
+    assert left <= 480 / 640 and left + win >= 540 / 640           # 顔が窓に入っている
+    none = lambda f: []
+    assert R.crop_center(hd, seg, 1080, 1920, faces_fn=none, frames=[frame]) == 0.5
+    apart = lambda f: [(20.0, 100.0, 50.0, 50.0, 0.9), (560.0, 100.0, 50.0, 50.0, 0.9)]
+    assert R.crop_center(hd, seg, 1080, 1920, faces_fn=apart, frames=[frame]) is None
+    sd = {"width": 1280, "height": 720, "path": "x"}               # 縦いっぱいで 2.67 倍
+    assert R.crop_center(sd, seg, 1080, 1920, faces_fn=right, frames=[frame]) is None
+    tall = {"width": 1080, "height": 1920, "path": "x"}
+    assert R.crop_center(tall, seg, 1080, 1920, faces_fn=right, frames=[frame]) is None
