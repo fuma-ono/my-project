@@ -840,3 +840,25 @@ def test_finished_video_never_exceeds_the_true_peak_limit(tmp_path):
     assert audio.integrated_lufs(mp4)[1] > hrender.TP_MAX_DB                # そのままでは上限を超える
     g = hrender._keep_true_peak(mp4, wav, sr)
     assert g < 0 and audio.integrated_lufs(mp4)[1] <= hrender.TP_MAX_DB + 0.2
+
+
+def test_sns_crop_follows_the_face_and_falls_back_when_it_cannot():
+    """縦の書き出しで横の素材を切り抜くとき、顔を中心にする。拡大しすぎる素材・人が左右に離れた場面は切り抜かない"""
+    from vae.highlight import render as R
+    seg = {"start": 0.0, "dur": 2.0}
+    frame = np.zeros((360, 640, 3), np.uint8)
+    hd = {"width": 1920, "height": 1080, "path": "x"}
+    right = lambda f: [(480.0, 100.0, 60.0, 60.0, 0.9)]          # 右寄りの顔(x 0.75〜0.84)
+    cx = R.crop_center(hd, seg, 1080, 1920, faces_fn=right, frames=[frame])
+    assert cx is not None and cx > 0.8                              # 窓が右へ寄る
+    win = 1080 * 1080 / 1920 / 1920
+    left = cx * (1 - win)
+    assert left <= 480 / 640 and left + win >= 540 / 640           # 顔が窓に入っている
+    none = lambda f: []
+    assert R.crop_center(hd, seg, 1080, 1920, faces_fn=none, frames=[frame]) == 0.5
+    apart = lambda f: [(20.0, 100.0, 50.0, 50.0, 0.9), (560.0, 100.0, 50.0, 50.0, 0.9)]
+    assert R.crop_center(hd, seg, 1080, 1920, faces_fn=apart, frames=[frame]) is None
+    sd = {"width": 1280, "height": 720, "path": "x"}               # 縦いっぱいで 2.67 倍
+    assert R.crop_center(sd, seg, 1080, 1920, faces_fn=right, frames=[frame]) is None
+    tall = {"width": 1080, "height": 1920, "path": "x"}
+    assert R.crop_center(tall, seg, 1080, 1920, faces_fn=right, frames=[frame]) is None

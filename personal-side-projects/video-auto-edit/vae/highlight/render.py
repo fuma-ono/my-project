@@ -212,16 +212,69 @@ def ken_burns_filter(w, h, n, zoom=KB_ZOOM):
             f":d=1:s={w}x{h}:fps={FPS}")
 
 
-def _segment(src, s, w, h, out, fade_in=0.0, fade_out=0.0, gamma=1.0, ken_burns=False, tail=0.0):
+# 縦の書き出しに横の素材を置くとき(SNS)、切り抜いて全面にするかどうか。切り抜くと元の幅の 3 割ほどしか残らないので、
+# 拡大しすぎてぼやける素材(720p など)と、人が左右に離れて収まらない場面は、これまでどおり全体を見せて余白をぼかす
+CROP_MAX_UPSCALE = 2.0       # 元の画素を何倍まで拡大してよいか(1080p を縦 1920 にすると 1.78 倍、720p は 2.67 倍)
+CROP_SAMPLES = 5             # 顔を探すコマの数(区間に均等に)
+
+
+def _sample_rgb(src, s, n=CROP_SAMPLES, width=640):
+    """区間から n コマを RGB で取り出す(顔の位置を探すため)"""
+    out = []
+    for k in range(n):
+        t = s["start"] + s["dur"] * (k + 0.5) / n
+        raw = proc.run_bytes(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", src, "-frames:v", "1",
+                              "-vf", f"scale={width}:-2", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], timeout=120)
+        if raw:
+            hh = len(raw) // (width * 3)
+            out.append(np.frombuffer(raw[:hh * width * 3], np.uint8).reshape(hh, width, 3))
+    return out
+
+
+def crop_center(clip, s, w, h, faces_fn=None, frames=None):
+    """切り抜いて全面にするときの横の中心(0〜1、0.5 が中央)。切り抜かないときは None。
+    人の顔が写っていれば顔(面積で重み付け)を中心にする。顔が切り抜きの幅に収まらなければ切り抜かない"""
+    sw, sh = clip["width"], clip["height"]
+    if sw * h <= sh * w * 1.05:                          # 素材の方が縦長か同じ向き: 切り抜く必要がない
+        return None
+    if h / sh > CROP_MAX_UPSCALE:                         # 縦いっぱいにすると拡大しすぎる
+        return None
+    win = (sh * w / h) / sw                              # 切り抜く幅(元の幅に対する割合)
+    if faces_fn is None:
+        from .models import Faces
+        faces_fn = Faces()
+    if frames is None:
+        frames = _sample_rgb(clip["path"], s)
+    boxes = []
+    for f in frames:
+        fw = f.shape[1]
+        boxes += [(x / fw, (x + bw) / fw, bw * bh) for x, y, bw, bh, sc in faces_fn(f)]
+    if not boxes:
+        return 0.5
+    lo, hi = min(b[0] for b in boxes), max(b[1] for b in boxes)
+    if hi - lo > win:                                     # 人が左右に離れていて、切り抜くと誰かが切れる
+        return None
+    tot = sum(b[2] for b in boxes)
+    cx = sum((b[0] + b[1]) / 2 * b[2] for b in boxes) / tot
+    left = min(max(cx - win / 2, hi - win), lo)          # 窓の左端: 顔の中心に寄せつつ、全員が窓に入る範囲で
+    left = min(max(left, 0.0), 1.0 - win)                # 画面の外に出さない
+    return round(left / (1.0 - win), 4) if win < 1.0 else 0.5
+
+
+def _segment(src, s, w, h, out, fade_in=0.0, fade_out=0.0, gamma=1.0, ken_burns=False, tail=0.0, crop_x=None):
     """1区間を切り出して、大きさ・fps・色をそろえた中間ファイル(映像のみ)を作る。
-    tail: 次の区間へのディゾルブのために、区間の後ろに足す秒数(元の動画が足りなければ最後のコマを伸ばす)"""
+    tail: 次の区間へのディゾルブのために、区間の後ろに足す秒数(元の動画が足りなければ最後のコマを伸ばす)
+    crop_x: 切り抜いて全面にするときの切り抜きの位置(0 = 左端、1 = 右端)。None は全体を見せて余白をぼかす"""
     n = int(round((s["dur"] + tail) * FPS))
     expo = f"eq=gamma={gamma:.3f}," if gamma and abs(gamma - 1.0) > 1e-3 else ""
     kb = f"{ken_burns_filter(w, h, n)}," if ken_burns else ""
     pad = f"tpad=stop_mode=clone:stop_duration={tail:.3f}," if tail else ""
-    vf = (f"{expo}split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,eq=brightness=-0.08[bg];"
-          f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,"
-          f"fps={FPS},{pad}{kb}eq=saturation=1.08:contrast=1.03,format=yuv420p")
+    if crop_x is not None:
+        place = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:x='(iw-{w})*{crop_x:.4f}':y='(ih-{h})/2',"
+    else:
+        place = (f"split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,eq=brightness=-0.08[bg];"
+                 f"[b]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,")
+    vf = f"{expo}{place}fps={FPS},{pad}{kb}eq=saturation=1.08:contrast=1.03,format=yuv420p"
     if fade_in:
         vf += f",fade=t=in:st=0:d={fade_in}"
     if fade_out:
@@ -340,9 +393,10 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
         s["match_gamma"] = match[i]
         s["ken_burns"] = wants_ken_burns(seg_fr[i], s["dur"])
         s["dissolve_out"] = xf[i]
+        s["crop_x"] = crop_center(by[s["clip"]], s, w, h) if st.get("fill") == "crop" else None
         _segment(by[s["clip"]]["path"], s, w, h, p, fade_in=0.6 if i == 0 else 0.0,
                  fade_out=1.2 if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"], ken_burns=s["ken_burns"],
-                 tail=xd if xf[i] else 0.0)
+                 tail=xd if xf[i] else 0.0, crop_x=s["crop_x"])
         parts.append(p)
         timeline.append((t, t + s["dur"]))
         t += s["dur"]

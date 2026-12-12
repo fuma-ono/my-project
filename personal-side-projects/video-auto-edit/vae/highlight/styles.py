@@ -18,16 +18,20 @@ STYLES = {
              "boost": {}, "face_boost": 0.0,        # 重視する場面の種類(見どころの加点)、人の顔の加点
              "mood": None,                          # BGM の雰囲気。None は素材から決める
              "dissolve": "chapter", "xfade": 0.5,   # つなぎ: chapter = 撮影時間が離れた境目だけディゾルブ、clip = 元の動画が変わる所すべて
-             "orientation": "auto"},                # 書き出しの向き: auto = 採用した素材で多い向き、portrait = 縦(9:16)
+             "orientation": "auto",                 # 書き出しの向き: auto = 採用した素材で多い向き、portrait = 縦(9:16)
+             "fill": "blur"},                       # 向きの違う素材の埋め方: blur = 全体を見せて余白をぼかし、crop = 人の顔を中心に切り抜いて全面
+
     # SNS(リール・ショート): 短く、テンポよく、縦
     "sns": {"label": "SNS(短く・テンポよく)",
             "target": (8.0, 0.15, 15.0, 30.0), "sec_per_cut": 2.0, "max_cut": 3.0, "cand_max": None, "fill_min": 1.0, "weak_sec": 2.0,
-            "boost": {}, "face_boost": 0.2, "mood": "bright", "dissolve": "none", "xfade": 0.0, "orientation": "portrait"},
+            "boost": {}, "face_boost": 0.2, "mood": "bright", "dissolve": "none", "xfade": 0.0, "orientation": "portrait",
+            "fill": "blur"},
     # シネマ: ゆったり長めの場面、ディゾルブ、情感のある BGM
     "cinema": {"label": "シネマ(ゆったり)",
                "target": (15.0, 0.4, 30.0, 90.0), "sec_per_cut": 4.5, "max_cut": None, "cand_max": 8.0, "weak_sec": 3.0,
                "boost": {"scenery": 0.5, "night": 0.5, "water": 0.4, "nature": 0.4}, "face_boost": 0.0,
-               "mood": "emotional", "dissolve": "clip", "xfade": 0.8, "orientation": "auto"},
+               "mood": "emotional", "dissolve": "clip", "xfade": 0.8, "orientation": "auto",
+               "fill": "blur"},
 }
 DEFAULT = "vlog"
 
