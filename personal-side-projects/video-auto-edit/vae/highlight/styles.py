@@ -25,7 +25,7 @@ STYLES = {
     "sns": {"label": "SNS(短く・テンポよく)",
             "target": (8.0, 0.15, 15.0, 30.0), "sec_per_cut": 2.0, "max_cut": 3.0, "cand_max": None, "fill_min": 1.0, "weak_sec": 2.0,
             "boost": {}, "face_boost": 0.2, "mood": "bright", "dissolve": "none", "xfade": 0.0, "orientation": "portrait",
-            "fill": "blur"},
+            "fill": "crop"},                        # Owner の A/B(2026-12-13)で、ぼかしより切り抜き(B)が選ばれた
     # シネマ: ゆったり長めの場面、ディゾルブ、情感のある BGM
     "cinema": {"label": "シネマ(ゆったり)",
                "target": (15.0, 0.4, 30.0, 90.0), "sec_per_cut": 4.5, "max_cut": None, "cand_max": 8.0, "weak_sec": 3.0,

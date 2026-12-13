@@ -249,8 +249,8 @@ def crop_center(clip, s, w, h, faces_fn=None, frames=None):
     for f in frames:
         fw = f.shape[1]
         boxes += [(x / fw, (x + bw) / fw, bw * bh) for x, y, bw, bh, sc in faces_fn(f)]
-    if not boxes:
-        return 0.5
+    if not boxes:                                         # 顔が無ければ中央。目立つ物を探す方法(色の違い・輪郭・CLIP)は
+        return 0.5                                        # 犬の場面で道ばたの草に寄るなど当てにならなかった(2026-12-13)
     lo, hi = min(b[0] for b in boxes), max(b[1] for b in boxes)
     if hi - lo > win:                                     # 人が左右に離れていて、切り抜くと誰かが切れる
         return None
