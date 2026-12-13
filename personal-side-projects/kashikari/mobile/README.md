@@ -2248,3 +2248,14 @@ AdMobのapp-ads.txt確認・アプリレベル審査が完了してから数日�
 `npx tsc --noEmit`はクリーン。Web版(`EXPO_PUBLIC_DEMO_MODE`なし、`EXPO_PUBLIC_SUPABASE_URL`を到達不能なダミーURLに設定)で、`authLoading`を強制的にtrueのまま固定しAUTH_TIMEOUT_MSを一時的に2秒に短縮した状態でPlaywright確認した。スプラッシュ→(タイムアウト後)NetworkErrorScreen→「再試行」タップでスプラッシュに戻る、の一連の流れと、コンソールエラーが出ないことを確認している(検証用の変更はすべて元に戻し、本来の10秒に戻した状態でコミットしている)。デモモード(`EXPO_PUBLIC_DEMO_MODE=1`)でも引き続き正常動作することを確認した。
 
 この修正自体はJSコードのみの変更(スキーマ変更なし)。次のビルド・提出で反映される。
+
+## Supabase自動停止そのものを防ぐ定期ping(116回目)
+
+115回目の修正後、2026-12-12にも同じ症状(スプラッシュから遷移しない・ログインできない)が再発した。原因を再調査したところ、Supabaseの実プロジェクトAPI(`ixtxrwlqrqyvlpvzroaq.supabase.co`)がCloudflareの526エラー(Invalid SSL certificate)を返しており、内部ホスト名に`hibernation-pool-ap-northeast-1`と明記されていた。**Supabase無料プランが、一定期間APIアクセスが無いとプロジェクトを自動的に一時停止(hibernate)する仕様**によるものと判明した(Management APIで状態を見ると`ACTIVE_HEALTHY`と出るが、実際のプロジェクトAPIは起き上がりに数十秒かかる)。
+
+115回目の対応(タイムアウト・再試行画面)は症状を和らげるだけで、根本原因(自動停止そのもの)は解消していなかった。オーナーから「課金はせず、この問題自体が起きないようにしてほしい」との指示を受け、**無料の範囲で自動停止自体を防ぐ**対応を追加した。
+
+- **`.github/workflows/kashikari-supabase-keepalive.yml`(新規)**: 2日おき(`workflow_dispatch`での手動実行も可)に、anon key(公開用のpublishable key。アプリ本体にも同梱されており機密情報ではないため、Repository secrets登録不要)で`profiles`テーブルへの軽いSELECTクエリ(`/rest/v1/profiles?select=id&limit=1`)を送り、プロジェクトへのアクセスを絶やさないようにする。GitHub Actionsの無料枠内(数秒のジョブを2日に1回)で収まるため、追加の課金は発生しない
+- 実際に`curl`で同じリクエストを送り、200応答が返ることを確認済み
+
+自動停止の目安(無活動が続いた場合に一時停止される)に対して2日間隔は十分な余裕がある。それでも停止した場合に備え、115回目のタイムアウト・再試行画面は残してある(二重の備え)。

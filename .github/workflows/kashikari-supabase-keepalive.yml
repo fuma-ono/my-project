@@ -1,0 +1,30 @@
+name: kashikari Supabase keep-alive
+
+# Supabase無料プランは、一定期間APIアクセスが無いとプロジェクトを自動的に
+# 一時停止(hibernate)する。2026-11・12回と立て続けにこれが原因で「スプラッシュ
+# 画面から遷移が遅い・ログインできない」不具合が発生した(オーナー報告、
+# mobile/README.md 115回目参照)。課金(有料プランへの切り替え)はせず、
+# 定期的に軽いクエリを送ってプロジェクトを起こし続けることで対応する。
+#
+# 使うのはanon key(公開用のpublishable key。アプリ本体にも同梱されており
+# 機密情報ではない)のみなので、Repository secretsの登録は不要。
+
+on:
+  schedule:
+    # 2日おき。Supabaseの自動停止の目安(無活動が続いた場合)に対して
+    # 十分な余裕を持たせている。
+    - cron: "0 3 */2 * *"
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST API to prevent auto-pause
+        env:
+          SUPABASE_URL: https://ixtxrwlqrqyvlpvzroaq.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_yM6y6A2szr49YaaHA_v89A_zELRVRx0
+        run: |
+          curl -sS --max-time 20 --retry 3 --retry-delay 10 -f \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            "$SUPABASE_URL/rest/v1/profiles?select=id&limit=1" > /dev/null
