@@ -862,3 +862,21 @@ def test_sns_crop_follows_the_face_and_falls_back_when_it_cannot():
     assert R.crop_center(sd, seg, 1080, 1920, faces_fn=right, frames=[frame]) is None
     tall = {"width": 1080, "height": 1920, "path": "x"}
     assert R.crop_center(tall, seg, 1080, 1920, faces_fn=right, frames=[frame]) is None
+
+
+def test_ambient_sound_overlaps_across_cuts_but_speech_is_left_alone():
+    """会話の無い場面どうしのカットだけ、環境音を前後 0.25 秒重ねる。会話・ディゾルブ・音の足りない所は重ねない"""
+    from vae.highlight import render as R
+    by = {0: {"has_audio": True, "duration": 10.0}, 1: {"has_audio": True, "duration": 10.0},
+          2: {"has_audio": False, "duration": 10.0}}
+    seg = lambda c, st, d, sp=False: {"clip": c, "start": st, "dur": d, "speech": sp}
+    segs = [seg(0, 1.0, 2.0), seg(1, 3.0, 2.0), seg(0, 5.0, 2.0, True), seg(1, 0.1, 2.0), seg(2, 1.0, 2.0), seg(0, 8.0, 1.9)]
+    pre, post = R.ambient_overlaps(segs, [False] * 6, by)
+    assert post[0] == pre[1] == R.AMBIENT_OVERLAP_SEC          # 環境音どうし
+    assert post[1] == pre[2] == post[2] == pre[3] == 0.0       # 会話の前後
+    assert post[3] == pre[4] == 0.0                            # 音の無い動画
+    assert pre[5] == 0.0 and post[5] == 0.0
+    pre, post = R.ambient_overlaps(segs, [True] + [False] * 5, by)
+    assert post[0] == pre[1] == 0.0                            # ディゾルブの境目は既に重ねている
+    segs2 = [seg(0, 1.0, 8.9), seg(1, 0.1, 2.0)]               # 前の動画の終わりまで 0.1 秒、次の頭も 0.1 秒しか無い
+    assert R.ambient_overlaps(segs2, [False, False], by) == ([0.0, 0.0], [0.0, 0.0])

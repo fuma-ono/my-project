@@ -374,6 +374,27 @@ def _keep_true_peak(mp4, wav, sr):
     return g
 
 
+# Q-24(2026-12-13): 会話の無い場面どうしのカットで、環境音が 20 ミリ秒で切り替わり、場面ごとに音が途切れて聞こえる。
+# 前の場面の音をカットの後まで少し残し、次の場面の音をカットの少し前から始めて、重ねて入れ替える(J/L カット)。
+# 会話の区間は文の頭・終わりで切っているので触らない。ディゾルブの境目は映像と同じ長さで既に重ねている
+AMBIENT_OVERLAP_SEC = 0.25
+
+
+def ambient_overlaps(segs, xf, by, d=AMBIENT_OVERLAP_SEC):
+    """区間ごとに、カットの前に足す秒数(pre)と後に足す秒数(post)。元の動画にその分の音がある所だけ"""
+    pre, post = [0.0] * len(segs), [0.0] * len(segs)
+    for k in range(len(segs) - 1):
+        a, b = segs[k], segs[k + 1]
+        if a["speech"] or b["speech"] or xf[k]:
+            continue
+        ca, cb = by[a["clip"]], by[b["clip"]]
+        if not (ca.get("has_audio") and cb.get("has_audio")):
+            continue
+        if a["start"] + a["dur"] + d <= ca.get("duration", 0.0) and b["start"] - d >= 0.0:
+            post[k], pre[k + 1] = d, d
+    return pre, post
+
+
 def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=1080, subtitle_style=DEFAULT_SUB_STYLE):
     """戻り値: dict(書き出しの情報)"""
     os.makedirs(work, exist_ok=True)
@@ -412,13 +433,16 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     n = int(round(total * sr))
     orig = np.zeros((n, 2), np.float32)
     duck = np.ones(n)
+    pre, post = ambient_overlaps(segs, xf, by)
     for k, ((a, b), s) in enumerate(zip(timeline, segs)):
         tail = xd if xf[k] else 0.0                     # 章の境目では、元の音も映像と同じ長さで重ねて入れ替える
-        x = _audio(by[s["clip"]]["path"], s["start"], s["dur"] + tail) if by[s["clip"]]["has_audio"] \
-            else np.zeros((int(round((s["dur"] + tail) * sr)), 2))
-        i0 = int(round(a * sr))
+        p0, p1 = pre[k], post[k]                        # 環境音どうしのカットでは、前後に少し重ねて入れ替える(J/L カット)
+        x = _audio(by[s["clip"]]["path"], s["start"] - p0, p0 + s["dur"] + tail + p1) if by[s["clip"]]["has_audio"] \
+            else np.zeros((int(round((p0 + s["dur"] + tail + p1) * sr)), 2))
+        i0 = int(round((a - p0) * sr))
+        j0 = int(round(p0 * sr))
         nd = int(round(s["dur"] * sr))
-        level = _rms_db(x[:nd])
+        level = _rms_db(x[j0:j0 + nd])
         x = x[:max(0, min(len(x), n - i0))]
         target = -20.0 if s["speech"] else -34.0               # 会話ははっきり、環境音は小さく残す
         g = 10 ** ((target - level) / 20) if level > -70 else 0.0
@@ -429,6 +453,11 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
             env[-kk:] = np.minimum(env[-kk:], np.linspace(1, 0, kk))
         if k and xf[k - 1] and kk:
             env[:kk] = np.minimum(env[:kk], np.linspace(0, 1, kk))
+        if j0:
+            env[:2 * j0] = np.minimum(env[:2 * j0], np.linspace(0, 1, min(len(env), 2 * j0)))
+        q = int(round(p1 * sr))
+        if q:
+            env[-2 * q:] = np.minimum(env[-2 * q:], np.linspace(1, 0, min(len(env), 2 * q)))
         orig[i0:i0 + len(x)] += (x * g * env[:, None]).astype(np.float32)
         if s["speech"]:
             duck[i0:i0 + min(len(x), nd)] = 10 ** (-12 / 20)   # 会話の間は BGM を 12dB 下げる
