@@ -15,6 +15,7 @@ import { registerFxPairRoutes } from './fxPairs.js';
 import { registerNotificationRoutes } from './notifications.js';
 import { registerSupportRoutes } from './support.js';
 import { registerRateAlertRoutes } from './rateAlerts.js';
+import { registerPriceBandRoutes } from './priceBands.js';
 import { registerTechnicalRoutes } from './technical.js';
 import { registerReactionAnalysisRoutes } from './reactionAnalysis.js';
 import { registerCommunityPostRoutes } from './communityPosts.js';
@@ -49,6 +50,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   await app.register(registerSupportRoutes);
   await app.register(registerRateAlertRoutes);
   await app.register(registerTechnicalRoutes);
+  await app.register(registerPriceBandRoutes);
   await app.register(registerReactionAnalysisRoutes);
   await app.register(registerCommunityPostRoutes);
   await app.register(registerCommunityNoticeRoutes);

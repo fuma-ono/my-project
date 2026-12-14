@@ -23,9 +23,14 @@ final class PlanStore: ObservableObject {
     /// サーバー側フラグ(`technical_analysis_enabled`)。テクニカル分析のチャートを出してよいか。既定false
     /// (同上、隠す側)。画面を出すには`priceFeaturesEnabled`も必要(`technicalAnalysisVisible`)。
     @Published private(set) var technicalAnalysisEnabled = false
+    /// サーバー側フラグ(`price_band_real_enabled`)。価格帯分析を実データで出してよいか。既定false(隠す側=見本表示)。
+    @Published private(set) var priceBandRealEnabled = false
 
     /// テクニカル分析の画面・入口を出してよいか(価格由来の表示とテクニカル分析の両方がtrue)。
     var technicalAnalysisVisible: Bool { priceFeaturesEnabled && technicalAnalysisEnabled }
+
+    /// 価格帯分析を実データで出してよいか(価格由来の表示と価格帯分析の実データの両方がtrue)。falseなら見本表示。
+    var priceBandRealVisible: Bool { priceFeaturesEnabled && priceBandRealEnabled }
 
     var isPro: Bool { plan == .pro }
 
@@ -51,6 +56,7 @@ final class PlanStore: ObservableObject {
             priceFeaturesEnabled = response.priceFeaturesEnabled ?? false
             purchasesEnabled = response.purchasesEnabled ?? false
             technicalAnalysisEnabled = response.technicalAnalysisEnabled ?? false
+            priceBandRealEnabled = response.priceBandRealEnabled ?? false
             isConfirmed = true
         } catch {
             guard startedGeneration == generation else { return }
@@ -59,6 +65,7 @@ final class PlanStore: ObservableObject {
             priceFeaturesEnabled = false
             purchasesEnabled = false
             technicalAnalysisEnabled = false
+            priceBandRealEnabled = false
         }
     }
 
@@ -70,16 +77,18 @@ final class PlanStore: ObservableObject {
         priceFeaturesEnabled = false
         purchasesEnabled = false
         technicalAnalysisEnabled = false
+        priceBandRealEnabled = false
         isConfirmed = false
     }
 
     /// テスト用。
-    func set(plan: EntitlementsResponse.Plan, limits: PlanLimits, confirmed: Bool = true, priceFeaturesEnabled: Bool? = nil, purchasesEnabled: Bool? = nil, technicalAnalysisEnabled: Bool? = nil) {
+    func set(plan: EntitlementsResponse.Plan, limits: PlanLimits, confirmed: Bool = true, priceFeaturesEnabled: Bool? = nil, purchasesEnabled: Bool? = nil, technicalAnalysisEnabled: Bool? = nil, priceBandRealEnabled: Bool? = nil) {
         self.plan = plan
         self.limits = limits
         if let priceFeaturesEnabled { self.priceFeaturesEnabled = priceFeaturesEnabled }
         if let purchasesEnabled { self.purchasesEnabled = purchasesEnabled }
         if let technicalAnalysisEnabled { self.technicalAnalysisEnabled = technicalAnalysisEnabled }
+        if let priceBandRealEnabled { self.priceBandRealEnabled = priceBandRealEnabled }
         isConfirmed = confirmed
     }
 

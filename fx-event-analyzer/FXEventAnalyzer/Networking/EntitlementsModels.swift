@@ -21,6 +21,8 @@ struct EntitlementsResponse: Decodable, Equatable {
     /// テクニカル分析(チャート・指標)を見せてよいか。キーが無い(古いBackend)ときはnil=false扱い。
     /// 画面は`price_features_enabled`と両方trueのときだけ出す。
     var technicalAnalysisEnabled: Bool? = nil
+    /// 価格帯分析を実データで出してよいか(`GET /price-bands` が 200 を返せる)。キーが無いときはnil=false扱い(見本表示のまま)。
+    var priceBandRealEnabled: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case features
@@ -29,5 +31,6 @@ struct EntitlementsResponse: Decodable, Equatable {
         case priceFeaturesEnabled = "price_features_enabled"
         case purchasesEnabled = "purchases_enabled"
         case technicalAnalysisEnabled = "technical_analysis_enabled"
+        case priceBandRealEnabled = "price_band_real_enabled"
     }
 }

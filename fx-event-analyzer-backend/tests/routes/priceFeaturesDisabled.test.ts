@@ -109,12 +109,14 @@ describe('GET /entitlements', () => {
       expect(body.price_features_enabled).toBe(enabled);
       expect(body.purchases_enabled).toBe(false);
       expect(body.technical_analysis_enabled).toBe(false);
+      expect(body.price_band_real_enabled).toBe(false);
       expect(body.event_reaction_analysis_enabled).toBe(false);
       expect(Object.keys(body).sort()).toEqual([
         'event_reaction_analysis_enabled',
         'features',
         'limits',
         'plan',
+        'price_band_real_enabled',
         'price_features_enabled',
         'purchases_enabled',
         'technical_analysis_enabled',

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { parsePriceFeaturesEnabled } from './priceFeatures.js';
 import { parseTechnicalAnalysisEnabled } from './technicalAnalysis.js';
+import { parsePriceBandRealEnabled } from './priceBandReal.js';
 import { parseSpeechTextExposed } from './speechText.js';
 import { parseCommunityPredictionsEnabled, parsePredictionDeadlineMinutes } from './communityPredictions.js';
 import { parseCommunityBetaAllowlistEnabled } from './communityAccess.js';
@@ -54,6 +55,9 @@ const envSchema = z.object({
   // テクニカル分析 API(GET /fx-pairs/{id}/technical)。'true' のときだけ有効、既定 false。PRICE_FEATURES_ENABLED も true が前提で、
   // さらにデータ源の権利の台帳が確認済みでないと閉じたまま(config/technicalAnalysis.ts)。
   TECHNICAL_ANALYSIS_ENABLED: z.string().optional().transform(parseTechnicalAnalysisEnabled),
+  // 価格帯分析の実データ経路(GET /price-bands)。'true' のときだけ有効、既定 false。PRICE_FEATURES_ENABLED も true が前提で、
+  // さらにデータ源の権利の台帳が確認済みでないと閉じたまま(config/priceBandReal.ts)。
+  PRICE_BAND_REAL_ENABLED: z.string().optional().transform(parsePriceBandRealEnabled),
   // 購入導線を出すか(iOS が見て、購入導線と「PRO で…」の文言を隠す)。'true' のときだけ有効、既定 false。バックエンドの挙動(locked / required_plan /
   // PLAN_LIMIT_EXCEEDED / POST /subscription/verify)は、この値で変えない(古いビルドとの互換)。GET /entitlements の purchases_enabled。
   // 要人発言の本文由来のテキスト(要約・原文抜粋・body_status など)を返すか。'true' のときだけ有効、既定 false
