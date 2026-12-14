@@ -1,0 +1,25 @@
+STATUS,200
+MESSAGEID,M181000I
+MESSAGE,Successfully completed
+DATE,2026-12-14T10:55:10.734+09:00
+PARAMETER,FORMAT,CSV
+PARAMETER,LANG,EN
+PARAMETER,DB,IR01
+PARAMETER,STARTDATE,202407
+PARAMETER,ENDDATE,202407
+PARAMETER,STARTPOSITION,
+NEXTPOSITION,
+SERIES_CODE,NAME_OF_TIME_SERIES,UNIT,FREQUENCY,CATEGORY,LAST_UPDATE,SURVEY_DATES,VALUES
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20240729,0.3
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20240730,0.3
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20240731,0.3
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20240801,0.5
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20240802,0.5
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20250124,0.5
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20250127,0.75
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20251219,0.75
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20251222,1
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20260616,1
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20260617,1.25
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20260923,1.25
+MADR1Z@D,The Basic Discount Rate and Basic Loan Rate,Percent per annum,DAILY,The Basic Discount Rates and Basic Loan Rates,20261214,20260924,1.5

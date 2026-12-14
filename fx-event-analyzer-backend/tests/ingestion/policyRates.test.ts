@@ -1,0 +1,258 @@
+/**
+ * 日銀・ECB の政策金利の取り込み(R4a)。取得元の応答は fixtures/ingestion/policy-rates の実際の応答の抜粋
+ * (2026-12-14 に ECB Data Portal・日銀の時系列 API から取得)。ネットワークは使わない。
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  bojBasicLoanRateSpec,
+  ecbSeriesSpec,
+  fetchPolicyRateSeries,
+  parseBojPolicyRateCsv,
+  parseEcbPolicyRateCsv,
+  POLICY_RATE_SERIES,
+  splitCsvLine,
+} from '../../src/ingestion/adapters/policyRateSources.js';
+import {
+  ingestPolicyRates,
+  type NewPolicyRate,
+  type PolicyRateStore,
+  type StoredPolicyRate,
+} from '../../src/ingestion/pipelines/policyRates.js';
+import { JobCounters } from '../../src/ingestion/runner.js';
+
+const fixture = (name: string) =>
+  readFileSync(fileURLToPath(new URL(`../fixtures/ingestion/policy-rates/${name}`, import.meta.url)), 'utf8');
+const ECB_CSV = fixture('ecb_dfr_2024_dataonly.csv');
+const BOJ_CSV = fixture('boj_basic_loan_rate_excerpt.csv');
+
+class MemoryPolicyRateStore implements PolicyRateStore {
+  rows: NewPolicyRate[] = [];
+  inserts = 0;
+  failInsert = false;
+  listPolicyRates(countryCode: string, rateType: string): Promise<StoredPolicyRate[]> {
+    return Promise.resolve(
+      this.rows
+        .filter((row) => row.country_code === countryCode && row.rate_type === rateType)
+        .map((row) => ({ effective_on: row.effective_on, rate_percent: row.rate_percent })),
+    );
+  }
+  insertPolicyRates(rows: NewPolicyRate[]): Promise<void> {
+    if (this.failInsert) return Promise.reject(new Error('insert refused'));
+    this.inserts += 1;
+    this.rows.push(...rows);
+    return Promise.resolve();
+  }
+}
+
+describe('parseEcbPolicyRateCsv', () => {
+  it('reads each change date of the real DFR series as is, ascending', () => {
+    const { points, skipped } = parseEcbPolicyRateCsv(ECB_CSV);
+    expect(skipped).toEqual([]);
+    expect(points[0]).toEqual({ effectiveOn: '2024-06-12', ratePercent: 3.75 });
+    expect(points.at(-1)).toEqual({ effectiveOn: '2026-09-16', ratePercent: 2.5 });
+    expect(points).toHaveLength(10);
+    expect(points.map((p) => p.effectiveOn)).toEqual([...points.map((p) => p.effectiveOn)].sort());
+  });
+
+  it('also reads the full csvdata layout (quoted titles with commas)', () => {
+    const csv = [
+      'KEY,FREQ,TIME_PERIOD,OBS_VALUE,TITLE',
+      'FM.X,B,2025-06-11,2,"Deposit facility - date of changes, Level"',
+    ].join('\n');
+    expect(parseEcbPolicyRateCsv(csv).points).toEqual([{ effectiveOn: '2025-06-11', ratePercent: 2 }]);
+    expect(splitCsvLine('a,"b,c","d""e"')).toEqual(['a', 'b,c', 'd"e']);
+  });
+
+  it('skips unreadable rows and conflicting duplicates instead of filling values in', () => {
+    const csv = [
+      'KEY,TIME_PERIOD,OBS_VALUE',
+      'k,2025-02-30,2.5',
+      'k,2025-03-12,',
+      'k,2025-03-13,abc',
+      'k,2025-03-14,99',
+      'k,2025-04-23,2.25',
+      'k,2025-06-11,2',
+      'k,2025-06-11,2.1',
+    ].join('\n');
+    const { points, skipped } = parseEcbPolicyRateCsv(csv);
+    expect(points).toEqual([{ effectiveOn: '2025-04-23', ratePercent: 2.25 }]);
+    expect(skipped.map((s) => s.reason).sort()).toEqual([
+      'DATE_INVALID',
+      'DUPLICATE_DATE',
+      'VALUE_INVALID',
+      'VALUE_INVALID',
+      'VALUE_INVALID',
+    ]);
+  });
+
+  it('reports a response without the expected columns', () => {
+    expect(parseEcbPolicyRateCsv('<html>error</html>').skipped).toEqual([{ effectiveOn: null, reason: 'NO_HEADER' }]);
+  });
+});
+
+describe('parseBojPolicyRateCsv', () => {
+  it('turns the daily series into change points (the first observation of the window is not a change)', () => {
+    const { points, skipped } = parseBojPolicyRateCsv(BOJ_CSV);
+    expect(skipped).toEqual([]);
+    expect(points).toEqual([
+      { effectiveOn: '2024-08-01', ratePercent: 0.5 },
+      { effectiveOn: '2025-01-27', ratePercent: 0.75 },
+      { effectiveOn: '2025-12-22', ratePercent: 1 },
+      { effectiveOn: '2026-06-17', ratePercent: 1.25 },
+      { effectiveOn: '2026-09-24', ratePercent: 1.5 },
+    ]);
+  });
+
+  it('ignores null days without carrying a value over them, and rejects bad rows', () => {
+    const head = 'SERIES_CODE,NAME_OF_TIME_SERIES,UNIT,FREQUENCY,CATEGORY,LAST_UPDATE,SURVEY_DATES,VALUES';
+    const row = (d: string, v: string) => `S,n,u,DAILY,c,20261214,${d},${v}`;
+    const csv = [
+      'STATUS,200',
+      head,
+      row('20250101', '0.5'),
+      row('20250102', 'null'),
+      row('20250103', '0.5'),
+      row('20250104', 'x'),
+      row('2025-01-05', '0.5'),
+      row('20250106', '0.75'),
+    ].join('\r\n');
+    const { points, skipped } = parseBojPolicyRateCsv(csv);
+    expect(points).toEqual([{ effectiveOn: '2025-01-06', ratePercent: 0.75 }]);
+    expect(skipped.map((s) => s.reason).sort()).toEqual(['DATE_INVALID', 'VALUE_INVALID']);
+  });
+
+  it('reports an error response (no header)', () => {
+    expect(parseBojPolicyRateCsv('STATUS,400\nMESSAGE,bad').skipped).toEqual([
+      { effectiveOn: null, reason: 'NO_HEADER' },
+    ]);
+  });
+});
+
+describe('series specs', () => {
+  it('use official series only, with a distinct identifier each', () => {
+    expect(POLICY_RATE_SERIES.map((s) => `${s.countryCode}/${s.rateType}`)).toEqual([
+      'JP/BASIC_LOAN_RATE',
+      'EU/DFR',
+      'EU/MRO',
+      'EU/MLF',
+    ]);
+    expect(new Set(POLICY_RATE_SERIES.map((s) => s.sourceSeries)).size).toBe(4);
+    expect(ecbSeriesSpec('DFR').fetchUrl(2000)).toContain('/FM/B.U2.EUR.4F.KR.DFR.LEV?format=csvdata');
+    expect(bojBasicLoanRateSpec().fetchUrl(2000)).toContain('db=IR01&code=MADR1Z@D&startDate=200001');
+    for (const spec of POLICY_RATE_SERIES) expect(spec.sourceUrl).toMatch(/^https:\/\//);
+  });
+
+  it('fetchPolicyRateSeries requests the URL and parses the body', async () => {
+    const urls: string[] = [];
+    const result = await fetchPolicyRateSeries(ecbSeriesSpec('DFR'), {
+      fetch: (input) => {
+        urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+        return Promise.resolve(new Response(ECB_CSV, { status: 200 }));
+      },
+      sleep: () => Promise.resolve(),
+    });
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain('startPeriod=2008-10-15');
+    expect(result.points).toHaveLength(10);
+  });
+});
+
+describe('ingestPolicyRates', () => {
+  const now = new Date('2026-12-14T03:00:00.000Z');
+  const fetchFixture = (spec: { countryCode: string }) =>
+    Promise.resolve(spec.countryCode === 'JP' ? parseBojPolicyRateCsv(BOJ_CSV) : parseEcbPolicyRateCsv(ECB_CSV));
+
+  it('writes change points with provenance, and a second run writes nothing (idempotent)', async () => {
+    const store = new MemoryPolicyRateStore();
+    const counters = new JobCounters();
+    const deps = {
+      store,
+      series: [bojBasicLoanRateSpec(), ecbSeriesSpec('DFR')],
+      fetchSeries: fetchFixture,
+      now: () => now,
+    };
+    await ingestPolicyRates(deps, counters);
+    expect(counters.success).toBe(15);
+    expect(counters.errors).toBe(0);
+    const boj = store.rows.find((r) => r.country_code === 'JP' && r.effective_on === '2026-09-24')!;
+    expect(boj).toMatchObject({
+      rate_type: 'BASIC_LOAN_RATE',
+      rate_percent: 1.5,
+      source_series: 'IR01:MADR1Z@D',
+      fetched_at: now.toISOString(),
+    });
+    expect(boj.source).toContain('日本銀行');
+    const ecb = store.rows.find((r) => r.country_code === 'EU' && r.effective_on === '2025-06-11')!;
+    expect(ecb).toMatchObject({ rate_type: 'DFR', rate_percent: 2, source_series: 'FM.B.U2.EUR.4F.KR.DFR.LEV' });
+    expect(Object.keys(ecb)).not.toContain('is_estimate');
+
+    const again = new JobCounters();
+    await ingestPolicyRates(deps, again);
+    expect(again.success).toBe(0);
+    expect(store.rows).toHaveLength(15);
+    expect(store.inserts).toBe(2);
+  });
+
+  it('never changes a recorded value: a differing source value is only logged as a conflict', async () => {
+    const store = new MemoryPolicyRateStore();
+    const spec = ecbSeriesSpec('DFR');
+    store.rows.push({
+      country_code: 'EU',
+      rate_type: 'DFR',
+      effective_on: '2025-06-11',
+      rate_percent: 2.1,
+      source: 's',
+      source_url: 'https://x',
+      source_series: 'x',
+      fetched_at: now.toISOString(),
+    });
+    const counters = new JobCounters();
+    await ingestPolicyRates({ store, series: [spec], fetchSeries: fetchFixture, now: () => now }, counters);
+    expect(store.rows.find((r) => r.effective_on === '2025-06-11')!.rate_percent).toBe(2.1);
+    expect(counters.details.conflicts).toEqual([
+      { series: 'EU/DFR', effective_on: '2025-06-11', db_value: 2.1, source_value: 2 },
+    ]);
+  });
+
+  it('records a failed or empty series as an error, writes nothing for it, and continues with the others', async () => {
+    const store = new MemoryPolicyRateStore();
+    const counters = new JobCounters();
+    await ingestPolicyRates(
+      {
+        store,
+        series: [bojBasicLoanRateSpec(), ecbSeriesSpec('DFR'), ecbSeriesSpec('MRO')],
+        fetchSeries: (spec) =>
+          spec.rateType === 'BASIC_LOAN_RATE'
+            ? Promise.reject(new Error('503'))
+            : spec.rateType === 'MRO'
+              ? Promise.resolve({ points: [], skipped: [] })
+              : fetchFixture(spec),
+        now: () => now,
+      },
+      counters,
+    );
+    expect(counters.errors).toBe(2);
+    expect(counters.success).toBe(10);
+    expect(store.rows.every((r) => r.rate_type === 'DFR')).toBe(true);
+  });
+
+  it('counts an insert failure as an error, and dry-run writes nothing', async () => {
+    const failing = new MemoryPolicyRateStore();
+    failing.failInsert = true;
+    const c1 = new JobCounters();
+    await ingestPolicyRates({ store: failing, series: [ecbSeriesSpec('DFR')], fetchSeries: fetchFixture }, c1);
+    expect(c1.errors).toBe(1);
+    expect(c1.success).toBe(0);
+
+    const dry = new MemoryPolicyRateStore();
+    const c2 = new JobCounters();
+    await ingestPolicyRates(
+      { store: dry, series: [ecbSeriesSpec('DFR')], fetchSeries: fetchFixture, dryRun: true },
+      c2,
+    );
+    expect(dry.rows).toHaveLength(0);
+    expect(c2.details.dry_run_would_insert).toBeDefined();
+  });
+});
