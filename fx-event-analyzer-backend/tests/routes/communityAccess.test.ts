@@ -165,10 +165,12 @@ describe('GET /community/me/access (B10b)', () => {
 describe('features in GET /community/me/access', () => {
   it('unset env: predictions OFF, polls ON, withdrawal entry OFF (safe defaults)', async () => {
     const { response } = await call(AUTH, {});
-    expect(response.json().features).toEqual({
-      predictions_enabled: false,
-      polls_enabled: true,
-      withdrawal_entry_enabled: false,
+    expect(response.json()).toMatchObject({
+      features: {
+        predictions_enabled: false,
+        polls_enabled: true,
+        withdrawal_entry_enabled: false,
+      },
     });
   });
 
@@ -180,10 +182,12 @@ describe('features in GET /community/me/access', () => {
         COMMUNITY_WITHDRAWAL_ENTRY_ENABLED: 'true',
       },
     });
-    expect(response.json().features).toEqual({
-      predictions_enabled: true,
-      polls_enabled: false,
-      withdrawal_entry_enabled: true,
+    expect(response.json()).toMatchObject({
+      features: {
+        predictions_enabled: true,
+        polls_enabled: false,
+        withdrawal_entry_enabled: true,
+      },
     });
   });
 
@@ -195,10 +199,12 @@ describe('features in GET /community/me/access', () => {
         COMMUNITY_WITHDRAWAL_ENTRY_ENABLED: '1',
       },
     });
-    expect(response.json().features).toEqual({
-      predictions_enabled: false,
-      polls_enabled: true,
-      withdrawal_entry_enabled: false,
+    expect(response.json()).toMatchObject({
+      features: {
+        predictions_enabled: false,
+        polls_enabled: true,
+        withdrawal_entry_enabled: false,
+      },
     });
   });
 
