@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// 『みんなの分析』の機能フラグ(端末側の設定)。予想(prediction)と投票(poll)は別々のフラグ。
-/// backend の COMMUNITY_PREDICTIONS_ENABLED は今の API(/community/me/access ほか)では返らないため、
-/// 端末側の既定値を持ち、View へ環境値(`communityFeatureFlags`)で注入する。
-/// 【後続】backend からフラグを返す API ができたら、ここの値をそれに差し替える(呼び出し側は変えない)。
+/// backend が GET /community/me/access の `features` で返す値を `resolve` で解決し、View へ環境値(`communityFeatureFlags`)で注入する。
+/// 安全側の設計(`resolve`): 取得できない・キーが無いときは 予想 OFF・退会の入口 OFF。投票は「最後に取得できた値(端末に保存)」、
+/// 一度も取得できていなければ既定(ON)。詳細は feature_flags_design_2026-12-14.txt。
 struct CommunityFeatureFlags: Equatable {
     var predictionsEnabled: Bool
     var pollsEnabled: Bool
@@ -18,6 +18,18 @@ struct CommunityFeatureFlags: Equatable {
 
     /// 既定: 予想 OFF・投票 ON。
     static let `default` = CommunityFeatureFlags()
+
+    /// backend の応答(`features`)から解決する。`payload` が nil(取得失敗・古い backend)のときは安全側:
+    /// 予想 OFF・退会の入口 OFF・投票は `cachedPolls`(最後に取得できた値)、無ければ既定の ON。
+    /// 予想・退会の入口は、前回 ON でも失敗時は引き継がない(OFF が安全)。
+    static func resolve(payload: CommunityFeaturesPayload?, cachedPolls: Bool?) -> CommunityFeatureFlags {
+        let defaults = CommunityFeatureFlags.default
+        return CommunityFeatureFlags(
+            predictionsEnabled: payload?.predictionsEnabled ?? defaults.predictionsEnabled,
+            pollsEnabled: payload?.pollsEnabled ?? cachedPolls ?? defaults.pollsEnabled,
+            showsWithdrawalEntry: payload?.withdrawalEntryEnabled ?? defaults.showsWithdrawalEntry
+        )
+    }
 
     /// フィルタ行の「予想・投票」ピルの題名。両方 OFF のとき nil(ピルごと隠す)。
     var pollPillTitle: String? {
@@ -102,5 +114,19 @@ extension EnvironmentValues {
     var communityFeatureFlags: CommunityFeatureFlags {
         get { self[CommunityFeatureFlagsKey.self] }
         set { self[CommunityFeatureFlagsKey.self] = newValue }
+    }
+}
+
+/// 最後に取得できた「投票」フラグの保存(UserDefaults。注入できる)。予想・退会の入口は保存しない(失敗時は常に OFF)。
+struct CommunityFeatureFlagsCache {
+    static let pollsKey = "community.features.pollsEnabled"
+    var defaults: UserDefaults = .standard
+
+    var cachedPolls: Bool? {
+        defaults.object(forKey: Self.pollsKey) as? Bool
+    }
+
+    func storePolls(_ value: Bool) {
+        defaults.set(value, forKey: Self.pollsKey)
     }
 }

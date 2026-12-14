@@ -1,7 +1,7 @@
 import Foundation
 
 // 『みんなの分析』Phase 1 I3(アクセス判定): GET /community/me/access の DTO。
-// backend(routes/communityAccess.ts。combined 版)を読み取りで確認した形: { mode, can_post, can_comment, reason, write_mode }。
+// backend(routes/communityAccess.ts。combined 版)を読み取りで確認した形: { mode, can_post, can_comment, reason, write_mode, features }(features は後から足した追加キー)。
 // 3 つの独立した門(書き込みモード = キルスイッチ・アカウント・招待制の許可リスト)を合わせた結果で、書き込み(投稿・コメント)だけが対象。
 // reason の優先順は backend のとおり: WRITES_PAUSED / WRITE_MODE_UNAVAILABLE > TERMS_NOT_ACCEPTED / ACCOUNT_RESTRICTED > NOT_INVITED。
 // 成功応答(200)の本文の値であり、エラーではない(APIClient の失敗枝を通らない)。実 API との decode は未確認。
@@ -55,6 +55,8 @@ struct CommunityAccessResponse: Decodable, Equatable {
     let canComment: Bool
     let reason: CommunityAccessReason?
     let writeMode: CommunityAccessWriteMode?
+    /// 機能フラグ(`features`)。古い backend(キー無し)では nil → `CommunityFeatureFlags.resolve` が安全側の既定にする。
+    var features: CommunityFeaturesPayload? = nil
 
     enum CodingKeys: String, CodingKey {
         case mode
@@ -62,5 +64,32 @@ struct CommunityAccessResponse: Decodable, Equatable {
         case canComment = "can_comment"
         case reason
         case writeMode = "write_mode"
+        case features
+    }
+}
+
+/// `features` の本文。キーが欠けた・型が違うフラグは nil(= 安全側の既定に倒す。decode 全体は失敗させない)。
+struct CommunityFeaturesPayload: Decodable, Equatable {
+    var predictionsEnabled: Bool?
+    var pollsEnabled: Bool?
+    var withdrawalEntryEnabled: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case predictionsEnabled = "predictions_enabled"
+        case pollsEnabled = "polls_enabled"
+        case withdrawalEntryEnabled = "withdrawal_entry_enabled"
+    }
+
+    init(predictionsEnabled: Bool? = nil, pollsEnabled: Bool? = nil, withdrawalEntryEnabled: Bool? = nil) {
+        self.predictionsEnabled = predictionsEnabled
+        self.pollsEnabled = pollsEnabled
+        self.withdrawalEntryEnabled = withdrawalEntryEnabled
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        predictionsEnabled = try? c.decode(Bool.self, forKey: .predictionsEnabled)
+        pollsEnabled = try? c.decode(Bool.self, forKey: .pollsEnabled)
+        withdrawalEntryEnabled = try? c.decode(Bool.self, forKey: .withdrawalEntryEnabled)
     }
 }
