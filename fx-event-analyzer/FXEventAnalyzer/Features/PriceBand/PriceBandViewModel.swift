@@ -1,8 +1,8 @@
 import Combine
 import Foundation
 
-/// 価格帯分析のデータの取り先。実装は今はモックだけ(`MockPriceBandDataSource`)。
-/// 実 API への接続(`GET /fx-pairs/{id}/technical` を呼ぶ薄いアダプタ)は、価格の権利確認まで書かない(保留)。
+/// 価格帯分析のデータの取り先。実装は `MockPriceBandDataSource`(見本。既定)と `RealPriceBandDataSource`
+/// (`GET /price-bands`。サーバーの `price_band_real_enabled` が true のときだけ選ぶ)。
 protocol PriceBandDataSource {
     func fetchTechnical(timeframe: TechnicalTimeframe) async throws -> TechnicalResponse
 }
@@ -12,19 +12,83 @@ protocol PriceBandDataSource {
 @MainActor
 final class PriceBandViewModel: ObservableObject {
     @Published private(set) var state: PriceBandState = .preparing(.notLoaded)
-    @Published private(set) var selectedTimeframe: PriceBandTimeframe = PriceBandTimeframe.initial
+    @Published private(set) var selectedTimeframe: PriceBandTimeframe
+    /// 直近の取得に付いた補足(実データ経路だけ。出どころ・時点・欠けている理由・発表の時刻)。
+    @Published private(set) var context: PriceBandContext? = nil
+    /// 利用者が自分で引いた帯(端末内だけ。`userBandsSymbol` が nil のときは常に空で、編集もできない)。
+    @Published private(set) var userBands: [UserPriceBand] = []
 
-    /// 選べる時間足(候補の全部。未決の範囲は PriceBandTimeframe に記録)。
-    let timeframeOptions: [PriceBandTimeframe] = PriceBandTimeframe.allCases
+    /// 選べる時間足(見本は候補の全部。実データは 15 分足だけ)。
+    let timeframeOptions: [PriceBandTimeframe]
+    /// 利用者の帯を保存する通貨ペア。nil なら編集を出さない(見本表示)。
+    let userBandsSymbol: String?
+    var userBandsEnabled: Bool { userBandsSymbol != nil }
 
     private let dataSource: PriceBandDataSource
     private let maxChartCandles: Int
     private(set) var loadTask: Task<Void, Never>?
     private var generation = 0
 
-    init(dataSource: PriceBandDataSource, maxChartCandles: Int = PriceBandChartShaper.defaultMaxCandles) {
+    private let userBandStore: UserPriceBandStore
+
+    init(
+        dataSource: PriceBandDataSource,
+        maxChartCandles: Int = PriceBandChartShaper.defaultMaxCandles,
+        timeframeOptions: [PriceBandTimeframe] = PriceBandTimeframe.allCases,
+        initialTimeframe: PriceBandTimeframe = PriceBandTimeframe.initial,
+        userBandsSymbol: String? = nil,
+        userBandStore: UserPriceBandStore = UserPriceBandStore()
+    ) {
         self.dataSource = dataSource
         self.maxChartCandles = maxChartCandles
+        self.timeframeOptions = timeframeOptions
+        self.selectedTimeframe = initialTimeframe
+        self.userBandsSymbol = userBandsSymbol
+        self.userBandStore = userBandStore
+        if let userBandsSymbol {
+            self.userBands = userBandStore.load(symbol: userBandsSymbol)
+        }
+    }
+
+    // MARK: - 利用者の帯(端末内だけ)
+
+    /// 現在価格(読み込み済みのときだけ)を中心にした帯を足す。
+    @discardableResult
+    func addUserBandAroundCurrentPrice() -> UserPriceBandEditError? {
+        guard let price = state.snapshot?.currentPrice else { return .invalidPrice }
+        return applyUserEdit(UserPriceBandEditor.addAround(userBands, currentPrice: price))
+    }
+
+    @discardableResult
+    func addUserBand(lower: Double, upper: Double) -> UserPriceBandEditError? {
+        applyUserEdit(UserPriceBandEditor.add(userBands, lower: lower, upper: upper))
+    }
+
+    @discardableResult
+    func moveUserBand(id: UUID, direction: PriceBandMoveDirection) -> UserPriceBandEditError? {
+        applyUserEdit(UserPriceBandEditor.move(userBands, id: id, direction: direction))
+    }
+
+    @discardableResult
+    func resizeUserBand(id: UUID, lower: Double, upper: Double) -> UserPriceBandEditError? {
+        applyUserEdit(UserPriceBandEditor.resize(userBands, id: id, lower: lower, upper: upper))
+    }
+
+    @discardableResult
+    func removeUserBand(id: UUID) -> UserPriceBandEditError? {
+        applyUserEdit(UserPriceBandEditor.remove(userBands, id: id))
+    }
+
+    private func applyUserEdit(_ result: Result<[UserPriceBand], UserPriceBandEditError>) -> UserPriceBandEditError? {
+        guard let symbol = userBandsSymbol else { return .notFound }
+        switch result {
+        case .success(let bands):
+            userBands = bands
+            userBandStore.save(bands, symbol: symbol)
+            return nil
+        case .failure(let error):
+            return error
+        }
     }
 
     /// 時間足を選ぶ。同じ時間足なら何もしない。
@@ -56,6 +120,7 @@ final class PriceBandViewModel: ObservableObject {
         do {
             let response = try await dataSource.fetchTechnical(timeframe: apiTimeframe)
             guard isCurrent(requested: requested, token: token) else { return }
+            context = (dataSource as? PriceBandContextProviding)?.latestContext
             switch PriceBandMapper.map(response, timeframe: requested, maxChartCandles: maxChartCandles) {
             case .snapshot(let snapshot):
                 state = .loaded(snapshot)

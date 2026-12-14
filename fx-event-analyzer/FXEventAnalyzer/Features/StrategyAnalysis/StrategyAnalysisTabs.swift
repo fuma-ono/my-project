@@ -134,8 +134,8 @@ struct StrategyAnalysisSectionBuilders {
                 AnyView(MarketAnalysisRootView(service: MarketAnalysisService(apiClient: apiClient)))
             },
             priceRangeAnalysis: {
-                // モックのみ(見本表示)。実価格・保存・AI は無い。
-                AnyView(PriceBandRootView())
+                // 既定は見本表示(架空データ)。サーバーの price_band_real_enabled が true のときだけ実データ(PriceBandEntryView)。
+                AnyView(PriceBandEntryView(apiClient: apiClient))
             },
             communityAnalysis: {
                 AnyView(CommunityFeedRootView(apiClient: apiClient, tabSelection: tabSelection, embedded: true))
