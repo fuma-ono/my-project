@@ -1,19 +1,16 @@
 import Foundation
 
-// 『市場分析』第 1 版(2 か国のファンダメンタルズ・政策金利の比較)のドメインモデル。
-// 価格由来(強弱・ボラティリティ・相関・チャート・pips)・確率・AI は、型にも含めない
-// (オーナー決定。根拠と利用権が確認できるまで実装・表示しない)。
-// 欠損は 0 や空文字で埋めず、`Availability.noData(理由)` で表す。
+// 『市場分析』(2 か国のファンダメンタルズ・政策金利の比較)のモデル。
+// `GET /api/v1/market-analysis/pairs/{symbol}`(1 ペア 1 回)の応答をそのまま Decodable にしたもの。
+// 価格由来・確率・AI・推定値は、型にも含めない(応答も含まない。meta の `contains_*` は常に false)。
+// 欠損は 0 や空文字で埋めず、`MarketField.missing(理由コード)` で表す。
+// 未知のキーは無視し、未知の理由コード・読めない項目は `.unknown` / 欠損として扱う(画面を壊さない)。
 
-/// 比較の対象にする国・地域。文書で決まっている範囲(米・日・欧の 3 つ)だけ。
-/// GB・AU・CA は未決(オーナー判断 M3)なので、ここには含めない。
+/// 比較の対象にする国・地域(米・日・欧)。
 enum MarketRegion: String, CaseIterable, Equatable {
     case us = "US"
     case jp = "JP"
     case eu = "EU"
-
-    /// `economic_indicators.country_code`(`GET /indicators?country_code=`)。
-    var countryCode: String { rawValue }
 
     var currencyCode: String {
         switch self {
@@ -31,279 +28,471 @@ enum MarketRegion: String, CaseIterable, Equatable {
         }
     }
 
+    /// 会合の日付を現地の日付で見せるタイムゾーン。
+    var timeZoneIdentifier: String {
+        switch self {
+        case .us: return "America/New_York"
+        case .jp: return "Asia/Tokyo"
+        case .eu: return "Europe/Frankfurt"
+        }
+    }
+
     static func region(forCurrency code: String) -> MarketRegion? {
         allCases.first { $0.currencyCode == code }
     }
 }
 
-/// 値が無いときの理由。0 や空欄で埋めずに、理由つきで「データなし」にする。
-enum NoDataReason: String, Equatable {
-    /// この国・地域に対応する指標が、backend に未登録(例: PCE、米国以外の GDP)。
-    case notRegistered
-    /// 取得元の API が無い(日銀・ECB の政策金利の決定値・履歴など)。値があるように見せない。
-    case apiNotProvided
-    /// 指標はあるが、結果の値がまだ無い。
-    case noValue
-    /// 比較に必要な点数に足りない(前回値なし、履歴 1 点だけ、など)。
+// MARK: - 欠損の理由
+
+/// 値が無い理由のコード(backend の `MissingReasonCode`)。未知のコードは `.unknown`(将来の追加で壊れない)。
+enum MarketMissingCode: Equatable, Hashable {
+    case indicatorNotRegistered
+    case notIngested
+    case noReleaseYet
+    case valueNotPublished
     case insufficientHistory
-    /// 履歴の点は揃ったが、機械判定で一方向に決められない(レンジの上限・下限が逆向きに動いた等)。
-    case ambiguous
-    /// 無料プランの過去の発表の上限で隠されている。
-    case locked
-    /// 取得に失敗した(通信・サーバーの一時的な失敗)。
-    case fetchFailed
+    case ambiguousDirection
+    case noScheduledMeeting
+    case planLocked
+    case temporarilyUnavailable
+    case unknown(String)
+
+    static let knownCases: [MarketMissingCode] = [
+        .indicatorNotRegistered, .notIngested, .noReleaseYet, .valueNotPublished, .insufficientHistory,
+        .ambiguousDirection, .noScheduledMeeting, .planLocked, .temporarilyUnavailable,
+    ]
+
+    init(raw: String) {
+        switch raw {
+        case "INDICATOR_NOT_REGISTERED": self = .indicatorNotRegistered
+        case "NOT_INGESTED": self = .notIngested
+        case "NO_RELEASE_YET": self = .noReleaseYet
+        case "VALUE_NOT_PUBLISHED": self = .valueNotPublished
+        case "INSUFFICIENT_HISTORY": self = .insufficientHistory
+        case "AMBIGUOUS_DIRECTION": self = .ambiguousDirection
+        case "NO_SCHEDULED_MEETING": self = .noScheduledMeeting
+        case "PLAN_LOCKED": self = .planLocked
+        case "TEMPORARILY_UNAVAILABLE": self = .temporarilyUnavailable
+        default: self = .unknown(raw)
+        }
+    }
 }
 
-/// 値があるか、無い(理由つき)か。欠損を 0 で埋めないための型。
-enum Availability<Value: Equatable>: Equatable {
+struct MarketMissingReason: Decodable, Equatable {
+    let code: MarketMissingCode
+    /// backend の説明文(日本語)。表示は `MarketAnalysisText.missingText` が、コードごとの文言を優先する。
+    let message: String
+
+    init(code: MarketMissingCode, message: String = "") {
+        self.code = code
+        self.message = message
+    }
+
+    private enum CodingKeys: String, CodingKey { case code, message }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let raw = (try? container.decode(String.self, forKey: .code)) ?? ""
+        self.code = MarketMissingCode(raw: raw)
+        self.message = (try? container.decode(String.self, forKey: .message)) ?? ""
+    }
+}
+
+/// 値があるか、無い(理由つき)か。`{status:'AVAILABLE',data}` / `{status:'MISSING',reason}`。
+/// 読めない項目(未知の status・data の形が違う)は、その項目だけ欠損にする(0 で埋めない・全体は壊さない)。
+enum MarketField<Value: Decodable & Equatable>: Decodable, Equatable {
     case available(Value)
-    case noData(NoDataReason)
+    case missing(MarketMissingReason)
 
     var value: Value? {
         if case .available(let value) = self { return value }
         return nil
     }
 
-    var noDataReason: NoDataReason? {
-        if case .noData(let reason) = self { return reason }
+    var missingReason: MarketMissingReason? {
+        if case .missing(let reason) = self { return reason }
         return nil
     }
 
     var isAvailable: Bool { value != nil }
+
+    private enum CodingKeys: String, CodingKey { case status, data, reason }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let status = try? container.decode(String.self, forKey: .status)
+        if status == "AVAILABLE", let data = try? container.decode(Value.self, forKey: .data) {
+            self = .available(data)
+        } else if status == "MISSING", let reason = try? container.decode(MarketMissingReason.self, forKey: .reason) {
+            self = .missing(reason)
+        } else {
+            self = .missing(MarketMissingReason(code: .unknown("UNDECODABLE")))
+        }
+    }
 }
 
-/// カレンダー上の日付(時刻なし)。会合日は現地の日付で持つ。
-struct CalendarDay: Equatable, Comparable, Hashable {
-    let year: Int
-    let month: Int
-    let day: Int
+// MARK: - 出所
 
-    init(year: Int, month: Int, day: Int) {
-        self.year = year
-        self.month = month
-        self.day = day
-    }
-
-    /// `YYYY-MM-DD`。存在しない日付(2026-02-31 など)・形が違うものは nil。
-    init?(ymd: String) {
-        guard ymd.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return nil }
-        let parts = ymd.split(separator: "-")
-        guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else { return nil }
-        let candidate = CalendarDay(year: year, month: month, day: day)
-        guard let date = candidate.utcDate() else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-        let back = calendar.dateComponents([.year, .month, .day], from: date)
-        guard back.year == year, back.month == month, back.day == day else { return nil }
-        self = candidate
-    }
-
-    /// ある時刻を、指定のタイムゾーンの日付にしたもの。
-    init(date: Date, timeZone: TimeZone) {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        self.init(year: parts.year ?? 0, month: parts.month ?? 0, day: parts.day ?? 0)
-    }
-
-    static func < (lhs: CalendarDay, rhs: CalendarDay) -> Bool {
-        (lhs.year, lhs.month, lhs.day) < (rhs.year, rhs.month, rhs.day)
-    }
-
-    private func utcDate() -> Date? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-        return calendar.date(from: DateComponents(year: year, month: month, day: day))
-    }
-
-    /// `other` までの日数(同じ日は 0、過去は負)。日付として組み立てられなければ nil。
-    func days(until other: CalendarDay) -> Int? {
-        guard let from = utcDate(), let to = other.utcDate() else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-        return calendar.dateComponents([.day], from: from, to: to).day
-    }
-
-    /// `YYYY-MM-DD`。
-    var ymdText: String { String(format: "%04d-%02d-%02d", year, month, day) }
-}
-
-/// 出典の表示用。API の `attribution`・会合の `source_name`/`source_url`・指標の `source`/`source_url` を、そのまま(加工せず)運ぶ。
-struct MarketSourceInfo: Equatable, Hashable {
-    let name: String
-    let url: String?
-    /// 取得元の規約が求める告知文(`attribution.notice`)。nil = 告知の義務なし。
+/// 取得元の規約が求める出典・告知(`provenance.attribution`)。ECB など。
+struct MarketAttribution: Decodable, Equatable {
+    let source: String
+    let sourceUrl: String?
+    /// 告知文。nil = 告知の義務なし(出典の表示だけ)。
     let notice: String?
 
-    init(name: String, url: String?, notice: String? = nil) {
-        self.name = name
-        self.url = url
-        self.notice = notice
-    }
-
-    init(attribution: Attribution) {
-        self.init(name: attribution.source, url: attribution.sourceUrl, notice: attribution.notice)
-    }
+    private enum CodingKeys: String, CodingKey { case source, sourceUrl = "source_url", notice }
 }
 
-/// データの鮮度。取得した時刻と、観測した最新の発表・決定の時刻。
-struct DataFreshness: Equatable {
-    let fetchedAt: Date
-    /// 値のある発表・決定のうち一番新しい時刻。値がひとつも無ければ nil。
-    let lastObservedAt: Date?
+struct MarketProvenance: Decodable, Equatable {
+    let sourceName: String
+    let sourceUrl: String?
+    /// その値が指す日付(政策金利 = 有効日 YYYY-MM-DD、指標 = 発表日時 ISO、会合 = 公表日時 ISO)。
+    let asOf: String
+    let fetchedAt: String?
+    /// 推定値か。backend は常に false。true が来たら画面に「推定」と明示する。
+    let isEstimate: Bool
+    /// 取り込みが古い(72 時間超)。
+    let isStale: Bool
+    let attribution: MarketAttribution?
 
-    /// 最新の発表・決定から何日経っているか(切り捨て)。値が無ければ nil。
-    func daysSinceLastObservation(now: Date) -> Int? {
-        guard let last = lastObservedAt else { return nil }
-        return Int(now.timeIntervalSince(last) / 86_400)
+    private enum CodingKeys: String, CodingKey {
+        case sourceName = "source_name", sourceUrl = "source_url", asOf = "as_of", fetchedAt = "fetched_at"
+        case isEstimate = "is_estimate", isStale = "is_stale", attribution
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sourceName = try c.decode(String.self, forKey: .sourceName)
+        sourceUrl = try c.decodeIfPresent(String.self, forKey: .sourceUrl)
+        asOf = try c.decode(String.self, forKey: .asOf)
+        fetchedAt = try c.decodeIfPresent(String.self, forKey: .fetchedAt)
+        isEstimate = (try? c.decode(Bool.self, forKey: .isEstimate)) ?? false
+        isStale = (try? c.decode(Bool.self, forKey: .isStale)) ?? false
+        attribution = try? c.decodeIfPresent(MarketAttribution.self, forKey: .attribution)
+    }
+
+    init(sourceName: String, sourceUrl: String? = nil, asOf: String, fetchedAt: String? = nil,
+         isEstimate: Bool = false, isStale: Bool = false, attribution: MarketAttribution? = nil) {
+        self.sourceName = sourceName
+        self.sourceUrl = sourceUrl
+        self.asOf = asOf
+        self.fetchedAt = fetchedAt
+        self.isEstimate = isEstimate
+        self.isStale = isStale
+        self.attribution = attribution
     }
 }
 
 // MARK: - 政策金利
 
-/// 政策金利の 1 回分の決定。FOMC は誘導目標レンジの下限・上限(1 つにまとめない)。
-struct PolicyRatePoint: Equatable {
-    let eventId: String
-    let lowerPercent: Double
-    let upperPercent: Double
-    /// 新しい金利が有効になった日(`YYYY-MM-DD`)。
-    let effectiveDate: String
-    let announcedAt: Date
-}
+/// 政策金利の値。FOMC は誘導目標レンジ(RANGE。下限・上限を 1 つにまとめない)、日銀・ECB は 1 点(POINT)。
+enum MarketPolicyValue: Decodable, Equatable {
+    case point(percent: Double)
+    case range(lower: Double, upper: Double)
 
-/// 政策金利の方向(履歴が 2 点以上のときの機械判定)。AI・推測は使わない。
-enum PolicyRateDirection: Equatable {
-    case rising
-    case hold
-    case falling
-}
+    private enum CodingKeys: String, CodingKey { case kind, percent, lowerPercent = "lower_percent", upperPercent = "upper_percent" }
 
-struct PolicyRateSection: Equatable {
-    /// 直近の決定。
-    let current: Availability<PolicyRatePoint>
-    /// 取得できた決定(新しい順)。
-    let history: [PolicyRatePoint]
-    /// 直近 2 回の比較による方向。履歴が 1 点以下なら判定しない(`.noData`)。
-    let direction: Availability<PolicyRateDirection>
-    /// 無料プランの上限で隠されていた決定の数。
-    let lockedCount: Int
-
-    static func unavailable(_ reason: NoDataReason) -> PolicyRateSection {
-        PolicyRateSection(current: .noData(reason), history: [], direction: .noData(reason), lockedCount: 0)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        switch try c.decode(String.self, forKey: .kind) {
+        case "POINT":
+            self = .point(percent: try c.decode(Double.self, forKey: .percent))
+        case "RANGE":
+            self = .range(lower: try c.decode(Double.self, forKey: .lowerPercent), upper: try c.decode(Double.self, forKey: .upperPercent))
+        case let other:
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown policy value kind: \(other)")
+        }
     }
 }
 
-// MARK: - 会合日程
+struct MarketPolicyPoint: Decodable, Equatable {
+    let effectiveOn: String
+    let value: MarketPolicyValue
+    let provenance: MarketProvenance
 
-/// 会合の日付の根拠。
-enum MeetingDateBasis: Equatable {
-    /// `event.meeting`(会合の開始日・終了日。現地の日付)。
-    case meetingObject
-    /// 予定の `release_datetime` を会合国のタイムゾーンの日付にしたもの(開始日は不明)。日付の精度は未確認。
-    case releaseDatetime
+    private enum CodingKeys: String, CodingKey { case effectiveOn = "effective_on", value, provenance }
 }
 
-struct MeetingSchedule: Equatable {
-    /// 会合の開始日。分からなければ nil。
-    let startDay: CalendarDay?
-    /// 決定の公表日(会合の最終日)。
-    let decisionDay: CalendarDay
-    let basis: MeetingDateBasis
-    let officialUrl: String?
+enum MarketPolicyDirection: Equatable {
+    case hike
+    case cut
+    case unknown(String)
+}
 
-    /// 開始日までの日数。開始日が分からなければ nil。過去は負。
-    func daysUntilStart(today: CalendarDay) -> Int? {
-        guard let start = startDay else { return nil }
-        return today.days(until: start)
+struct MarketPolicyChange: Decodable, Equatable {
+    let effectiveOn: String
+    let direction: MarketPolicyDirection
+    let from: MarketPolicyValue
+    let to: MarketPolicyValue
+    let provenance: MarketProvenance
+
+    private enum CodingKeys: String, CodingKey { case effectiveOn = "effective_on", direction, from, to, provenance }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        effectiveOn = try c.decode(String.self, forKey: .effectiveOn)
+        switch try c.decode(String.self, forKey: .direction) {
+        case "HIKE": direction = .hike
+        case "CUT": direction = .cut
+        case let other: direction = .unknown(other)
+        }
+        from = try c.decode(MarketPolicyValue.self, forKey: .from)
+        to = try c.decode(MarketPolicyValue.self, forKey: .to)
+        provenance = try c.decode(MarketProvenance.self, forKey: .provenance)
+    }
+}
+
+struct MarketPolicyHistory: Decodable, Equatable {
+    /// 新しい順。
+    let points: [MarketPolicyPoint]
+    /// 無料プランの閲覧範囲の外で、値を出していない古い点の数。
+    let lockedOlderCount: Int
+
+    private enum CodingKeys: String, CodingKey { case points, lockedOlderCount = "locked_older_count" }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        points = try c.decode([MarketPolicyPoint].self, forKey: .points)
+        lockedOlderCount = (try? c.decode(Int.self, forKey: .lockedOlderCount)) ?? 0
+    }
+}
+
+struct MarketMeetingPeriod: Decodable, Equatable {
+    let startDate: String
+    let endDate: String
+
+    private enum CodingKeys: String, CodingKey { case startDate = "start_date", endDate = "end_date" }
+}
+
+struct MarketNextMeeting: Decodable, Equatable {
+    /// 決定の公表の予定(ISO)。
+    let releaseAt: String
+    /// `DATE_ONLY` なら日付だけが公式(時刻は基準値)。
+    let releasePrecision: String
+    let isProvisional: Bool
+    /// 日銀・ECB の会合期間(現地の日付)。FOMC は nil。
+    let meeting: MarketMeetingPeriod?
+    let daysUntil: Int
+    let provenance: MarketProvenance
+
+    private enum CodingKeys: String, CodingKey {
+        case releaseAt = "release_at", releasePrecision = "release_precision", isProvisional = "is_provisional"
+        case meeting, daysUntil = "days_until", provenance
     }
 
-    /// 決定の公表日までの日数。過去は負。
-    func daysUntilDecision(today: CalendarDay) -> Int? {
-        today.days(until: decisionDay)
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        releaseAt = try c.decode(String.self, forKey: .releaseAt)
+        releasePrecision = (try? c.decode(String.self, forKey: .releasePrecision)) ?? ""
+        isProvisional = (try? c.decode(Bool.self, forKey: .isProvisional)) ?? false
+        meeting = try? c.decodeIfPresent(MarketMeetingPeriod.self, forKey: .meeting)
+        daysUntil = try c.decode(Int.self, forKey: .daysUntil)
+        provenance = try c.decode(MarketProvenance.self, forKey: .provenance)
+    }
+}
+
+struct MarketPolicySection: Decodable, Equatable {
+    /// 表示名(例 `基準貸付利率(日銀)`)。公式名のまま出す(言い換え・推定をしない)。
+    let label: String
+    let rateType: String
+    /// `DECISIONS`(会合ごとの決定。FOMC)/ `CHANGES`(値が変わった日だけ。日銀・ECB)。
+    let historyKind: String
+    /// 注記(日銀: 無担保コールレートの誘導目標ではない、など)。
+    let note: String?
+    let current: MarketField<MarketPolicyPoint>
+    let lastChange: MarketField<MarketPolicyChange>
+    let history: MarketField<MarketPolicyHistory>
+    let nextMeeting: MarketField<MarketNextMeeting>
+
+    private enum CodingKeys: String, CodingKey {
+        case label, rateType = "rate_type", historyKind = "history_kind", note
+        case current, lastChange = "last_change", history, nextMeeting = "next_meeting"
     }
 }
 
 // MARK: - 経済指標
 
-enum MacroKind: String, Equatable {
-    case cpi
-    case pce
-    case employment
-    case gdp
-}
-
-/// 前回値からの変化の向き。
-enum ChangeDirection: Equatable {
+enum MarketChangeDirection: Equatable {
     case up
     case flat
     case down
+    case unknown(String)
 }
 
-struct MacroValue: Equatable {
-    let latest: Double
-    let previous: Availability<Double>
-    let change: Availability<ChangeDirection>
-    let releasedAt: Date
-    let unit: String?
-    /// 値を表示する小数の桁数(`value_decimals`)。nil = 指定なし。
-    let valueDecimals: Int?
-}
+struct MarketMacroChange: Decodable, Equatable {
+    let absolute: Double
+    let direction: MarketChangeDirection
 
-struct MacroReading: Equatable {
-    let kind: MacroKind
-    /// 対応する指標のコード。nil = 対応する指標が backend に無い。
-    let indicatorCode: String?
-    let name: String
-    let value: Availability<MacroValue>
+    private enum CodingKeys: String, CodingKey { case absolute, direction }
 
-    static func unavailable(slot: MacroSlot, name: String? = nil, reason: NoDataReason) -> MacroReading {
-        MacroReading(kind: slot.kind, indicatorCode: slot.indicatorCode, name: name ?? slot.label, value: .noData(reason))
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        absolute = try c.decode(Double.self, forKey: .absolute)
+        switch try c.decode(String.self, forKey: .direction) {
+        case "UP": direction = .up
+        case "DOWN": direction = .down
+        case "FLAT": direction = .flat
+        case let other: direction = .unknown(other)
+        }
     }
+}
+
+/// `Field<number>` の中身用(Decodable なプリミティブ)。
+struct MarketNumber: Decodable, Equatable {
+    let value: Double
+
+    init(_ value: Double) { self.value = value }
+
+    init(from decoder: Decoder) throws {
+        value = try decoder.singleValueContainer().decode(Double.self)
+    }
+}
+
+struct MarketMacroReading: Decodable, Equatable {
+    let unit: String?
+    let value: Double
+    let releasedAt: String
+    /// 対象期間(例 `2026-10`)。取得元が持つときだけ。
+    let referencePeriod: String?
+    let previous: MarketField<MarketNumber>
+    let change: MarketField<MarketMacroChange>
+    let provenance: MarketProvenance
+
+    private enum CodingKeys: String, CodingKey {
+        case unit, value, releasedAt = "released_at", referencePeriod = "reference_period", previous, change, provenance
+    }
+}
+
+struct MarketMacroRow: Decodable, Equatable {
+    let key: String
+    let label: String
+    let indicatorCode: String?
+    let reading: MarketField<MarketMacroReading>
+
+    private enum CodingKeys: String, CodingKey { case key, label, indicatorCode = "indicator_code", reading }
 }
 
 // MARK: - 1 か国分・2 か国の比較
 
-struct CountrySection: Equatable {
-    let region: MarketRegion
-    let policyRate: PolicyRateSection
-    let nextMeeting: Availability<MeetingSchedule>
-    let macro: [MacroReading]
-    let sources: [MarketSourceInfo]
-    let freshness: DataFreshness
+struct MarketCountrySection: Decodable, Equatable {
+    /// `US` / `JP` / `EU`(将来の追加で未知の値が来ても読める)。
+    let region: String
+    let currency: String
+    let centralBank: String
+    let policyRate: MarketPolicySection
+    let macro: [MarketMacroRow]
 
-    /// 欠損の理由すべて(派生の前回値・変化・方向も含む)。
-    var noDataReasons: [NoDataReason] {
-        var reasons: [NoDataReason?] = [
-            policyRate.current.noDataReason,
-            policyRate.direction.noDataReason,
-            nextMeeting.noDataReason,
+    private enum CodingKeys: String, CodingKey { case region, currency, centralBank = "central_bank", policyRate = "policy_rate", macro }
+
+    var knownRegion: MarketRegion? { MarketRegion(rawValue: region) }
+    var displayName: String { knownRegion?.displayName ?? region }
+    var timeZone: TimeZone { TimeZone(identifier: knownRegion?.timeZoneIdentifier ?? "") ?? TimeZone(secondsFromGMT: 0) ?? .current }
+
+    /// この国の全出所(重複なし・出現順)。
+    var provenances: [MarketProvenance] {
+        var all: [MarketProvenance?] = [
+            policyRate.current.value?.provenance,
+            policyRate.lastChange.value?.provenance,
+            policyRate.nextMeeting.value?.provenance,
         ]
-        for reading in macro {
-            reasons.append(reading.value.noDataReason)
-            if let value = reading.value.value {
-                reasons.append(value.previous.noDataReason)
-                reasons.append(value.change.noDataReason)
+        all.append(contentsOf: policyRate.history.value?.points.map { Optional($0.provenance) } ?? [])
+        all.append(contentsOf: macro.map { $0.reading.value?.provenance })
+        var seen: [String] = []
+        var result: [MarketProvenance] = []
+        for item in all.compactMap({ $0 }) {
+            let key = item.sourceName + "|" + (item.attribution?.notice ?? "")
+            if !seen.contains(key) {
+                seen.append(key)
+                result.append(item)
+            }
+        }
+        return result
+    }
+
+    /// 欠損の理由すべて(前回値・変化・履歴・会合も含む)。
+    var missingReasons: [MarketMissingReason] {
+        var reasons: [MarketMissingReason?] = [
+            policyRate.current.missingReason,
+            policyRate.lastChange.missingReason,
+            policyRate.history.missingReason,
+            policyRate.nextMeeting.missingReason,
+        ]
+        for row in macro {
+            reasons.append(row.reading.missingReason)
+            if let reading = row.reading.value {
+                reasons.append(reading.previous.missingReason)
+                reasons.append(reading.change.missingReason)
             }
         }
         return reasons.compactMap { $0 }
     }
 
-    /// 値がひとつでもあるか(方向などの派生値だけでは数えない)。
+    /// 値がひとつでもあるか(前回値・変化だけでは数えない)。
     var hasAnyData: Bool {
-        policyRate.current.isAvailable || nextMeeting.isAvailable || macro.contains { $0.value.isAvailable }
+        policyRate.current.isAvailable || policyRate.nextMeeting.isAvailable || macro.contains { $0.reading.isAvailable }
     }
 }
 
-struct MarketComparison: Equatable {
-    let pairSymbol: String
-    let base: CountrySection
-    let quote: CountrySection
-    let fetchedAt: Date
+struct MarketPairInfo: Decodable, Equatable {
+    let symbol: String
+    let baseCurrency: String
+    let quoteCurrency: String
 
-    var sections: [CountrySection] { [base, quote] }
-    var hasAnyData: Bool { base.hasAnyData || quote.hasAnyData }
+    private enum CodingKeys: String, CodingKey { case symbol, baseCurrency = "base_currency", quoteCurrency = "quote_currency" }
+}
+
+struct MarketMeta: Decodable, Equatable {
+    let generatedAt: String?
+    let plan: String?
+    let containsEstimates: Bool
+    let containsProbabilities: Bool
+    let containsAIGeneratedText: Bool
+    let containsPriceDerivedValues: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case generatedAt = "generated_at", plan
+        case containsEstimates = "contains_estimates", containsProbabilities = "contains_probabilities"
+        case containsAIGeneratedText = "contains_ai_generated_text", containsPriceDerivedValues = "contains_price_derived_values"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        generatedAt = try? c.decodeIfPresent(String.self, forKey: .generatedAt)
+        plan = try? c.decodeIfPresent(String.self, forKey: .plan)
+        containsEstimates = (try? c.decode(Bool.self, forKey: .containsEstimates)) ?? false
+        containsProbabilities = (try? c.decode(Bool.self, forKey: .containsProbabilities)) ?? false
+        containsAIGeneratedText = (try? c.decode(Bool.self, forKey: .containsAIGeneratedText)) ?? false
+        containsPriceDerivedValues = (try? c.decode(Bool.self, forKey: .containsPriceDerivedValues)) ?? false
+    }
+}
+
+/// サーバーが示すキャッシュの目安(秒)。クライアントの再取得の間隔の参考。
+struct MarketCacheHint: Decodable, Equatable {
+    let clientMaxAgeSeconds: Int?
+    let serverTtlSeconds: Int?
+
+    private enum CodingKeys: String, CodingKey { case clientMaxAgeSeconds = "client_max_age_seconds", serverTtlSeconds = "server_ttl_seconds" }
+}
+
+struct MarketComparison: Decodable, Equatable {
+    let pair: MarketPairInfo
+    /// `[基軸通貨側, 決済通貨側]` の 2 か国。
+    let countries: [MarketCountrySection]
+    let meta: MarketMeta
+    let cache: MarketCacheHint?
+
+    var sections: [MarketCountrySection] { countries }
+    var pairSymbol: String { pair.symbol }
+    var hasAnyData: Bool { countries.contains { $0.hasAnyData } }
     /// 欠損が 1 つでもあるか(成功だが一部欠損あり、の判定)。
-    var hasMissingData: Bool { sections.contains { !$0.noDataReasons.isEmpty } }
-    /// 取得の失敗による欠損があるか(取り込みが無い欠損とは区別する)。
-    var hasFetchFailures: Bool { sections.contains { $0.noDataReasons.contains(.fetchFailed) } }
+    var hasMissingData: Bool { countries.contains { !$0.missingReasons.isEmpty } }
+    /// 一時的な読み取り失敗による欠損があるか(取り込みが無い欠損とは区別する)。
+    var hasTemporaryFailures: Bool {
+        countries.contains { $0.missingReasons.contains { $0.code == .temporarilyUnavailable } }
+    }
+}
+
+/// 応答の外側(`{ "data": ... }`)。
+struct MarketAnalysisResponse: Decodable, Equatable {
+    let data: MarketComparison
 }

@@ -3,7 +3,7 @@ import SwiftUI
 /// 4 区分の「市場分析」(第 1 版: 通貨ペアの 2 か国・地域の金融政策と経済指標の比較)。
 /// ハブの中に組み込んで使う(ヘッダー・下部タブ・スクロールはハブが持つ。幅 214 の中身だけ)。
 /// 確率・AI・価格由来の値は出さない。取得できない項目は 0 で埋めず「データなし(理由)」を出す。
-/// 日銀・ECB の決定値・履歴などバックエンド側が未整備の項目は、その旨を表示する(失敗扱いにしない)。
+/// 項目ごとの欠損は理由コードに応じた文言で出す(失敗扱いにしない)。
 struct MarketAnalysisRootView: View {
     private let service: MarketAnalysisProviding
     @State private var pairSymbol: String
@@ -96,30 +96,132 @@ struct MarketAnalysisContentView: View {
     }
 }
 
-/// 1 か国・地域分のカード(政策金利・次回会合・主要指標・出典)。
+/// 1 か国・地域分のカード(政策金利・直近の変更・履歴・次回会合・主要指標・出典)。
 struct MarketCountryCard: View {
-    let section: CountrySection
+    let section: MarketCountrySection
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            NotoText.text("\(section.region.displayName)(\(section.region.currencyCode))", size: 9).foregroundStyle(.white)
-            row("政策金利", policyText)
-            row("方向", directionText)
-            row("次回会合", meetingText)
-            ForEach(Array(section.macro.enumerated()), id: \.offset) { _, reading in
-                row(reading.name, macroText(reading))
+            NotoText.text("\(section.displayName)(\(section.currency))", size: 9).foregroundStyle(.white)
+            NotoText.text(section.centralBank, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
+            policyBlock
+            row(MarketAnalysisText.nextMeetingLabel, meetingText)
+            ForEach(Array(section.macro.enumerated()), id: \.offset) { _, macroRow in
+                macroBlock(macroRow)
             }
-            ForEach(Array(section.sources.enumerated()), id: \.offset) { _, source in
-                NotoText.text("\(MarketAnalysisText.sourceLabel): \(source.name)", size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
-                if let notice = source.notice {
-                    NotoText.text(notice, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
-                }
+            ForEach(Array(section.provenances.enumerated()), id: \.offset) { _, provenance in
+                provenanceBlock(provenance)
             }
         }
         .padding(9)
         .frame(width: 214, alignment: .leading)
         .background(GradientCardBackground())
-        .accessibilityIdentifier("marketCountryCard_\(section.region.rawValue)")
+        .accessibilityIdentifier("marketCountryCard_\(section.region)")
+    }
+
+    // MARK: 政策金利
+
+    private var policyBlock: some View {
+        let policy = section.policyRate
+        return VStack(alignment: .leading, spacing: 3) {
+            row(policy.label, currentText)
+            if let note = policy.note {
+                NotoText.text(note, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
+                    .accessibilityIdentifier("marketPolicyNote_\(section.region)")
+            }
+            row(MarketAnalysisText.lastChangeLabel, lastChangeText)
+            historyLines
+        }
+    }
+
+    private var currentText: String {
+        switch section.policyRate.current {
+        case .available(let point): return MarketAnalysisFormat.policyValue(point.value)
+        case .missing(let reason): return MarketAnalysisText.missingText(reason)
+        }
+    }
+
+    private var lastChangeText: String {
+        switch section.policyRate.lastChange {
+        case .available(let change):
+            let day = MarketAnalysisFormat.day(change.effectiveOn, timeZone: section.timeZone)
+            return "\(day) \(MarketAnalysisFormat.policyDirection(change.direction))\n"
+                + "\(MarketAnalysisFormat.policyValue(change.from)) → \(MarketAnalysisFormat.policyValue(change.to))"
+        case .missing(let reason): return MarketAnalysisText.missingText(reason)
+        }
+    }
+
+    @ViewBuilder
+    private var historyLines: some View {
+        switch section.policyRate.history {
+        case .available(let history):
+            row(MarketAnalysisText.policyHistoryLabel, history.points.map {
+                "\(MarketAnalysisFormat.day($0.effectiveOn, timeZone: section.timeZone)) \(MarketAnalysisFormat.policyValue($0.value))"
+            }.joined(separator: "\n"))
+            if history.lockedOlderCount > 0 {
+                NotoText.text(MarketAnalysisText.lockedHistoryText(count: history.lockedOlderCount), size: 6)
+                    .foregroundStyle(SettingsCardStyle.subtitleColor)
+            }
+        case .missing(let reason):
+            row(MarketAnalysisText.policyHistoryLabel, MarketAnalysisText.missingText(reason))
+        }
+    }
+
+    // MARK: 次回会合
+
+    private var meetingText: String {
+        switch section.policyRate.nextMeeting {
+        case .available(let meeting): return MarketAnalysisFormat.meeting(meeting, timeZone: section.timeZone)
+        case .missing(let reason): return MarketAnalysisText.missingText(reason)
+        }
+    }
+
+    // MARK: 経済指標
+
+    private func macroBlock(_ macroRow: MarketMacroRow) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            switch macroRow.reading {
+            case .available(let reading):
+                row(macroRow.label, MarketAnalysisFormat.macroValue(reading.value, unit: reading.unit))
+                row("　前回", previousText(reading))
+                row("　変化", changeText(reading))
+                if let period = reading.referencePeriod {
+                    row("　対象期間", period)
+                }
+            case .missing(let reason):
+                row(macroRow.label, MarketAnalysisText.missingText(reason))
+            }
+        }
+    }
+
+    private func previousText(_ reading: MarketMacroReading) -> String {
+        switch reading.previous {
+        case .available(let number): return MarketAnalysisFormat.macroValue(number.value, unit: reading.unit)
+        case .missing(let reason): return MarketAnalysisText.missingText(reason)
+        }
+    }
+
+    private func changeText(_ reading: MarketMacroReading) -> String {
+        switch reading.change {
+        case .available(let change): return MarketAnalysisFormat.change(change, unit: reading.unit)
+        case .missing(let reason): return MarketAnalysisText.missingText(reason)
+        }
+    }
+
+    // MARK: 出典
+
+    @ViewBuilder
+    private func provenanceBlock(_ provenance: MarketProvenance) -> some View {
+        let asOf = MarketAnalysisFormat.day(provenance.asOf, timeZone: section.timeZone)
+        let estimate = provenance.isEstimate ? MarketAnalysisText.estimateMark : ""
+        NotoText.text("\(MarketAnalysisText.sourceLabel): \(provenance.sourceName)\(estimate) / \(MarketAnalysisText.asOfLabel) \(asOf)", size: 6)
+            .foregroundStyle(SettingsCardStyle.subtitleColor)
+        if provenance.isStale {
+            NotoText.text(MarketAnalysisText.staleNotice, size: 6).foregroundStyle(V5P.cyan)
+        }
+        if let notice = provenance.attribution?.notice {
+            NotoText.text(notice, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
+        }
     }
 
     private func row(_ label: String, _ value: String) -> some View {
@@ -127,54 +229,6 @@ struct MarketCountryCard: View {
             NotoText.text(label, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
             Spacer(minLength: 0)
             NotoText.text(value, size: 7).foregroundStyle(.white).multilineTextAlignment(.trailing)
-        }
-    }
-
-    private var policyText: String {
-        switch section.policyRate.current {
-        case .available(let point):
-            if point.lowerPercent == point.upperPercent { return String(format: "%.2f%%", point.upperPercent) }
-            return String(format: "%.2f〜%.2f%%", point.lowerPercent, point.upperPercent)
-        case .noData(let reason):
-            return MarketAnalysisText.noDataText(reason)
-        }
-    }
-
-    private var directionText: String {
-        switch section.policyRate.direction {
-        case .available(let direction):
-            switch direction {
-            case .rising: return "上昇"
-            case .hold: return "据え置き"
-            case .falling: return "低下"
-            }
-        case .noData(let reason):
-            return MarketAnalysisText.noDataText(reason)
-        }
-    }
-
-    private var meetingText: String {
-        switch section.nextMeeting {
-        case .available(let meeting):
-            return meeting.decisionDay.ymdText
-        case .noData(let reason):
-            return MarketAnalysisText.noDataText(reason)
-        }
-    }
-
-    private func macroText(_ reading: MacroReading) -> String {
-        switch reading.value {
-        case .available(let value):
-            let digits = value.valueDecimals ?? 1
-            let number = String(format: "%.\(digits)f", value.latest) + (value.unit ?? "")
-            switch value.change {
-            case .available(.up): return number + " ↑"
-            case .available(.down): return number + " ↓"
-            case .available(.flat): return number + " →"
-            case .noData: return number
-            }
-        case .noData(let reason):
-            return MarketAnalysisText.noDataText(reason)
         }
     }
 }

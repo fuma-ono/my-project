@@ -49,17 +49,6 @@ enum MarketAnalysisFailure: Equatable {
         }
     }
 
-    /// 1 件の取得で起きたら、部分的な欠損として続けず全体を失敗にすべきもの
-    /// (認証・権限・設定・レート制限は、他の取得でも同じ理由で失敗するため)。
-    var isFatalForPartialResult: Bool {
-        switch self {
-        case .notConfigured, .unauthorized, .forbidden, .notEntitled, .dataRightsUnconfirmed, .rateLimited:
-            return true
-        default:
-            return false
-        }
-    }
-
     /// もう一度試す意味がありそうか(画面の「再試行」を出す目安)。
     var isRetryable: Bool {
         switch self {

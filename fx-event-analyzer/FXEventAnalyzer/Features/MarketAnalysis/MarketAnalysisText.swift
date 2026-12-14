@@ -12,18 +12,38 @@ enum MarketAnalysisText {
     static let noData = "データなし"
     static let sourceLabel = "出典"
 
-    /// 欠損の理由別の文言。
-    static func noDataText(_ reason: NoDataReason) -> String {
-        switch reason {
-        case .notRegistered: return "データなし(対応する指標が未登録)"
-        case .apiNotProvided: return "データなし(決定値・履歴の取得元が未整備)"
-        case .noValue: return "データなし(値が未公表)"
+    /// 欠損の理由別の文言(backend の理由コード 9 種。0 や空欄で埋めない)。コードごとの文言を優先し、未知のコードだけ backend の説明文を使う。
+    static func missingText(_ reason: MarketMissingReason) -> String {
+        switch reason.code {
+        case .indicatorNotRegistered: return "データなし(対応する指標が未登録)"
+        case .notIngested: return "データなし(取り込み前。取得元を準備中)"
+        case .noReleaseYet: return "データなし(発表済みの値がまだありません)"
+        case .valueNotPublished: return "データなし(最新の発表に値がありません)"
         case .insufficientHistory: return "データなし(比較に必要な履歴が不足)"
-        case .ambiguous: return "判定なし(上限と下限が逆向きに動いたため)"
-        case .locked: return "データなし(プランの上限で非表示)"
-        case .fetchFailed: return "データなし(取得に失敗)"
+        case .ambiguousDirection: return "判定なし(上限と下限が逆向きに動いたため)"
+        case .noScheduledMeeting: return "データなし(今後の会合の予定が未登録)"
+        case .planLocked: return "データなし(プランの上限で非表示)"
+        case .temporarilyUnavailable: return "一時的に取得できませんでした(時間をおいて再読み込み)"
+        case .unknown:
+            return reason.message.isEmpty ? "データなし(理由は不明)" : "データなし(\(reason.message))"
         }
     }
+
+    /// 政策金利の履歴のうち、プランの上限で値を出していない古い点がある旨。
+    static func lockedHistoryText(count: Int) -> String {
+        "ほか \(count) 件はプランの上限で非表示"
+    }
+
+    /// 取り込みが古い(72 時間超)ときの注意。
+    static let staleNotice = "取り込みから時間が経っています(最新でない可能性)"
+    /// 推定値の印(backend は常に実測・公表値だが、`is_estimate` が true なら必ず明示する)。
+    static let estimateMark = "(推定値)"
+    /// 次回会合の日程が暫定のとき。
+    static let provisionalMeeting = "(日程は暫定)"
+    static let policyHistoryLabel = "履歴"
+    static let lastChangeLabel = "直近の変更"
+    static let nextMeetingLabel = "次回会合"
+    static let asOfLabel = "基準日"
 
     /// 機械判定・日数・変化の向きなど、アプリの計算の注記。
     /// 根拠: ECB の利用条件(ecb_reuse R3)「独自計算は『独立した計算結果』と明示」。文言は法務確認前。

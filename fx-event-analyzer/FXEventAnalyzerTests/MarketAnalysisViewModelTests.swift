@@ -4,34 +4,22 @@ import XCTest
 private struct StubProvider: MarketAnalysisProviding {
     let outcome: Result<MarketComparison, Error>
 
-    func loadComparison(pairSymbol: String, now: Date) async throws -> MarketComparison {
+    func loadComparison(pairSymbol: String) async throws -> MarketComparison {
         try outcome.get()
     }
 }
 
 @MainActor
 final class MarketAnalysisViewModelTests: XCTestCase {
-    private let now = MarketFixtures.date("2026-12-07T00:00:00Z")
+    private func usdjpy() throws -> MarketComparison { try MarketFixtures.comparison(MarketFixtures.usdjpy) }
 
-    private func section(_ region: MarketRegion, data: Bool, failed: Bool = false) -> CountrySection {
-        let reason: NoDataReason = failed ? .fetchFailed : .notRegistered
-        let policy = data
-            ? PolicyRateSection(
-                current: .available(MarketFixtures.point("p", 3.75, 4.0, effective: "2026-10-30")),
-                history: [], direction: .noData(.insufficientHistory), lockedCount: 0)
-            : PolicyRateSection.unavailable(reason)
-        return CountrySection(
-            region: region,
-            policyRate: policy,
-            nextMeeting: .noData(reason),
-            macro: [],
-            sources: [],
-            freshness: DataFreshness(fetchedAt: now, lastObservedAt: nil)
-        )
-    }
-
-    private func comparison(base: CountrySection, quote: CountrySection) -> MarketComparison {
-        MarketComparison(pairSymbol: "USDJPY", base: base, quote: quote, fetchedAt: now)
+    /// 値がひとつも無い比較(すべて同じ理由コードで欠損)。
+    private func empty(code: String) throws -> MarketComparison {
+        let missing = MarketFixtures.missing(code)
+        let section = { (region: String) in
+            #"{"region":"\#(region)","currency":"X","central_bank":"b","policy_rate":{"label":"l","rate_type":"t","history_kind":"CHANGES","note":null,"current":\#(missing),"last_change":\#(missing),"history":\#(missing),"next_meeting":\#(missing)},"macro":[]}"#
+        }
+        return try MarketFixtures.comparison(MarketFixtures.response(symbol: "USDJPY", base: "USD", quote: "JPY", countries: [section("US"), section("JP")]))
     }
 
     func testStartsLoading() {
@@ -39,23 +27,23 @@ final class MarketAnalysisViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.state, .loading)
     }
 
-    func testLoadedWithPartialData() async {
-        let result = comparison(base: section(.us, data: true), quote: section(.jp, data: false))
-        let viewModel = MarketAnalysisViewModel(pairSymbol: "USDJPY", service: StubProvider(outcome: .success(result)), now: { self.now })
+    func testLoadedWithPartialData() async throws {
+        let result = try usdjpy()
+        let viewModel = MarketAnalysisViewModel(pairSymbol: "USDJPY", service: StubProvider(outcome: .success(result)))
         await viewModel.load()
         XCTAssertEqual(viewModel.state, .loaded(result))
         XCTAssertTrue(result.hasMissingData)
     }
 
-    func testNoValuesAtAllIsPreparing() async {
-        let result = comparison(base: section(.us, data: false), quote: section(.jp, data: false))
+    func testNoValuesAtAllIsPreparing() async throws {
+        let result = try empty(code: "NOT_INGESTED")
         let viewModel = MarketAnalysisViewModel(pairSymbol: "USDJPY", service: StubProvider(outcome: .success(result)))
         await viewModel.load()
         XCTAssertEqual(viewModel.state, .preparing(.noData))
     }
 
-    func testNoValuesBecauseOfFetchFailuresIsAnError() async {
-        let result = comparison(base: section(.us, data: false, failed: true), quote: section(.jp, data: false, failed: true))
+    func testNoValuesBecauseOfTemporaryFailuresIsAnError() async throws {
+        let result = try empty(code: "TEMPORARILY_UNAVAILABLE")
         let viewModel = MarketAnalysisViewModel(pairSymbol: "USDJPY", service: StubProvider(outcome: .success(result)))
         await viewModel.load()
         XCTAssertEqual(viewModel.state, .error(.allFetchesFailed))
@@ -106,8 +94,15 @@ final class MarketAnalysisViewModelTests: XCTestCase {
         }
     }
 
-    func testReloadAfterErrorRecovers() async {
-        let result = comparison(base: section(.us, data: true), quote: section(.jp, data: true))
+    func testPairNotFoundFromServerIsPreparing() async {
+        let error = APIError.server(code: .fxPairNotFound, message: "", httpStatus: 404)
+        let viewModel = MarketAnalysisViewModel(pairSymbol: "USDJPY", service: StubProvider(outcome: .failure(error)))
+        await viewModel.load()
+        XCTAssertEqual(viewModel.state, .preparing(.unsupportedPair))
+    }
+
+    func testReloadAfterErrorRecovers() async throws {
+        let result = try usdjpy()
         let failing = MarketAnalysisViewModel(pairSymbol: "USDJPY", service: StubProvider(outcome: .failure(APIError.transport("x"))))
         await failing.load()
         XCTAssertEqual(failing.state, .error(.transport))

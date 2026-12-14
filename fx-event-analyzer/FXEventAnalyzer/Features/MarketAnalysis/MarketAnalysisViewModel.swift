@@ -21,7 +21,7 @@ enum MarketPreparingReason: Equatable {
 
 enum MarketAnalysisState: Equatable {
     case loading
-    /// 成功。一部欠損があるかは `MarketComparison.hasMissingData`(欠損の理由は各項目の `Availability`)。
+    /// 成功。一部欠損があるかは `MarketComparison.hasMissingData`(欠損の理由は各項目の `MarketField.missing`)。
     case loaded(MarketComparison)
     case gated(MarketGateReason)
     case error(MarketAnalysisFailure)
@@ -35,19 +35,16 @@ final class MarketAnalysisViewModel: ObservableObject {
     let pairSymbol: String
     private let service: MarketAnalysisProviding
     private let gate: () -> MarketGateReason?
-    private let now: () -> Date
 
     /// - gate: 表示してよいなら nil、閉じているなら理由。既定は常に開(ゲートの決定は M7 待ち)。
     init(
         pairSymbol: String,
         service: MarketAnalysisProviding,
-        gate: @escaping () -> MarketGateReason? = { nil },
-        now: @escaping () -> Date = { Date() }
+        gate: @escaping () -> MarketGateReason? = { nil }
     ) {
         self.pairSymbol = pairSymbol
         self.service = service
         self.gate = gate
-        self.now = now
     }
 
     func load() async {
@@ -61,21 +58,23 @@ final class MarketAnalysisViewModel: ObservableObject {
         }
         state = .loading
         do {
-            let comparison = try await service.loadComparison(pairSymbol: pairSymbol, now: now())
+            let comparison = try await service.loadComparison(pairSymbol: pairSymbol)
             state = Self.state(for: comparison)
         } catch let error as MarketAnalysisServiceError {
             switch error {
             case .unsupportedPair: state = .preparing(.unsupportedPair)
             }
         } catch {
-            state = Self.state(for: MarketAnalysisFailure.classify(error))
+            let failure = MarketAnalysisFailure.classify(error)
+            // この API の 404 は未対応のペア(FX_PAIR_NOT_FOUND)。
+            state = failure == .notFound ? .preparing(.unsupportedPair) : Self.state(for: failure)
         }
     }
 
-    /// 取得した比較から状態を決める。値がひとつも無ければ、取得の失敗なら失敗、そうでなければ準備中。
+    /// 取得した比較から状態を決める。値がひとつも無ければ、一時的な読み取り失敗なら失敗、そうでなければ準備中。
     static func state(for comparison: MarketComparison) -> MarketAnalysisState {
         if comparison.hasAnyData { return .loaded(comparison) }
-        return comparison.hasFetchFailures ? .error(.allFetchesFailed) : .preparing(.noData)
+        return comparison.hasTemporaryFailures ? .error(.allFetchesFailed) : .preparing(.noData)
     }
 
     static func state(for failure: MarketAnalysisFailure) -> MarketAnalysisState {

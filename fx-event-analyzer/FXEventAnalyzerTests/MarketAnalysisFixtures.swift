@@ -1,120 +1,107 @@
 import Foundation
 @testable import FXEventAnalyzer
 
-/// 『市場分析』のテスト用の固定 JSON と、パス+クエリで応答を切り替えるスタブ。値はすべて架空(実データではない)。
+/// 『市場分析』のテスト用の固定 JSON(`GET /market-analysis/pairs/{symbol}` の応答の形。値はすべて架空)。
 enum MarketFixtures {
-    static let meta = #"{"page":1,"limit":100,"total":1,"has_next":false}"#
-
     static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom(BackendDate.decode)
         return decoder
     }
 
-    static func date(_ iso: String) -> Date {
-        BackendDate.parse(iso) ?? Date(timeIntervalSince1970: 0)
-    }
-
-    static func indicatorRow(
-        id: String,
-        code: String,
-        country: String,
-        currency: String,
-        name: String = "指標",
-        unit: String? = "%",
-        source: String? = "出所A",
-        nextEventId: String? = nil,
-        nextRelease: String? = nil
-    ) -> String {
-        var fields = [
-            #""id":"\#(id)""#, #""code":"\#(code)""#, #""name":"\#(name)""#,
-            #""country_code":"\#(country)""#, #""currency_code":"\#(currency)""#,
-            #""importance":"HIGH""#, #""frequency":"MONTHLY""#, #""favorable_direction":"NEUTRAL""#,
-        ]
-        if let unit { fields.append(#""unit":"\#(unit)""#) }
-        if let source { fields.append(#""source":"\#(source)","source_url":"https://example.invalid/\#(code)""#) }
-        if let nextEventId { fields.append(#""next_event_id":"\#(nextEventId)""#) }
-        if let nextRelease { fields.append(#""next_release_datetime":"\#(nextRelease)""#) }
-        return "{" + fields.joined(separator: ",") + "}"
-    }
-
-    static func indicatorsList(_ rows: [String]) -> String {
-        #"{"data":["# + rows.joined(separator: ",") + #"],"meta":"# + meta + "}"
-    }
-
-    static func eventRow(
-        id: String,
-        release: String,
-        actual: Double?,
-        previous: Double?,
-        locked: Bool = false,
-        previousLocked: Bool = false,
-        decimals: Int? = nil
-    ) -> String {
-        func number(_ value: Double?) -> String { value.map { String($0) } ?? "null" }
-        var text = #"{"event_id":"\#(id)","release_datetime":"\#(release)","status":"RELEASED","data_status":"READY","forecast":null,"actual":\#(number(actual)),"previous":\#(number(previous)),"surprise":null,"surprise_direction":null"#
-        if locked { text += #","locked":true,"required_plan":"PRO""# }
-        if previousLocked { text += #","previous_locked":true"# }
-        if let decimals { text += #","value_decimals":\#(decimals)"# }
-        return text + "}"
-    }
-
-    static func eventsList(_ rows: [String]) -> String {
-        #"{"data":["# + rows.joined(separator: ",") + #"],"meta":"# + meta + "}"
-    }
-
-    /// `extra` は `event` オブジェクトに足す項目(`,"policy_rate":{...}` のように先頭にカンマ)。
-    static func eventDetail(id: String, release: String, extra: String = "") -> String {
-        #"{"event":{"id":"\#(id)","indicator_id":"i","indicator_name":"x","country_code":"US","currency_code":"USD","release_datetime":"\#(release)","release_datetime_precision":"EXACT","importance":"HIGH","status":"RELEASED","data_status":"READY","revision_status":"NONE"\#(extra)},"snapshot":null,"analysis":{"surprise":null,"surprise_direction":null},"explanation":null,"related_fx_pairs":[],"available_timeframes":[]}"#
-    }
-
-    static func policyRateExtra(lower: Double, upper: Double, effective: String) -> String {
-        #","policy_rate":{"target_range_lower":\#(lower),"target_range_upper":\#(upper),"effective_date":"\#(effective)"},"attribution":{"source":"FRB","source_url":"https://www.federalreserve.gov","notice":null}"#
-    }
-
-    static func meetingExtra(start: String, end: String) -> String {
-        #","meeting":{"start_date":"\#(start)","end_date":"\#(end)","source_url":"https://example.invalid/meeting","source_name":"日本銀行"}"#
-    }
-
     static func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try decoder().decode(T.self, from: Data(json.utf8))
     }
 
-    static func point(_ id: String, _ lower: Double, _ upper: Double, effective: String) -> PolicyRatePoint {
-        PolicyRatePoint(eventId: id, lowerPercent: lower, upperPercent: upper, effectiveDate: effective, announcedAt: date("2026-01-01T00:00:00Z"))
-    }
-}
-
-/// パス(+クエリ)で応答を返すスタブ。`MockAPIClient` はパスだけで引くため、同じ `indicators` を国別に呼ぶ本機能では使えない。
-final class StubMarketAPIClient: APIClient {
-    enum Reply {
-        case json(String)
-        case failure(Error)
+    static func missing(_ code: String, _ message: String = "msg") -> String {
+        #"{"status":"MISSING","reason":{"code":"\#(code)","message":"\#(message)"}}"#
     }
 
-    /// キーは `path` または `path?k=v&k=v`(クエリは名前順)。完全一致を先に、無ければパスだけで引く。
-    var replies: [String: Reply] = [:]
-    private(set) var requested: [String] = []
-    private let lock = NSLock()
+    static func available(_ data: String) -> String {
+        #"{"status":"AVAILABLE","data":\#(data)}"#
+    }
 
-    func send<T: Decodable>(_ endpoint: Endpoint) async throws -> T {
-        let query = endpoint.queryItems.sorted { $0.name < $1.name }.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
-        let full = query.isEmpty ? endpoint.path : "\(endpoint.path)?\(query)"
-        lock.lock()
-        requested.append(full)
-        let reply = replies[full] ?? replies[endpoint.path]
-        lock.unlock()
-        switch reply {
-        case .json(let text)?:
-            do {
-                return try MarketFixtures.decoder().decode(T.self, from: Data(text.utf8))
-            } catch {
-                throw APIError.decoding("\(error)")
-            }
-        case .failure(let error)?:
-            throw error
-        case nil:
-            throw APIError.server(code: .notFound, message: "stub: no reply for \(full)", httpStatus: 404)
-        }
+    static func provenance(
+        source: String = "出所A", asOf: String, stale: Bool = false, attribution: String = "null"
+    ) -> String {
+        #"{"source_name":"\#(source)","source_url":"https://example.invalid/s","as_of":"\#(asOf)","fetched_at":"2026-12-13T00:00:00.000Z","is_estimate":false,"is_stale":\#(stale),"attribution":\#(attribution)}"#
+    }
+
+    static let range375_400 = #"{"kind":"RANGE","lower_percent":3.75,"upper_percent":4}"#
+    static let range400_425 = #"{"kind":"RANGE","lower_percent":4,"upper_percent":4.25}"#
+    static let point050 = #"{"kind":"POINT","percent":0.5}"#
+    static let point030 = #"{"kind":"POINT","percent":0.3}"#
+
+    static func policyPoint(_ value: String, effective: String, stale: Bool = false, attribution: String = "null") -> String {
+        #"{"effective_on":"\#(effective)","value":\#(value),"provenance":\#(provenance(asOf: effective, stale: stale, attribution: attribution))}"#
+    }
+
+    static func macroRow(key: String, label: String, code: String?, reading: String) -> String {
+        let codeText = code.map { "\"\($0)\"" } ?? "null"
+        return #"{"key":"\#(key)","label":"\#(label)","indicator_code":\#(codeText),"reading":\#(reading)}"#
+    }
+
+    static func macroReading(value: Double, previous: String, change: String, period: String? = "2026-10") -> String {
+        let periodText = period.map { "\"\($0)\"" } ?? "null"
+        return #"{"unit":"%","value":\#(value),"released_at":"2026-11-13T13:30:00.000Z","reference_period":\#(periodText),"previous":\#(previous),"change":\#(change),"provenance":\#(provenance(asOf: "2026-11-13T13:30:00.000Z"))}"#
+    }
+
+    static let changeUp = available(#"{"absolute":0.1,"direction":"UP","is_derived":true}"#)
+
+    static let ecbAttribution =
+        #"{"source":"欧州中央銀行(ECB)","source_url":"https://www.ecb.europa.eu","notice":"この情報は ECB のウェブサイトで無料で入手できます。"}"#
+
+    /// 米国: FOMC のレンジ(DECISIONS)。履歴 2 点 + 閲覧範囲外 3 件。経済指標は AVAILABLE と各欠損コード。
+    static var usSection: String {
+        let current = policyPoint(range375_400, effective: "2026-10-30")
+        let older = policyPoint(range400_425, effective: "2026-09-18")
+        let change = #"{"effective_on":"2026-10-30","direction":"CUT","from":\#(range400_425),"to":\#(range375_400),"is_derived":true,"provenance":\#(provenance(asOf: "2026-10-30"))}"#
+        let meeting = #"{"release_at":"2026-12-10T19:00:00.000Z","release_precision":"EXACT","is_provisional":false,"meeting":null,"days_until":3,"provenance":\#(provenance(asOf: "2026-12-10T19:00:00.000Z"))}"#
+        let macro = [
+            macroRow(key: "CPI", label: "CPI", code: "US_CPI",
+                     reading: available(macroReading(value: 3.0, previous: available("2.9"), change: changeUp))),
+            macroRow(key: "CORE_CPI", label: "コアCPI", code: "US_CORE_CPI",
+                     reading: available(macroReading(value: 3.2, previous: missing("INSUFFICIENT_HISTORY"),
+                                                      change: missing("INSUFFICIENT_HISTORY"), period: nil))),
+            macroRow(key: "PCE", label: "PCE", code: nil, reading: missing("INDICATOR_NOT_REGISTERED")),
+            macroRow(key: "UNEMPLOYMENT", label: "失業率", code: "US_UNEMPLOYMENT_RATE", reading: missing("NO_RELEASE_YET")),
+            macroRow(key: "EMPLOYMENT", label: "非農業部門雇用者数", code: "US_NFP", reading: missing("VALUE_NOT_PUBLISHED")),
+            macroRow(key: "GDP", label: "GDP", code: nil, reading: missing("PLAN_LOCKED")),
+        ].joined(separator: ",")
+        return #"{"region":"US","currency":"USD","central_bank":"米連邦準備制度理事会(FRB)","policy_rate":{"label":"FF金利誘導目標レンジ(FOMC)","rate_type":"TARGET_RANGE","history_kind":"DECISIONS","note":null,"current":\#(available(current)),"last_change":\#(available(change)),"history":\#(available(#"{"points":[\#(current),\#(older)],"locked_older_count":3}"#)),"next_meeting":\#(available(meeting))},"macro":[\#(macro)]}"#
+    }
+
+    /// 日本: 基準貸付利率(POINT・CHANGES・note つき)。取り込みが古い(is_stale)。次回会合は期間つき。
+    static var jpSection: String {
+        let current = policyPoint(point050, effective: "2025-01-24", stale: true)
+        let meeting = #"{"release_at":"2026-12-19T03:00:00.000Z","release_precision":"DATE_ONLY","is_provisional":true,"meeting":{"start_date":"2026-12-18","end_date":"2026-12-19"},"days_until":12,"provenance":\#(provenance(source: "日本銀行", asOf: "2026-12-19T03:00:00.000Z"))}"#
+        let change = #"{"effective_on":"2025-01-24","direction":"HIKE","from":\#(point030),"to":\#(point050),"is_derived":true,"provenance":\#(provenance(asOf: "2025-01-24", stale: true))}"#
+        let macro = [
+            macroRow(key: "CPI", label: "CPI", code: "JP_CPI", reading: missing("NOT_INGESTED")),
+            macroRow(key: "PCE", label: "PCE", code: nil, reading: missing("INDICATOR_NOT_REGISTERED")),
+            macroRow(key: "UNEMPLOYMENT", label: "失業率", code: nil, reading: missing("INDICATOR_NOT_REGISTERED")),
+            macroRow(key: "GDP", label: "GDP", code: nil, reading: missing("INDICATOR_NOT_REGISTERED")),
+        ].joined(separator: ",")
+        return #"{"region":"JP","currency":"JPY","central_bank":"日本銀行(BOJ)","policy_rate":{"label":"基準貸付利率(日銀)","rate_type":"BASIC_LOAN_RATE","history_kind":"CHANGES","note":"日銀の政策金利(無担保コールレート)ではありません。","current":\#(available(current)),"last_change":\#(available(change)),"history":\#(available(#"{"points":[\#(current)],"locked_older_count":0}"#)),"next_meeting":\#(available(meeting))},"macro":[\#(macro)]}"#
+    }
+
+    /// ユーロ圏: ECB の預金ファシリティ金利。ECB の出典・告知つき。会合は予定なし。履歴は読み取り失敗。
+    static var euSection: String {
+        let current = policyPoint(point030, effective: "2026-06-11", attribution: ecbAttribution)
+        let macro = [
+            macroRow(key: "CPI", label: "HICP", code: "EU_HICP", reading: missing("TEMPORARILY_UNAVAILABLE")),
+        ].joined(separator: ",")
+        return #"{"region":"EU","currency":"EUR","central_bank":"欧州中央銀行(ECB)","policy_rate":{"label":"ECB預金ファシリティ金利","rate_type":"DFR","history_kind":"CHANGES","note":null,"current":\#(available(current)),"last_change":\#(missing("AMBIGUOUS_DIRECTION")),"history":\#(missing("TEMPORARILY_UNAVAILABLE")),"next_meeting":\#(missing("NO_SCHEDULED_MEETING"))},"macro":[\#(macro)]}"#
+    }
+
+    static func response(symbol: String, base: String, quote: String, countries: [String], extraKey: String = #","future_key":{"x":1}"#) -> String {
+        #"{"data":{"pair":{"symbol":"\#(symbol)","base_currency":"\#(base)","quote_currency":"\#(quote)"},"countries":[\#(countries.joined(separator: ","))],"meta":{"generated_at":"2026-12-07T00:00:00.000Z","contains_estimates":false,"contains_probabilities":false,"contains_ai_generated_text":false,"contains_price_derived_values":false,"plan":"FREE"},"cache":{"client_max_age_seconds":300,"server_ttl_seconds":60}\#(extraKey)}}"#
+    }
+
+    static var usdjpy: String { response(symbol: "USDJPY", base: "USD", quote: "JPY", countries: [usSection, jpSection]) }
+    static var eurjpy: String { response(symbol: "EURJPY", base: "EUR", quote: "JPY", countries: [euSection, jpSection]) }
+
+    static func comparison(_ json: String) throws -> MarketComparison {
+        try decode(MarketAnalysisResponse.self, json).data
     }
 }
