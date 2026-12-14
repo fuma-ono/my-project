@@ -130,6 +130,13 @@ struct StrategyAnalysisSectionBuilders {
     /// CommunityFeedRootView を差し込むときは、`communityAnalysis` の中身をそれに置き換える。
     static func standard(apiClient: APIClient, tabSelection: Binding<Int>) -> StrategyAnalysisSectionBuilders {
         StrategyAnalysisSectionBuilders(
+            marketAnalysis: {
+                AnyView(MarketAnalysisRootView(service: MarketAnalysisService(apiClient: apiClient)))
+            },
+            priceRangeAnalysis: {
+                // モックのみ(見本表示)。実価格・保存・AI は無い。
+                AnyView(PriceBandRootView())
+            },
             communityAnalysis: {
                 AnyView(CommunityFeedRootView(apiClient: apiClient, tabSelection: tabSelection, embedded: true))
             }

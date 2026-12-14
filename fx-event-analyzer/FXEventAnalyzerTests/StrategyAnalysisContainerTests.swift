@@ -80,6 +80,20 @@ final class StrategyAnalysisContainerTests: XCTestCase {
         XCTAssertNil(withMarket.builder(for: .communityAnalysis))
     }
 
+    func testStandardBuildersWireMarketPriceBandAndCommunityButNotEvent() {
+        let builders = StrategyAnalysisSectionBuilders.standard(apiClient: MockAPIClient(), tabSelection: .constant(0))
+        XCTAssertNil(builders.builder(for: .eventAnalysis))
+        XCTAssertNotNil(builders.builder(for: .marketAnalysis))
+        XCTAssertNotNil(builders.builder(for: .priceRangeAnalysis))
+        XCTAssertNotNil(builders.builder(for: .communityAnalysis))
+    }
+
+    func testMarketPairOptionsAreSupportedPairs() {
+        for symbol in MarketAnalysisRootView.pairOptions {
+            XCTAssertNotNil(MarketPair(symbol: symbol))
+        }
+    }
+
     func testAnalysisHubRouteIsHashableAndDistinct() {
         XCTAssertEqual(AppRoute.analysisHub, AppRoute.analysisHub)
         XCTAssertNotEqual(AppRoute.analysisHub, AppRoute.account)
