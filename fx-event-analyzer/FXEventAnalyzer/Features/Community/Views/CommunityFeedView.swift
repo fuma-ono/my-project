@@ -69,6 +69,9 @@ struct CommunityFeedView: View {
     @State private var eventLabel: String?
     @State private var reportTarget: CommunityReportTarget?
     @State private var blockTarget: CommunityBlockTarget?
+    @State private var editTarget: CommunityPost?
+    @State private var pendingDelete: CommunityPost?
+    @State private var toastMessage: String?
 
     init(
         apiClient: APIClient,
@@ -137,6 +140,22 @@ struct CommunityFeedView: View {
         .sheet(item: $blockTarget, onDismiss: { Task { await reloadAll() } }) { target in
             CommunityBlockConfirmView(apiClient: apiClient, userId: target.userId, displayName: target.displayName)
         }
+        .sheet(item: $editTarget) { target in
+            CommunityPostEditView(apiClient: apiClient, post: target, onSaved: { updated in
+                feed.replacePost(updated)
+            })
+        }
+        .communityPostDeleteDialog(
+            pendingPost: $pendingDelete,
+            apiClient: apiClient,
+            onDeleted: { post in
+                reactions.reset()
+                feed.removePost(id: post.id)
+                toastMessage = CommunityFeedText.deleted.text
+            },
+            onFailed: { message in toastMessage = message }
+        )
+        .communityToast($toastMessage, bottomInset: CommunityMetrics.u(240))
     }
 
     // MARK: 読み込み・絞り込み
@@ -313,7 +332,10 @@ struct CommunityFeedView: View {
                 reaction: reaction,
                 onOpenDetail: post.state.showsBody ? { onOpenPost(post) } : nil,
                 onReport: canModerate(post) ? { reportTarget = CommunityReportTarget(type: .post, id: post.id) } : nil,
-                onBlock: canModerate(post) ? { blockTarget = blockTargetFor(post) } : nil
+                onBlock: canModerate(post) ? { blockTarget = blockTargetFor(post) } : nil,
+                ownActions: CommunityOwnPostActions(post: post, now: Date()),
+                onEdit: { editTarget = post },
+                onDelete: { pendingDelete = post }
             )
             if let reaction {
                 CommunityReactionFailureNotice(viewModel: reaction)
@@ -321,7 +343,7 @@ struct CommunityFeedView: View {
         }
     }
 
-    /// 通報・ブロックの入口を出す投稿(他人の公開中の投稿。自分の投稿の編集・削除は 2 巡目)。
+    /// 通報・ブロックの入口を出す投稿(他人の公開中の投稿。自分の投稿は編集・削除)。
     private func canModerate(_ post: CommunityPost) -> Bool {
         !post.isOwn && post.state == .published && post.author != nil
     }

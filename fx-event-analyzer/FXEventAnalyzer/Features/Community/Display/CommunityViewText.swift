@@ -26,6 +26,9 @@ enum CommunityViewText {
     static let seeDetail = CommunityDraftText(text: "詳しく見る", gate: .ungated)
     static let edited = CommunityDraftText(text: "編集済み", gate: .ungated)
     static let menuTitle = CommunityDraftText(text: "メニュー", gate: .ungated)
+    static let menuEdit = CommunityDraftText(text: "編集", gate: .ungated)
+    static let menuEditExpired = CommunityDraftText(text: "編集(投稿から 15 分を過ぎました)", gate: .c13)
+    static let menuDelete = CommunityDraftText(text: "削除", gate: .ungated)
     static let detailTitle = CommunityDraftText(text: "投稿", gate: .ungated)
     static let commentsHeading = CommunityDraftText(text: "コメント", gate: .ungated)
     static let commentCountLabel = CommunityDraftText(text: "コメント", gate: .ungated)
@@ -102,7 +105,7 @@ enum CommunityViewText {
     static let all: [CommunityDraftText] = [
         pillNew, pillPair, pillEvent, clearCondition, pairSheetTitle, eventSheetTitle, allPairs, allEvents,
         applyFilter, filterOptionsEmpty,
-        seeMore, seeLess, seeDetail, edited, menuTitle, detailTitle, commentsHeading, commentCountLabel, savedLabel,
+        seeMore, seeLess, seeDetail, edited, menuTitle, menuEdit, menuEditExpired, menuDelete, detailTitle, commentsHeading, commentCountLabel, savedLabel,
         accessDeniedTitle, postNotFoundTitle, backToFeed,
         composeBarTitle, composeBarSubtitle,
         frameUnderReview, frameDeleted, commentFrameDeleted,

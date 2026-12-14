@@ -5,7 +5,7 @@ import SwiftUI
 /// - 予想(prediction)のタグは機能フラグ ON のときだけ出す(OFF では投稿に予想が付いていても出さない。`display.predictionText`)。
 /// - 枠だけの投稿(非表示・確認中・削除済み)は枠の表示に切り替える(s1_15。本文・投稿者・理由は出さない)。
 /// - 一覧では本文を 2 行に省略し「もっと見る」でカード内に全文を展開、「詳しく見る」で詳細へ(`isDetail` なら省略しない)。
-/// - 「・・・」は他人の投稿の通報・ブロックの入口(自分の投稿の編集・削除は 2 巡目)。クロージャが両方 nil なら出さない。
+/// - 「・・・」は他人の投稿の通報・ブロック、自分の投稿の編集・削除の入口。出す項目が無ければ「・・・」ごと出さない。
 struct CommunityPostCardView: View {
     let display: CommunityPostCardDisplay
     /// いいね・保存の ViewModel(公開中の投稿だけ。nil のときは数だけを出し、押せない)。
@@ -14,6 +14,10 @@ struct CommunityPostCardView: View {
     var onOpenDetail: (() -> Void)?
     var onReport: (() -> Void)?
     var onBlock: (() -> Void)?
+    /// 自分の投稿の編集・削除(`ownActions` が出すときだけ。nil なら出さない)。
+    var ownActions: CommunityOwnPostActions?
+    var onEdit: (() -> Void)?
+    var onDelete: (() -> Void)?
 
     @State private var isExpanded = false
 
@@ -95,8 +99,19 @@ struct CommunityPostCardView: View {
     }
 
     @ViewBuilder private var menu: some View {
-        if onReport != nil || onBlock != nil {
+        if onReport != nil || onBlock != nil || showsOwnMenu {
             Menu {
+                if let ownActions, showsOwnMenu {
+                    if ownActions.showsEdit, let onEdit {
+                        Button(ownActions.editTitle) { onEdit() }
+                            .disabled(!ownActions.isEditEnabled)
+                            .accessibilityIdentifier("community.post.menu.edit.\(display.id)")
+                    }
+                    if ownActions.showsDelete, let onDelete {
+                        Button(CommunityViewText.menuDelete.text, role: .destructive) { onDelete() }
+                            .accessibilityIdentifier("community.post.menu.delete.\(display.id)")
+                    }
+                }
                 if let onReport {
                     Button(CommunityModerationText.reportSubmit.text) { onReport() }
                 }
@@ -109,6 +124,11 @@ struct CommunityPostCardView: View {
             .accessibilityLabel(CommunityViewText.menuTitle.text)
             .accessibilityIdentifier("community.post.menu.\(display.id)")
         }
+    }
+
+    private var showsOwnMenu: Bool {
+        guard let ownActions, ownActions.isAvailable else { return false }
+        return onEdit != nil || onDelete != nil
     }
 
     private var heldBadge: some View {

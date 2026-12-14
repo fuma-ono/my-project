@@ -79,7 +79,10 @@ struct CommunityFeedRootView: View {
         .environment(\.communityFeatureFlags, flags)
         .task { await notices.load() }
         .navigationDestination(item: $openedPost) { opened in
-            CommunityPostDetailView(apiClient: apiClient, post: opened.post, access: access)
+            CommunityPostDetailView(
+                apiClient: apiClient, post: opened.post, access: access,
+                onChanged: { feedReloadToken += 1 }
+            )
                 .environment(\.communityFeatureFlags, flags)
         }
         .navigationDestination(item: $headerRoute) { route in
@@ -104,7 +107,10 @@ struct CommunityFeedRootView: View {
             .environment(\.communityFeatureFlags, flags)
             .task { await notices.load() }
             .navigationDestination(item: $openedPost) { opened in
-                CommunityPostDetailView(apiClient: apiClient, post: opened.post, access: access)
+                CommunityPostDetailView(
+                apiClient: apiClient, post: opened.post, access: access,
+                onChanged: { feedReloadToken += 1 }
+            )
                     .environment(\.communityFeatureFlags, flags)
             }
             .navigationDestination(item: $headerRoute) { route in

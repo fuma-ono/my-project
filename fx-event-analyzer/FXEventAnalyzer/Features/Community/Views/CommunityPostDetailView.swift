@@ -15,13 +15,18 @@ struct CommunityPostDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let apiClient: APIClient
+    /// 編集・削除で投稿が変わったとき(フィードの読み直しなど。親が渡す)。
+    private let onChanged: (() -> Void)?
+    @State private var editTarget: CommunityPost?
+    @State private var pendingPostDelete: CommunityPost?
     @State private var reportTarget: CommunityReportTarget?
     @State private var blockTarget: CommunityBlockTarget?
     @State private var pendingDelete: CommunityCommentItem?
     @State private var toastMessage: String?
 
-    init(apiClient: APIClient, post: CommunityPost, access: CommunityAccessViewModel) {
+    init(apiClient: APIClient, post: CommunityPost, access: CommunityAccessViewModel, onChanged: (() -> Void)? = nil) {
         self.apiClient = apiClient
+        self.onChanged = onChanged
         _detail = StateObject(wrappedValue: CommunityPostDetailViewModel(
             postService: CommunityPostService(apiClient: apiClient),
             commentService: CommunityCommentService(apiClient: apiClient),
@@ -70,6 +75,21 @@ struct CommunityPostDetailView: View {
         .sheet(item: $blockTarget, onDismiss: { Task { await detail.load() } }) { target in
             CommunityBlockConfirmView(apiClient: apiClient, userId: target.userId, displayName: target.displayName)
         }
+        .sheet(item: $editTarget) { target in
+            CommunityPostEditView(apiClient: apiClient, post: target, onSaved: { updated in
+                detail.replacePost(updated)
+                onChanged?()
+            })
+        }
+        .communityPostDeleteDialog(
+            pendingPost: $pendingPostDelete,
+            apiClient: apiClient,
+            onDeleted: { _ in
+                onChanged?()
+                dismiss()
+            },
+            onFailed: { message in toastMessage = message }
+        )
         .alert(
             CommunityCommentText.deleteConfirmTitle.text,
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
@@ -114,7 +134,10 @@ struct CommunityPostDetailView: View {
                     reaction: detail.reaction,
                     isDetail: true,
                     onReport: reportAction(for: post),
-                    onBlock: blockAction(for: post)
+                    onBlock: blockAction(for: post),
+                    ownActions: CommunityOwnPostActions(post: post, now: Date()),
+                    onEdit: { editTarget = post },
+                    onDelete: { pendingPostDelete = post }
                 )
                 if let reaction = detail.reaction {
                     CommunityReactionFailureNotice(viewModel: reaction)
