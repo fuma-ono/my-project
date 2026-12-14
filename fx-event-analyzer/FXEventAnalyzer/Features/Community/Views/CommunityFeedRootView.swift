@@ -21,7 +21,7 @@ struct CommunityOpenedPost: Hashable, Identifiable {
 /// - 依存の注入: `apiClient`(既存の `APIClient`)と `tabSelection`(下部タブの選択。他の画面と同じ)。
 ///   `onBack` を渡すとヘッダーに戻るを出す(渡さなければ出さない)。`onCompose` は投稿作成(2 巡目)の呼び出し口。
 /// - 見本(s1_01)の上部の 4 区分(イベント分析 / 市場分析 / 価格帯分析 / みんなの分析)は A 側の部品のため、ここには含めない。
-/// - アクセス判定(`CommunityAccessViewModel`)は画面が開いたときに 1 回読み、フィードと詳細で共有する。
+/// - アクセス判定(`CommunityAccessViewModel`)は画面が開いたときに 1 回読み、フィードと詳細で共有する。機能フラグ(予想・投票・退会の入口)も同じ応答の `features` から得る。
 struct CommunityFeedRootView: View {
     @Binding var tabSelection: Int
     @StateObject private var access: CommunityAccessViewModel
@@ -29,7 +29,9 @@ struct CommunityFeedRootView: View {
     @State private var openedPost: CommunityOpenedPost?
     @State private var headerRoute: CommunityHeaderRoute?
 
-    private let flags: CommunityFeatureFlags
+    /// 固定の機能フラグ(プレビュー・テスト用)。nil のときは backend の値(`access.featureFlags`。失敗時は安全側)を使う。
+    private let flagsOverride: CommunityFeatureFlags?
+    private var flags: CommunityFeatureFlags { flagsOverride ?? access.featureFlags }
     private let apiClient: APIClient
     private let onBack: (() -> Void)?
     private let onCompose: (() -> Void)?
@@ -43,9 +45,9 @@ struct CommunityFeedRootView: View {
         onBack: (() -> Void)? = nil,
         onCompose: (() -> Void)? = nil,
         embedded: Bool = false,
-        flags: CommunityFeatureFlags = .default
+        flags: CommunityFeatureFlags? = nil
     ) {
-        self.flags = flags
+        self.flagsOverride = flags
         self.embedded = embedded
         self.apiClient = apiClient
         self.onBack = onBack

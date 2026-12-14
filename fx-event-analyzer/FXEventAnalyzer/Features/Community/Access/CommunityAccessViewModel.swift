@@ -37,9 +37,19 @@ final class CommunityAccessViewModel: ObservableObject {
     @Published private(set) var state: CommunityAccessState = .loading
 
     private let service: CommunityAccessService
+    private let flagsCache: CommunityFeatureFlagsCache
 
-    init(service: CommunityAccessService) {
+    init(service: CommunityAccessService, flagsCache: CommunityFeatureFlagsCache = CommunityFeatureFlagsCache()) {
         self.service = service
+        self.flagsCache = flagsCache
+    }
+
+    /// 機能フラグ。取得済みなら backend の値、読み込み中・失敗は安全側(予想 OFF・退会の入口 OFF・投票は最後に取得できた値、無ければ既定)。
+    var featureFlags: CommunityFeatureFlags {
+        if case .loaded(let access) = state {
+            return CommunityFeatureFlags.resolve(payload: access.features, cachedPolls: flagsCache.cachedPolls)
+        }
+        return CommunityFeatureFlags.resolve(payload: nil, cachedPolls: flagsCache.cachedPolls)
     }
 
     /// 投稿の入口を出してよいか。読み込み中・失敗は false。
@@ -75,6 +85,7 @@ final class CommunityAccessViewModel: ObservableObject {
         }
         do {
             let access = try await service.fetchAccess()
+            if let polls = access.features?.pollsEnabled { flagsCache.storePolls(polls) }
             state = .loaded(access)
         } catch {
             state = .failed(CommunityModerationFailure.from(error))

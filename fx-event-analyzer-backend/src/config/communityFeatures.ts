@@ -1,0 +1,39 @@
+/**
+ * Community feature flags returned to the app (GET /community/me/access -> `features`). Environment-driven, so the owner
+ * can switch each feature individually without a release. Each flag has its own safe default for an unset/garbage value:
+ *
+ * - predictions_enabled      COMMUNITY_PREDICTIONS_ENABLED       only 'true' enables (default OFF; same value that makes the
+ *                                                                 server answer 422 PREDICTIONS_DISABLED, see communityPredictions.ts)
+ * - polls_enabled            COMMUNITY_POLLS_ENABLED             only 'false' disables (default ON; polls are shipped and read-safe)
+ * - withdrawal_entry_enabled COMMUNITY_WITHDRAWAL_ENTRY_ENABLED  only 'true' enables (default OFF)
+ *
+ * These flags control what the app SHOWS. The server-side enforcement that exists today is only for predictions (422) and the
+ * write-mode kill switch; polls_enabled and withdrawal_entry_enabled do not block API calls.
+ */
+export interface CommunityFeatures {
+  predictions_enabled: boolean;
+  polls_enabled: boolean;
+  withdrawal_entry_enabled: boolean;
+}
+
+/** Default ON: only the string 'false' (trimmed, case-insensitive) turns it OFF. */
+export function parseCommunityPollsEnabled(value: string | undefined): boolean {
+  return value === undefined ? true : value.trim().toLowerCase() !== 'false';
+}
+
+/** Default OFF: only the string 'true' enables. */
+export function parseCommunityWithdrawalEntryEnabled(value: string | undefined): boolean {
+  return value === 'true';
+}
+
+export function communityFeaturesFrom(env: {
+  COMMUNITY_PREDICTIONS_ENABLED: boolean;
+  COMMUNITY_POLLS_ENABLED: boolean;
+  COMMUNITY_WITHDRAWAL_ENTRY_ENABLED: boolean;
+}): CommunityFeatures {
+  return {
+    predictions_enabled: env.COMMUNITY_PREDICTIONS_ENABLED,
+    polls_enabled: env.COMMUNITY_POLLS_ENABLED,
+    withdrawal_entry_enabled: env.COMMUNITY_WITHDRAWAL_ENTRY_ENABLED,
+  };
+}

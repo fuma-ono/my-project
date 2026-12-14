@@ -251,9 +251,10 @@ enum CommunityPollFixtures {
         canPost: Bool,
         canComment: Bool,
         reason: CommunityAccessReason?,
-        writeMode: CommunityAccessWriteMode? = .open
+        writeMode: CommunityAccessWriteMode? = .open,
+        features: CommunityFeaturesPayload? = nil
     ) -> CommunityAccessResponse {
-        CommunityAccessResponse(mode: mode, canPost: canPost, canComment: canComment, reason: reason, writeMode: writeMode)
+        CommunityAccessResponse(mode: mode, canPost: canPost, canComment: canComment, reason: reason, writeMode: writeMode, features: features)
     }
 
     /// アプリの本番の API エラーの形(reason つき)。

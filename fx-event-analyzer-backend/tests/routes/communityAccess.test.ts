@@ -44,7 +44,10 @@ afterEach(async () => {
 
 type Lookup = 'member' | 'non-member' | 'error';
 
-async function call(headers: Record<string, string>, options: { flag?: string | undefined; lookup?: Lookup } = {}) {
+async function call(
+  headers: Record<string, string>,
+  options: { flag?: string | undefined; lookup?: Lookup; env?: Record<string, string> } = {},
+) {
   const { buildApp } = await import('../../src/app.js');
   const reads: string[] = [];
   const result = {
@@ -64,6 +67,7 @@ async function call(headers: Record<string, string>, options: { flag?: string | 
       SUPABASE_URL: 'http://127.0.0.1:54321',
       SUPABASE_SERVICE_ROLE_KEY: 'service-role-key',
       ...(options.flag === undefined ? {} : { COMMUNITY_BETA_ALLOWLIST_ENABLED: options.flag }),
+      ...options.env,
     }),
     supabase: client,
     logger: false,
@@ -93,6 +97,7 @@ describe('GET /community/me/access (B10b)', () => {
         can_comment: true,
         reason: null,
         write_mode: 'open',
+        features: { predictions_enabled: false, polls_enabled: true, withdrawal_entry_enabled: false },
       });
       expect(reads).toEqual([]);
     },
@@ -106,6 +111,7 @@ describe('GET /community/me/access (B10b)', () => {
       can_comment: true,
       reason: null,
       write_mode: 'open',
+      features: { predictions_enabled: false, polls_enabled: true, withdrawal_entry_enabled: false },
     });
     expect(reads).toEqual(['community_beta_members']);
   });
@@ -119,6 +125,7 @@ describe('GET /community/me/access (B10b)', () => {
       can_comment: false,
       reason: 'NOT_INVITED',
       write_mode: 'open',
+      features: { predictions_enabled: false, polls_enabled: true, withdrawal_entry_enabled: false },
     });
   });
 
@@ -152,5 +159,58 @@ describe('GET /community/me/access (B10b)', () => {
     settings.writeMode = 'paused_comments';
     const { response } = await call(AUTH, {});
     expect(response.json()).toMatchObject({ can_post: true, can_comment: false, reason: 'WRITES_PAUSED' });
+  });
+});
+
+describe('features in GET /community/me/access', () => {
+  it('unset env: predictions OFF, polls ON, withdrawal entry OFF (safe defaults)', async () => {
+    const { response } = await call(AUTH, {});
+    expect(response.json()).toMatchObject({
+      features: {
+        predictions_enabled: false,
+        polls_enabled: true,
+        withdrawal_entry_enabled: false,
+      },
+    });
+  });
+
+  it('each flag is controlled individually by its env', async () => {
+    const { response } = await call(AUTH, {
+      env: {
+        COMMUNITY_PREDICTIONS_ENABLED: 'true',
+        COMMUNITY_POLLS_ENABLED: 'false',
+        COMMUNITY_WITHDRAWAL_ENTRY_ENABLED: 'true',
+      },
+    });
+    expect(response.json()).toMatchObject({
+      features: {
+        predictions_enabled: true,
+        polls_enabled: false,
+        withdrawal_entry_enabled: true,
+      },
+    });
+  });
+
+  it('garbage values fall back to the defaults', async () => {
+    const { response } = await call(AUTH, {
+      env: {
+        COMMUNITY_PREDICTIONS_ENABLED: 'TRUE',
+        COMMUNITY_POLLS_ENABLED: 'nope',
+        COMMUNITY_WITHDRAWAL_ENTRY_ENABLED: '1',
+      },
+    });
+    expect(response.json()).toMatchObject({
+      features: {
+        predictions_enabled: false,
+        polls_enabled: true,
+        withdrawal_entry_enabled: false,
+      },
+    });
+  });
+
+  it('features are present even when writes are paused (flags are independent of write mode)', async () => {
+    settings.writeMode = 'paused_all';
+    const { response } = await call(AUTH, {});
+    expect(response.json()).toMatchObject({ reason: 'WRITES_PAUSED', features: { polls_enabled: true } });
   });
 });
