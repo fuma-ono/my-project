@@ -12,6 +12,7 @@ import { registerHomeRoutes } from './home.js';
 import { registerSpeechRoutes } from './speeches.js';
 import { registerCalendarRoutes } from './calendar.js';
 import { registerFxPairRoutes } from './fxPairs.js';
+import { registerMarketAnalysisRoutes } from './marketAnalysis.js';
 import { registerNotificationRoutes } from './notifications.js';
 import { registerSupportRoutes } from './support.js';
 import { registerRateAlertRoutes } from './rateAlerts.js';
@@ -46,6 +47,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   await app.register(registerSpeechRoutes);
   await app.register(registerCalendarRoutes);
   await app.register(registerFxPairRoutes);
+  await app.register(registerMarketAnalysisRoutes);
   await app.register(registerNotificationRoutes);
   await app.register(registerSupportRoutes);
   await app.register(registerRateAlertRoutes);
