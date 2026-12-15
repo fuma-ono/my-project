@@ -214,6 +214,19 @@ final class ScreenPreviewRenderTests: XCTestCase {
         let access = CommunityAccessViewModel(service: CommunityAccessService(apiClient: client))
         await access.load()
         let post = CommunityPreviewFixtures.decode(CommunityPost.self, CommunityPreviewFixtures.postCPI)
+        // 詳細の読み込みが完了しない原因の切り分け(失敗なら CI の注釈に出る)。
+        let fetched = try await CommunityPostService(apiClient: client).fetchPost(id: post.id)
+        XCTAssertEqual(fetched.id, post.id)
+        let comments = try await CommunityCommentService(apiClient: client).fetchComments(postId: post.id)
+        XCTAssertEqual(comments.items.count, 3)
+        let detailVM = CommunityPostDetailViewModel(
+            postService: CommunityPostService(apiClient: client),
+            commentService: CommunityCommentService(apiClient: client),
+            reactionService: CommunityReactionService(apiClient: client),
+            postId: post.id, initialPost: post
+        )
+        await detailVM.load()
+        XCTAssertEqual(detailVM.comments.state, .loaded(comments.items), "state=\(detailVM.comments.state) refreshFailed=\(detailVM.refreshFailed)")
         try renderFullScreen(name: "community-detail", settle: 8.0) {
             CommunityPostDetailView(apiClient: client, post: post, access: access)
         }
