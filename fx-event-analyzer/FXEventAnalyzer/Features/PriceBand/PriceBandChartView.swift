@@ -12,7 +12,7 @@ struct PriceBandChartView: View {
     var eventTimes: [Date] = []
 
     private static let width: CGFloat = 198
-    private static let height: CGFloat = 156
+    private static let height: CGFloat = 168
     private static let axisWidth: CGFloat = 34
     private static let topMargin: CGFloat = 14
     private static let bottomMargin: CGFloat = 4
@@ -110,18 +110,17 @@ struct PriceBandChartView: View {
         let tint = Self.tint(for: level.kind)
         let bandTop = geo.y(level.upper)
         let bandBottom = geo.y(level.lower)
-        let top = min(max(bandTop + 1.5, geo.plotTop), Self.height - 22)
+        let top = min(max(bandTop + 0.5, geo.plotTop), Self.height - 22)
         // ラベルは帯の右側(縦軸の左)に右寄せし、帯の高さを超えない。ローソク足と重なっても読めるよう薄い下地を敷く。
         let available = max(bandBottom - top - 1, 0)
         if showRange {
             VStack(alignment: .trailing, spacing: 0) {
-                NotoText.text(level.isUser ? PriceBandText.userBandName : PriceBandText.kindName(level.kind), size: 8)
+                NotoText.text(level.isUser ? PriceBandText.userBandName : PriceBandText.kindName(level.kind), size: 7.5)
                     .foregroundStyle(.white)
-                NotoText.text(PriceBandMath.formatRange(lower: level.lower, upper: level.upper, symbol: symbol), size: 7.5)
+                NotoText.text(PriceBandMath.formatRange(lower: level.lower, upper: level.upper, symbol: symbol), size: 7)
                     .foregroundStyle(.white)
             }
             .padding(.horizontal, 3)
-            .padding(.vertical, 1)
             .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.35)))
             .frame(width: geo.plotWidth - 3, height: available, alignment: .topTrailing)
             .clipped()

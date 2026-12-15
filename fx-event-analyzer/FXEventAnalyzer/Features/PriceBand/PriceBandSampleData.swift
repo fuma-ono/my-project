@@ -116,8 +116,8 @@ extension PriceBandSampleData {
         let pip = PriceBandMath.pipSize(symbol: symbol)
         return [UserPriceBand(
             id: UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!,
-            lower: anchor + 6 * pip, upper: anchor + 10 * pip,
-            createdAt: PriceBandMockData.baseTime, kind: .resistance
+            lower: anchor - 34 * pip, upper: anchor - 26 * pip,
+            createdAt: PriceBandMockData.baseTime, kind: .support
         )]
     }
 }
