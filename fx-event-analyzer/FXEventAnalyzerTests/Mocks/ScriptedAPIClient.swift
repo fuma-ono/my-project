@@ -41,3 +41,4 @@ final class ScriptedAPIClient: APIClient {
         }
     }
 }
+// (CI 再実行用の空行)
