@@ -60,6 +60,7 @@ struct CommunityFeedView: View {
     private let apiClient: APIClient
     private let onOpenPost: (CommunityPost) -> Void
     private let onCompose: (() -> Void)?
+    private let embedded: Bool
 
     @State private var didLoad = false
     /// 予想 OFF のとき、「投票」ピルで投票だけを見せる表示。
@@ -77,8 +78,10 @@ struct CommunityFeedView: View {
         apiClient: APIClient,
         access: CommunityAccessViewModel,
         onOpenPost: @escaping (CommunityPost) -> Void,
-        onCompose: (() -> Void)? = nil
+        onCompose: (() -> Void)? = nil,
+        embedded: Bool = false
     ) {
+        self.embedded = embedded
         self.apiClient = apiClient
         self.onOpenPost = onOpenPost
         self.onCompose = onCompose
@@ -104,7 +107,7 @@ struct CommunityFeedView: View {
                     }
                     .padding(.horizontal, CommunityMetrics.cardMargin)
                     .padding(.top, CommunityMetrics.u(12))
-                    .padding(.bottom, CommunityMetrics.u(170))
+                    .padding(.bottom, CommunityMetrics.u(embedded ? 135 : 170))
                 }
                 .refreshable { await reloadAll() }
                 bottomEntry
@@ -396,7 +399,8 @@ struct CommunityFeedView: View {
         CommunityComposeEntry(
             title: CommunityViewText.composeBarTitle.text,
             subtitle: CommunityViewText.composeBarSubtitle.text,
-            isEnabled: isEnabled
+            isEnabled: isEnabled,
+            showsFab: CommunityComposeEntry.showsFab(embedded: embedded)
         ) {
             onCompose?()
         }

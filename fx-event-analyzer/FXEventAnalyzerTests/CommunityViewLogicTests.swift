@@ -460,3 +460,32 @@ final class CommunityViewTextTests: XCTestCase {
         XCTAssertEqual(CommunityViewText.a11yClearChip("USD/JPY"), "USD/JPYの絞り込みを解除")
     }
 }
+
+// MARK: - ハブ内のレイアウト規則(入口の一本化・アンケートの見出し・スクロール)
+
+final class CommunityEmbeddedLayoutTests: XCTestCase {
+    func testFabIsHiddenWhenEmbeddedAndShownStandalone() {
+        XCTAssertFalse(CommunityComposeEntry.showsFab(embedded: true))
+        XCTAssertTrue(CommunityComposeEntry.showsFab(embedded: false))
+    }
+
+    func testOpenPollHeaderShowsRemainingTimeWithClock() {
+        let display = CommunityPollCardDisplay(poll: ViewLogicFixtures.poll(), now: ViewLogicFixtures.now)
+        XCTAssertEqual(CommunityPollCardView.headerCallout(display), "残り 2日")
+        XCTAssertTrue(CommunityPollCardView.showsClockInHeader(display))
+    }
+
+    func testVotedPollHeaderKeepsCalloutWithoutClock() {
+        let poll = ViewLogicFixtures.poll(myOptionId: "o1", results: ViewLogicFixtures.results())
+        let display = CommunityPollCardDisplay(poll: poll, now: ViewLogicFixtures.now)
+        XCTAssertEqual(CommunityPollCardView.headerCallout(display), CommunityViewText.pollCallout.text)
+        XCTAssertFalse(CommunityPollCardView.showsClockInHeader(display))
+    }
+
+    func testOnlyCommunitySectionScrollsItself() {
+        XCTAssertTrue(StrategyAnalysisLayout.usesOwnScroll(.communityAnalysis))
+        XCTAssertFalse(StrategyAnalysisLayout.usesOwnScroll(.marketAnalysis))
+        XCTAssertFalse(StrategyAnalysisLayout.usesOwnScroll(.priceRangeAnalysis))
+        XCTAssertFalse(StrategyAnalysisLayout.usesOwnScroll(.eventAnalysis))
+    }
+}

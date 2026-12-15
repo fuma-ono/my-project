@@ -69,14 +69,23 @@ struct StrategyAnalysisView: View {
             content
         } else {
             column {
-                ScrollView(showsIndicators: false) {
+                if StrategyAnalysisLayout.usesOwnScroll(container.selection) {
                     VStack(alignment: .leading, spacing: 7) {
                         tabBar
                         StrategyAnalysisSectionContent(tab: container.selection, builders: sectionBuilders)
+                            .frame(maxHeight: .infinity)
                     }
-                    .padding(.bottom, 8)
+                    .accessibilityIdentifier("strategyAnalysisSectionContent")
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 7) {
+                            tabBar
+                            StrategyAnalysisSectionContent(tab: container.selection, builders: sectionBuilders)
+                        }
+                        .padding(.bottom, 8)
+                    }
+                    .accessibilityIdentifier("strategyAnalysisSectionContent")
                 }
-                .accessibilityIdentifier("strategyAnalysisSectionContent")
             }
         }
     }

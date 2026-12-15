@@ -281,6 +281,31 @@ struct StrategyAnalysisHubView: View {
     var body: some View {
         V5Viewport {
             V5Header(title: "分析", back: true, onBack: { dismiss() })
+            hubBody
+                .frame(width: 214)
+                .padding(.top, 8)
+                .frame(width: V5P.W, height: 398, alignment: .top)
+                .position(x: V5P.W / 2, y: 54 + 398 / 2)
+            V5BottomBar(selected: $tabSelection)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var selectionBinding: Binding<StrategyAnalysisTab> {
+        Binding(get: { container.selection }, set: { _ = container.select($0) })
+    }
+
+    /// みんなの分析は、フィード自身がスクロールする(外側のスクロールと入れ子にしない)。タブバーは上に固定し、
+    /// 残りの高さをすべてフィードに渡す。他の区分は従来どおり、タブバーごとスクロールする。
+    @ViewBuilder private var hubBody: some View {
+        if StrategyAnalysisLayout.usesOwnScroll(container.selection) {
+            VStack(alignment: .leading, spacing: 7) {
+                StrategyAnalysisTabBar(selection: selectionBinding, tabs: container.availableTabs)
+                StrategyAnalysisSectionContent(tab: container.selection, builders: builders)
+                    .frame(maxHeight: .infinity)
+            }
+            .accessibilityIdentifier("strategyAnalysisHubContent")
+        } else {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 7) {
                     StrategyAnalysisTabBar(selection: selectionBinding, tabs: container.availableTabs)
@@ -295,16 +320,14 @@ struct StrategyAnalysisHubView: View {
                 .padding(.bottom, 8)
             }
             .accessibilityIdentifier("strategyAnalysisHubContent")
-            .frame(width: 214)
-            .padding(.top, 8)
-            .frame(width: V5P.W, height: 398, alignment: .top)
-            .position(x: V5P.W / 2, y: 54 + 398 / 2)
-            V5BottomBar(selected: $tabSelection)
         }
-        .toolbar(.hidden, for: .navigationBar)
     }
+}
 
-    private var selectionBinding: Binding<StrategyAnalysisTab> {
-        Binding(get: { container.selection }, set: { _ = container.select($0) })
+/// 区分ごとのレイアウトの規則(純粋なロジック。テスト用に分けた)。
+enum StrategyAnalysisLayout {
+    /// 中身が自分でスクロールする区分(外側のスクロールで包まない)。
+    static func usesOwnScroll(_ tab: StrategyAnalysisTab) -> Bool {
+        tab == .communityAnalysis
     }
 }

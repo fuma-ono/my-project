@@ -30,6 +30,7 @@ private struct CommunityPollBackground: View {
 private struct CommunityPollHeaderRow: View {
     let callout: String
     let isClosed: Bool
+    var showsClock = false
 
     var body: some View {
         HStack(spacing: CommunityMetrics.u(16)) {
@@ -42,9 +43,17 @@ private struct CommunityPollHeaderRow: View {
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: CommunityMetrics.u(8))
-            CommunityFont.text(callout, px: 22)
+            HStack(spacing: CommunityMetrics.u(8)) {
+                if showsClock {
+                    Image(systemName: "clock")
+                        .font(.system(size: CommunityMetrics.u(22)))
+                        .accessibilityHidden(true)
+                }
+                CommunityFont.text(callout, px: 22)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
                 .foregroundStyle(isClosed ? CommunityPalette.textSecondary : Color(red: 140 / 255, green: 201 / 255, blue: 1))
-                .lineLimit(1)
                 .padding(.horizontal, CommunityMetrics.u(22))
                 .frame(height: CommunityMetrics.u(48))
                 .background(
@@ -113,17 +122,20 @@ struct CommunityPollCardView: View {
     let onVote: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: CommunityMetrics.u(14)) {
+        VStack(alignment: .leading, spacing: CommunityMetrics.u(12)) {
             CommunityPollHeaderRow(
-                callout: display.status == .closed
-                    ? CommunityViewText.pollClosedCallout.text
-                    : CommunityViewText.pollCallout.text,
-                isClosed: display.status == .closed
+                callout: Self.headerCallout(display),
+                isClosed: display.status == .closed,
+                showsClock: Self.showsClockInHeader(display)
             )
             questionRow
-            HStack(alignment: .center, spacing: CommunityMetrics.u(20)) {
+            if display.showsResults {
+                HStack(alignment: .center, spacing: CommunityMetrics.u(20)) {
+                    optionsColumn
+                    trailingVisual
+                }
+            } else {
                 optionsColumn
-                trailingVisual
             }
             if display.isSmallSample {
                 CommunityFont.text(CommunityPollText.smallSample.text, px: 20)
@@ -153,28 +165,34 @@ struct CommunityPollCardView: View {
 
     // MARK: 設問
 
+    /// 設問は全幅で最大 2 行(残り時間は見出しの行へ移した。フィードの中で 1 枚を低く保つ)。
     private var questionRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(24)) {
-            CommunityFont.text(display.question, px: 34)
+            CommunityFont.text(display.question, px: 30)
                 .foregroundStyle(Color.white)
+                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
             if display.status == .closed {
                 CommunityFont.text(CommunityViewText.pollFinalResults.text, px: 21)
                     .foregroundStyle(CommunityPalette.textSecondary)
                     .lineLimit(1)
                     .fixedSize()
-            } else if let remaining = display.remainingText {
-                HStack(spacing: CommunityMetrics.u(8)) {
-                    Image(systemName: "clock")
-                        .font(.system(size: CommunityMetrics.u(22)))
-                    CommunityFont.text(remaining, px: 21)
-                        .lineLimit(1)
-                }
-                .foregroundStyle(CommunityPalette.textSecondary)
-                .fixedSize()
             }
             Spacer(minLength: 0)
         }
+    }
+
+    /// 見出しの右側の文言。受付中は残り時間(あれば)、それ以外は従来の吹き出し。
+    static func headerCallout(_ display: CommunityPollCardDisplay) -> String {
+        switch display.status {
+        case .closed: return CommunityViewText.pollClosedCallout.text
+        case .open: return display.remainingText ?? CommunityViewText.pollCallout.text
+        case .voted: return CommunityViewText.pollCallout.text
+        }
+    }
+
+    static func showsClockInHeader(_ display: CommunityPollCardDisplay) -> Bool {
+        display.status == .open && display.remainingText != nil
     }
 
     // MARK: 選択肢
@@ -187,9 +205,16 @@ struct CommunityPollCardView: View {
                 }
             }
         } else {
-            VStack(spacing: CommunityMetrics.u(10)) {
-                ForEach(display.options) { option in
-                    radioRow(option)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: CommunityMetrics.u(10)) {
+                    ForEach(display.options) { option in
+                        radioRow(option)
+                    }
+                }
+                VStack(spacing: CommunityMetrics.u(10)) {
+                    ForEach(display.options) { option in
+                        radioRow(option)
+                    }
                 }
             }
         }
@@ -212,13 +237,14 @@ struct CommunityPollCardView: View {
                             .frame(width: CommunityMetrics.u(16), height: CommunityMetrics.u(16))
                     }
                 }
-                CommunityFont.text(option.label, px: 25)
+                CommunityFont.text(option.label, px: 24)
                     .foregroundStyle(CommunityPalette.textBody)
                     .lineLimit(1)
+                    .fixedSize()
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, CommunityMetrics.u(18))
-            .frame(maxWidth: .infinity, minHeight: CommunityMetrics.u(46))
+            .frame(maxWidth: .infinity, minHeight: CommunityMetrics.u(44))
             .background(
                 Capsule()
                     .fill(CommunityPalette.optionFill)
@@ -307,10 +333,10 @@ struct CommunityPollCardView: View {
                     .foregroundStyle(CommunityPalette.textSecondary)
                     .lineLimit(1)
             } else if display.status == .open {
-                CommunityFont.text(CommunityPollText.resultsAfterVote.text, px: 21)
+                CommunityFont.text(CommunityPollText.resultsAfterVote.text, px: 20)
                     .foregroundStyle(CommunityPalette.textSecondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.7)
             }
             Spacer(minLength: CommunityMetrics.u(8))
             voteButton
@@ -328,12 +354,12 @@ struct CommunityPollCardView: View {
                     if isVoting {
                         ProgressView().tint(.white).scaleEffect(0.5)
                     } else {
-                        CommunityFont.text(CommunityPollText.vote.text, px: 24)
+                        CommunityFont.text(CommunityPollText.vote.text, px: 23)
                             .foregroundStyle(canSubmit ? Color.white : CommunityPalette.textDisabled)
                             .lineLimit(1)
                     }
                 }
-                .frame(width: CommunityMetrics.u(236), height: CommunityMetrics.u(64))
+                .frame(width: CommunityMetrics.u(200), height: CommunityMetrics.u(52))
                 .background(
                     Capsule()
                         .fill(canSubmit ? AnyShapeStyle(CommunityPalette.primaryGradient) : AnyShapeStyle(CommunityPalette.disabledButtonFill))
@@ -368,7 +394,7 @@ struct CommunityPollCardView: View {
                 .foregroundStyle(CommunityPalette.textDisabled)
                 .lineLimit(1)
         }
-        .frame(width: CommunityMetrics.u(236), height: CommunityMetrics.u(64))
+        .frame(width: CommunityMetrics.u(200), height: CommunityMetrics.u(52))
         .background(
             Capsule()
                 .fill(CommunityPalette.disabledButtonFill)

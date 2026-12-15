@@ -74,10 +74,12 @@ struct CommunityFeedRootView: View {
                 headerActions
             }
             .frame(width: 214, height: 24)
-            feedView
-                .frame(width: 214, height: 316)
+            feedView(embedded: true)
+                .frame(width: 214)
+                .frame(maxHeight: .infinity)
         }
-        .frame(width: 214, height: 340)
+        .frame(width: 214)
+        .frame(maxHeight: .infinity)
         .environment(\.communityFeatureFlags, flags)
         .task { await notices.load() }
         .navigationDestination(item: $openedPost) { opened in
@@ -100,7 +102,7 @@ struct CommunityFeedRootView: View {
                     .frame(width: V5P.W, height: 54, alignment: .trailing)
                     .padding(.trailing, 12)
                     .position(x: V5P.W / 2, y: 27)
-                feedView
+                feedView(embedded: false)
                     .frame(width: V5P.W, height: 398)
                     .position(x: V5P.W / 2, y: 54 + 398 / 2)
                 V5BottomBar(selected: $tabSelection)
@@ -121,7 +123,7 @@ struct CommunityFeedRootView: View {
         }
     }
 
-    private var feedView: some View {
+    private func feedView(embedded: Bool) -> some View {
         CommunityFeedView(
             apiClient: apiClient,
             access: access,
@@ -129,7 +131,8 @@ struct CommunityFeedRootView: View {
             onCompose: {
                 onCompose?()
                 showPostFlow = true
-            }
+            },
+            embedded: embedded
         )
         .id(feedReloadToken)
         .fullScreenCover(isPresented: $showPostFlow) {

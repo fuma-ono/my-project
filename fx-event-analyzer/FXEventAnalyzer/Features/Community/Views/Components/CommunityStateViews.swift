@@ -170,7 +170,12 @@ struct CommunityComposeEntry: View {
     let title: String
     let subtitle: String
     let isEnabled: Bool
+    /// 右下の丸い + を出すか。ハブの中(embedded)では帯だけにして、入口を 1 つに保つ。
+    var showsFab: Bool = true
     let action: () -> Void
+
+    /// 丸い + を出す規則(ハブに組み込むときは出さない)。
+    static func showsFab(embedded: Bool) -> Bool { !embedded }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -215,6 +220,7 @@ struct CommunityComposeEntry: View {
             .accessibilityLabel(isEnabled ? CommunityViewText.a11yComposeButton.text : CommunityViewText.a11yComposeDisabled.text)
             .accessibilityIdentifier("community.feed.composeBar")
 
+            if showsFab {
             Button(action: action) {
                 Circle()
                     .fill(
@@ -243,6 +249,7 @@ struct CommunityComposeEntry: View {
             // 同じ操作の二重の入口。VoiceOver には帯のほうだけを読ませる。
             .accessibilityHidden(true)
             .accessibilityIdentifier("community.feed.fab")
+            }
         }
     }
 }
