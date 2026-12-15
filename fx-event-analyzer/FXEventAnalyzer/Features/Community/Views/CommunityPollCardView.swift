@@ -129,7 +129,8 @@ struct CommunityPollCardView: View {
                 showsClock: Self.showsClockInHeader(display)
             )
             questionRow
-            if display.showsResults {
+            if display.showsResults || display.status == .open {
+                // 見本 s1_01: 選択肢は左、右に「結果は投票後」の破線の円(投票後・終了後は結果の円)。
                 HStack(alignment: .center, spacing: CommunityMetrics.u(20)) {
                     optionsColumn
                     trailingVisual
@@ -165,7 +166,7 @@ struct CommunityPollCardView: View {
 
     // MARK: 設問
 
-    /// 設問は全幅で最大 2 行(残り時間は見出しの行へ移した。フィードの中で 1 枚を低く保つ)。
+    /// 設問(最大 2 行)と、その右の「残り N日」(時計つき。見本 s1_01)。長い設問でも残り時間は右に残し、はみ出させない。
     private var questionRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(24)) {
             CommunityFont.text(display.question, px: 30)
@@ -177,22 +178,37 @@ struct CommunityPollCardView: View {
                     .foregroundStyle(CommunityPalette.textSecondary)
                     .lineLimit(1)
                     .fixedSize()
+            } else if let remaining = Self.remainingChipText(display) {
+                HStack(spacing: CommunityMetrics.u(8)) {
+                    Image(systemName: "clock")
+                        .font(.system(size: CommunityMetrics.u(22)))
+                        .accessibilityHidden(true)
+                    CommunityFont.text(remaining, px: 22)
+                        .lineLimit(1)
+                }
+                .foregroundStyle(CommunityPalette.textSecondary)
+                .fixedSize()
+                .layoutPriority(1)
+                .accessibilityIdentifier("community.poll.remaining")
             }
             Spacer(minLength: 0)
         }
     }
 
-    /// 見出しの右側の文言。受付中は残り時間(あれば)、それ以外は従来の吹き出し。
+    /// 見出しの右側の吹き出し。受付中・投票済みは「みんなで投票しよう!」、終了は終了の文言(見本 s1_01・s1_09)。
     static func headerCallout(_ display: CommunityPollCardDisplay) -> String {
         switch display.status {
         case .closed: return CommunityViewText.pollClosedCallout.text
-        case .open: return display.remainingText ?? CommunityViewText.pollCallout.text
-        case .voted: return CommunityViewText.pollCallout.text
+        case .open, .voted: return CommunityViewText.pollCallout.text
         }
     }
 
-    static func showsClockInHeader(_ display: CommunityPollCardDisplay) -> Bool {
-        display.status == .open && display.remainingText != nil
+    /// 見出しの吹き出しに時計を付けるか(残り時間は設問の右へ移したため、常に付けない)。
+    static func showsClockInHeader(_ display: CommunityPollCardDisplay) -> Bool { false }
+
+    /// 設問の右に出す残り時間(受付中で残り時間があるときだけ)。
+    static func remainingChipText(_ display: CommunityPollCardDisplay) -> String? {
+        display.status == .open ? display.remainingText : nil
     }
 
     // MARK: 選択肢
@@ -205,16 +221,9 @@ struct CommunityPollCardView: View {
                 }
             }
         } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: CommunityMetrics.u(10)) {
-                    ForEach(display.options) { option in
-                        radioRow(option)
-                    }
-                }
-                VStack(spacing: CommunityMetrics.u(10)) {
-                    ForEach(display.options) { option in
-                        radioRow(option)
-                    }
+            VStack(spacing: CommunityMetrics.u(10)) {
+                ForEach(display.options) { option in
+                    radioRow(option)
                 }
             }
         }

@@ -29,13 +29,19 @@ struct CommunityPostFlowView: View {
         self.onFinished = onFinished
     }
 
+    /// 見出しは見本 s1_07 どおり。予想の入力が OFF のときは「予想」を外す。
+    static func headerTitle(predictionsEnabled: Bool) -> String {
+        predictionsEnabled ? "分析・予想を投稿" : "分析を投稿"
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            header
+        CommunityFlowChrome(
+            title: Self.headerTitle(predictionsEnabled: options.predictionsEnabled),
+            isBackEnabled: !flow.isWorking,
+            onBack: { onFinished(.cancelled) }
+        ) {
             stepContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(SettingsCardStyle.cardFill.ignoresSafeArea())
         .task { await flow.startIfNeeded() }
         .onChange(of: flow.step) { _, newStep in
             if newStep == .declined {
@@ -43,20 +49,6 @@ struct CommunityPostFlowView: View {
             }
         }
         .accessibilityIdentifier("community.postFlow")
-    }
-
-    private var header: some View {
-        HStack {
-            Button(CommunityFeedText.cancel.text) {
-                onFinished(.cancelled)
-            }
-            .foregroundStyle(V5P.cyan)
-            .disabled(flow.isWorking)
-            .accessibilityIdentifier("community.postFlow.cancel")
-            Spacer()
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 
     @ViewBuilder private var stepContent: some View {

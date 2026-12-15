@@ -22,8 +22,12 @@ struct CommunityFlowPrimaryButton: View {
                         .foregroundStyle(Color.white)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(V5P.blue, in: RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(
+                Capsule()
+                    .fill(CommunityPalette.primaryGradient)
+                    .overlay(Capsule().stroke(CommunityPalette.primaryBorder, lineWidth: 1.2))
+            )
             .opacity(isEnabled || isLoading ? 1 : 0.4)
             .contentShape(Rectangle())
         }
@@ -45,11 +49,11 @@ struct CommunityFlowSecondaryButton: View {
             Text(title)
                 .font(.body)
                 .foregroundStyle(Color.white)
-                .frame(maxWidth: .infinity, minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 52)
                 .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(SettingsCardStyle.cardFill)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(SettingsCardStyle.cardBorder, lineWidth: 1))
+                    Capsule()
+                        .fill(CommunityPalette.outlineFill)
+                        .overlay(Capsule().stroke(CommunityPalette.outlineBorder, lineWidth: 1.2))
                 )
                 .opacity(isEnabled ? 1 : 0.4)
                 .contentShape(Rectangle())
@@ -67,9 +71,9 @@ struct CommunityFlowFieldStyle: ViewModifier {
             .foregroundStyle(Color.white)
             .padding(12)
             .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(Color.white.opacity(0.06))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(SettingsCardStyle.cardBorder, lineWidth: 1))
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(CommunityPalette.optionFill)
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(CommunityPalette.outlineBorder, lineWidth: 1))
             )
     }
 }
@@ -102,8 +106,53 @@ struct CommunityFlowCaption: View {
     var body: some View {
         Text(text)
             .font(.footnote)
-            .foregroundStyle(SettingsCardStyle.subtitleColor)
+            .foregroundStyle(CommunityPalette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// 投稿の流れの画面の枠(見本 s1_07・s1_20・s1_27 と同じ背景・見出し)。V5 の光の背景に、
+/// 左に水色の「‹ 戻る」、中央に題名を置く。戻るは流れの取り消し(キャンセル)と同じ。
+struct CommunityFlowChrome<Content: View>: View {
+    let title: String
+    var isBackEnabled = true
+    let onBack: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                NotoText.text(title, size: 20)
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                HStack {
+                    Button(action: onBack) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold))
+                            NotoText.text("戻る", size: 17)
+                        }
+                        .foregroundStyle(V5P.cyan)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!isBackEnabled)
+                    .accessibilityIdentifier("community.postFlow.cancel")
+                    Spacer()
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(
+            ZStack {
+                DesignTokens.Colors.backgroundPrimary
+                V5GlowBackground()
+            }
+            .ignoresSafeArea()
+        )
     }
 }

@@ -170,12 +170,16 @@ struct CommunityComposeEntry: View {
     let title: String
     let subtitle: String
     let isEnabled: Bool
-    /// 右下の丸い + を出すか。ハブの中(embedded)では帯だけにして、入口を 1 つに保つ。
+    /// 右下の丸い + を出すか。見本(s1_01)どおり、帯と丸い + の両方を出す(ハブの中でも同じ。2026-12-15 オーナー指示で復活)。
     var showsFab: Bool = true
     let action: () -> Void
 
-    /// 丸い + を出す規則(ハブに組み込むときは出さない)。
-    static func showsFab(embedded: Bool) -> Bool { !embedded }
+    /// 丸い + を出す規則(組み込みでも単体でも常に出す)。
+    static func showsFab(embedded: Bool) -> Bool { true }
+
+    /// 一覧の末尾に空ける余白(見本の px)。帯(103)+ 丸い +(上端は帯の下端から 63+94)+ 下の余白 10 を覆い、
+    /// 最後のカードの「詳しく見る」が丸い + に隠れないようにする。
+    static let reservedBottomPx: CGFloat = 63 + 94 + 10 + 18
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {

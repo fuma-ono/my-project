@@ -66,14 +66,10 @@ struct CommunityFeedRootView: View {
     }
 
     /// 4 区分のハブの中に置く形。ヘッダー・下部タブ・NavigationStack はハブ側のものを使う。
-    /// ベルとアバターは、ハブのヘッダーを触らないよう、フィードの上の細い行(高さ 24)に置く。
+    /// オーナー判断(2026-12-15): ベル・アバターの行はこの画面に置かない(入口はホーム画面にある)。
+    /// お知らせ・マイメニューの View と `headerActions` はコードに残すが、ここからは参照しない。
     private var embeddedBody: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                headerActions
-            }
-            .frame(width: 214, height: 24)
             feedView(embedded: true)
                 .frame(width: 214)
                 .frame(maxHeight: .infinity)
@@ -81,7 +77,6 @@ struct CommunityFeedRootView: View {
         .frame(width: 214)
         .frame(maxHeight: .infinity)
         .environment(\.communityFeatureFlags, flags)
-        .task { await notices.load() }
         .navigationDestination(item: $openedPost) { opened in
             CommunityPostDetailView(
                 apiClient: apiClient, post: opened.post, access: access,
@@ -89,19 +84,12 @@ struct CommunityFeedRootView: View {
             )
                 .environment(\.communityFeatureFlags, flags)
         }
-        .navigationDestination(item: $headerRoute) { route in
-            headerDestination(route)
-        }
     }
 
     private var standaloneBody: some View {
         NavigationStack {
             V5Viewport {
                 V5Header(title: CommunityFeedText.feedTitle.text, back: onBack != nil, onBack: onBack)
-                headerActions
-                    .frame(width: V5P.W, height: 54, alignment: .trailing)
-                    .padding(.trailing, 12)
-                    .position(x: V5P.W / 2, y: 27)
                 feedView(embedded: false)
                     .frame(width: V5P.W, height: 398)
                     .position(x: V5P.W / 2, y: 54 + 398 / 2)
@@ -109,7 +97,6 @@ struct CommunityFeedRootView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .environment(\.communityFeatureFlags, flags)
-            .task { await notices.load() }
             .navigationDestination(item: $openedPost) { opened in
                 CommunityPostDetailView(
                 apiClient: apiClient, post: opened.post, access: access,

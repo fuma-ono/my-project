@@ -173,7 +173,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
 
     // MARK: - みんなの分析(架空のデータを ScriptedAPIClient から流して描く)
 
-    private func communityHub(name: String, client: ScriptedAPIClient, scrollToBottom: Bool = false) throws {
+    private func communityHub(name: String, client: ScriptedAPIClient, scrollToBottom: Bool = false, planStore: PlanStore = .shared) throws {
         let builders = StrategyAnalysisSectionBuilders(
             communityAnalysis: {
                 AnyView(CommunityFeedRootView(apiClient: client, tabSelection: .constant(0), embedded: true))
@@ -182,13 +182,25 @@ final class ScreenPreviewRenderTests: XCTestCase {
         try renderFullScreen(name: name, settle: 4.0, scrollToBottom: scrollToBottom) {
             StrategyAnalysisHubView(
                 apiClient: client, tabSelection: .constant(0),
-                builders: builders, initialTab: .communityAnalysis
+                builders: builders, initialTab: .communityAnalysis, planStore: planStore
             )
         }
     }
 
     func testRenderHubCommunity() throws {
         try communityHub(name: "hub-community", client: CommunityPreviewFixtures.client())
+    }
+
+    /// Pro プランの利用者(ヘッダー右に PRO バッジが出る)。
+    func testRenderHubCommunityPro() throws {
+        let api = MockAPIClient()
+        api.results["entitlements"] = .success(EntitlementsResponse(features: [], plan: .pro, limits: nil))
+        let store = PlanStore()
+        // 同期のテストのまま読み込みを待つ(async にすると画面の .task が進まない。上の詳細画面の注記と同じ)。
+        let loaded = expectation(description: "plan loaded")
+        Task { await store.load(apiClient: api); loaded.fulfill() }
+        wait(for: [loaded], timeout: 5)
+        try communityHub(name: "hub-community-pro", client: CommunityPreviewFixtures.client(), planStore: store)
     }
 
     func testRenderHubCommunityScrolled() throws {
@@ -249,17 +261,9 @@ final class ScreenPreviewRenderTests: XCTestCase {
         await flow.agree()
         flow.draftName = "為替ウォッチャー"
         try renderFullScreen(name: "community-displayname", settle: 2.0) {
-            VStack(spacing: 0) {
-                HStack {
-                    Text(CommunityFeedText.cancel.text).foregroundStyle(V5P.cyan)
-                    Spacer()
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
+            CommunityFlowChrome(title: "分析を投稿", onBack: {}) {
                 CommunityDisplayNameStepView(flow: flow)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(SettingsCardStyle.cardFill.ignoresSafeArea())
         }
     }
 }

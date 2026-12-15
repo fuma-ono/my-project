@@ -9,44 +9,49 @@ enum CommunityPreviewFixtures {
         try! CommunityFeedFixtures.decoder().decode(T.self, from: Data(json.utf8))
     }
 
+    /// 現在から相対の時刻(「2時間前」「残り 2日」が実行日に依らず同じになる)。
+    static func iso(hoursFromNow hours: Double) -> String {
+        ISO8601DateFormatter().string(from: Date().addingTimeInterval(hours * 3600))
+    }
+
     static let postIdCPI = "bbbbbbbb-0000-4000-8000-000000000101"
     static let postIdOwn = "bbbbbbbb-0000-4000-8000-000000000102"
     static let postIdHeld = "bbbbbbbb-0000-4000-8000-000000000103"
     static let postIdNFP = "bbbbbbbb-0000-4000-8000-000000000104"
 
-    static let postCPI = """
+    static var postCPI: String { """
     {
       "id": "\(postIdCPI)", "state": "PUBLISHED", "kind": "ANALYSIS",
-      "title": "米CPI発表前のUSD/JPY、155円台の攻防",
-      "body": "米CPI発表を控えて155円台前半でもみ合い。過去の同イベントでは発表後30分で上下0.6円ほど動くことが多く、事前のポジション調整による振れに注意したい。上値は155.80、下値は154.60を目安に見ています。",
-      "author": { "id": "aaaaaaaa-0000-4000-8000-000000000412", "handle": null, "display_name": "ユーザー0412" },
+      "title": "米CPI発表後の値動きについて",
+      "body": "インフレ指標が市場予想を上回った場合の\\n過去の値動きを見て、上方向を想定しています。\\n根拠: 直近3回の同じ指標の発表後の値動き。",
+      "author": { "id": "aaaaaaaa-0000-4000-8000-000000000412", "handle": null, "display_name": "FXトレーダーK" },
       "is_mine": false,
       "fx_pair": { "id": "20000000-0000-0000-0000-000000000001", "symbol": "USDJPY" },
-      "event": { "id": "eeeeeeee-0000-4000-8000-000000000101", "name": "米CPI(消費者物価指数)", "release_date": "2026-12-16T13:30:00Z" },
+      "event": { "id": "eeeeeeee-0000-4000-8000-000000000101", "name": "米CPI", "release_date": "2026-12-16T13:30:00Z" },
       "prediction": null,
-      "like_count": 12, "comment_count": 3, "save_count": 5,
-      "liked_by_me": true, "saved_by_me": false,
-      "created_at": "2026-12-15T01:10:00Z", "edited_at": null, "attachments": []
+      "like_count": 342, "comment_count": 48, "save_count": 5,
+      "liked_by_me": false, "saved_by_me": false,
+      "created_at": "\(iso(hoursFromNow: -2))", "edited_at": null, "attachments": []
     }
-    """
+    """ }
 
-    static let postOwn = """
+    static var postOwn: String { """
     {
       "id": "\(postIdOwn)", "state": "PUBLISHED", "kind": "ANALYSIS",
-      "title": "ECB会合後のEUR/USD、戻り売りが優勢か",
-      "body": "ECB理事会後に発言がハト派寄りと受け止められ、EUR/USDは1.08台後半から軟化。日足では20日線が上値を抑えており、戻りは限定的とみています。",
-      "author": { "id": "aaaaaaaa-0000-4000-8000-000000000001", "handle": null, "display_name": "ユーザー0001" },
-      "is_mine": true,
+      "title": "欧州の景気指標と発表後の動きの見方",
+      "body": "ドイツの製造業PMIが予想を下回りました。\\n発表後は下方向に動く場面を想定しています。\\n根拠: 直近の発表後の値動き。",
+      "author": { "id": "aaaaaaaa-0000-4000-8000-000000000001", "handle": null, "display_name": "為替の森" },
+      "is_mine": false,
       "fx_pair": { "id": "20000000-0000-0000-0000-000000000002", "symbol": "EURUSD" },
-      "event": { "id": "eeeeeeee-0000-4000-8000-000000000102", "name": "ECB政策金利", "release_date": "2026-12-12T13:15:00Z" },
+      "event": null,
       "prediction": null,
-      "like_count": 4, "comment_count": 1, "save_count": 2,
+      "like_count": 210, "comment_count": 35, "save_count": 2,
       "liked_by_me": false, "saved_by_me": false,
-      "created_at": "2026-12-14T08:20:00Z", "edited_at": null, "attachments": []
+      "created_at": "\(iso(hoursFromNow: -3))", "edited_at": null, "attachments": []
     }
-    """
+    """ }
 
-    static let postHeld = """
+    static var postHeld: String { """
     {
       "id": "\(postIdHeld)", "state": "HELD", "kind": "ANALYSIS",
       "title": "日銀会合前のポジション整理について",
@@ -58,11 +63,11 @@ enum CommunityPreviewFixtures {
       "prediction": null,
       "like_count": 0, "comment_count": 0, "save_count": 0,
       "liked_by_me": false, "saved_by_me": false,
-      "created_at": "2026-12-15T02:00:00Z", "edited_at": null, "attachments": []
+      "created_at": "\(iso(hoursFromNow: -1))", "edited_at": null, "attachments": []
     }
-    """
+    """ }
 
-    static let postNFP = """
+    static var postNFP: String { """
     {
       "id": "\(postIdNFP)", "state": "PUBLISHED", "kind": "ANALYSIS",
       "title": "米雇用統計の振り返りとGBP/JPYへの波及",
@@ -74,9 +79,9 @@ enum CommunityPreviewFixtures {
       "prediction": null,
       "like_count": 27, "comment_count": 8, "save_count": 11,
       "liked_by_me": false, "saved_by_me": true,
-      "created_at": "2026-12-13T05:45:00Z", "edited_at": "2026-12-13T06:00:00Z", "attachments": []
+      "created_at": "\(iso(hoursFromNow: -26))", "edited_at": "\(iso(hoursFromNow: -25))", "attachments": []
     }
-    """
+    """ }
 
     static var feedPage: CommunityPostPage {
         decode(CommunityPostPage.self, "{ \"items\": [\(postCPI), \(postOwn), \(postHeld), \(postNFP)], \"next_cursor\": null }")
@@ -84,47 +89,41 @@ enum CommunityPreviewFixtures {
 
     static let emptyFeedPage = CommunityPostPage(items: [], nextCursor: nil)
 
-    static let pollList = """
+    static var pollList: String { """
     { "data": [
       {
         "id": "c0000000-0000-4000-8000-000000000101", "kind": "official",
-        "question": "今夜の米CPI、市場予想に対する結果はどうなると思いますか?",
+        "question": "次回FOMCはどうなる?",
         "status": "open", "event_id": null,
-        "opens_at": "2026-12-14T00:00:00Z", "closes_at": "2026-12-16T13:00:00Z",
+        "opens_at": "\(iso(hoursFromNow: -24))", "closes_at": "\(iso(hoursFromNow: 49))",
         "options": [
-          { "id": "d0000000-0000-4000-8000-000000000101", "label": "予想より上振れ", "position": 0 },
-          { "id": "d0000000-0000-4000-8000-000000000102", "label": "予想どおり", "position": 1 },
-          { "id": "d0000000-0000-4000-8000-000000000103", "label": "予想より下振れ", "position": 2 }
+          { "id": "d0000000-0000-4000-8000-000000000101", "label": "利下げ", "position": 0 },
+          { "id": "d0000000-0000-4000-8000-000000000102", "label": "据え置き", "position": 1 },
+          { "id": "d0000000-0000-4000-8000-000000000103", "label": "利上げ", "position": 2 }
         ],
         "results_visible": false, "my_option_id": null
       }
     ] }
-    """
+    """ }
 
     static var pollResponse: CommunityPollListResponse { decode(CommunityPollListResponse.self, pollList) }
 
-    static let commentPage = """
+    static var commentPage: String { """
     { "items": [
       {
         "id": "c0000000-0000-4000-8000-000000000201", "post_id": "\(postIdCPI)", "state": "PUBLISHED",
-        "body": "155.80は直近の戻り高値ですね。発表直後は私もスプレッドが広がるので様子見にします。",
-        "author": { "id": "aaaaaaaa-0000-4000-8000-000000000233", "handle": null, "display_name": "ユーザー0233" },
-        "is_mine": false, "created_at": "2026-12-15T01:40:00Z"
+        "body": "同じ見方です。発表後2分の動きを確認してから考えます。",
+        "author": { "id": "aaaaaaaa-0000-4000-8000-000000000233", "handle": null, "display_name": "ユキ" },
+        "is_mine": false, "created_at": "\(iso(hoursFromNow: -1))"
       },
       {
         "id": "c0000000-0000-4000-8000-000000000202", "post_id": "\(postIdCPI)", "state": "PUBLISHED",
-        "body": "過去の発表後30分の値幅、とても参考になります。保存しました。",
-        "author": { "id": "aaaaaaaa-0000-4000-8000-000000000518", "handle": null, "display_name": "ユーザー0518" },
-        "is_mine": false, "created_at": "2026-12-15T02:05:00Z"
-      },
-      {
-        "id": "c0000000-0000-4000-8000-000000000203", "post_id": "\(postIdCPI)", "state": "HELD",
-        "body": "私は下値154.60を割れたら様子を見ます。",
-        "author": { "id": "aaaaaaaa-0000-4000-8000-000000000001", "handle": null, "display_name": "ユーザー0001" },
-        "is_mine": true, "created_at": "2026-12-15T02:30:00Z"
+        "body": "利下げ回数の見通しは分かれていますね。",
+        "author": { "id": "aaaaaaaa-0000-4000-8000-000000000518", "handle": null, "display_name": "ポンド太郎" },
+        "is_mine": false, "created_at": "\(iso(hoursFromNow: -1))"
       }
     ], "next_cursor": null }
-    """
+    """ }
 
     static let pairs = """
     { "items": [

@@ -107,7 +107,7 @@ struct CommunityFeedView: View {
                     }
                     .padding(.horizontal, CommunityMetrics.cardMargin)
                     .padding(.top, CommunityMetrics.u(12))
-                    .padding(.bottom, CommunityMetrics.u(embedded ? 135 : 170))
+                    .padding(.bottom, CommunityMetrics.u(CommunityComposeEntry.reservedBottomPx))
                 }
                 .refreshable { await reloadAll() }
                 bottomEntry

@@ -46,7 +46,7 @@ struct StrategyAnalysisView: View {
             // 戻るボタンと別レイヤーでヘッダー全幅中央に配置するため、長いタイトルだと重なる —
             // V5Header自体(共通コンポーネント)は変更しない)。ロック表示カードの見出しと同じ
             // 「トレード戦略分析」(8文字)に短縮した。
-            V5Header(title: "トレード戦略分析", back: true, onBack: { dismiss() })
+            StrategyAnalysisHubHeader(onBack: { dismiss() })
             tabbedContent
             V5BottomBar(selected: $tabSelection)
         }

@@ -165,7 +165,8 @@ struct StrategyAnalysisSectionContent: View {
     }
 }
 
-/// 4 区分の切り替え(見本: アイコン+ラベルの等幅の列、列の間に縦の区切り線、上下に横線、選択中は青+角丸の枠線)。
+/// 4 区分の切り替え(見本 s1_01: アイコン+ラベルの等幅の列、列の間に細い縦の区切り線、上に横線、
+/// 選択中は明るい青の文字+その下に青い下線。角丸の枠は付けない)。
 /// 他のカードと同じ ScrollView の中に置いて一緒にスクロールする(ScrollView の外に出す構成は A 側の CI で
 /// 高さの伝播不良によるタップ不能を起こした)。
 struct StrategyAnalysisTabBar: View {
@@ -188,7 +189,6 @@ struct StrategyAnalysisTabBar: View {
                     }
                 }
             }
-            Rectangle().fill(Self.dividerColor).frame(height: 0.6)
         }
         .frame(width: 214)
     }
@@ -197,27 +197,76 @@ struct StrategyAnalysisTabBar: View {
         let isSelected = tab == selection
         let color = isSelected ? Self.selectedColor : Self.unselectedColor
         return VStack(spacing: 3) {
-            Image(systemName: tab.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(color)
+            Image(systemName: tab.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(color)
             NotoText.text(tab.title, size: 6.3)
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+            Capsule()
+                .fill(isSelected ? Self.selectedColor : Color.clear)
+                .frame(height: 1.4)
+                .shadow(color: isSelected ? Self.selectedColor.opacity(0.7) : .clear, radius: 1.5)
+                .padding(.horizontal, 3)
+                .padding(.top, 2)
         }
-        .padding(.vertical, 5)
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 2)
+        .padding(.top, 5)
         .padding(.horizontal, 2)
-        .overlay(
-            RoundedRectangle(cornerRadius: 4)
-                .stroke(isSelected ? Self.selectedColor : .clear, lineWidth: 1)
-        )
+        .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         // V5BottomBar と同じ理由(Button でもシステム既定のハイライトが写り込む)で onTapGesture。
         .onTapGesture { selection = tab }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("strategyAnalysisTab_\(tab.testIdentifier)")
+    }
+}
+
+/// 4 区分の画面の見出し(ハブ全体で共通)。オーナー指示(2026-12-15): 題名は「イベント戦略分析」。
+/// 右に金色の王冠の PRO バッジ(見本 s1_33)。出すのは Pro プランの利用者だけ(見本 s1_34 の案 b・c の見た目を、
+/// 購入できない状態でバッジが出ないよう Pro 限定にした)。V5Header は共通部品のため触らず、右端に重ねる。
+enum StrategyAnalysisHubHeaderRules {
+    static let title = "イベント戦略分析"
+
+    static func showsProBadge(plan: EntitlementsResponse.Plan) -> Bool {
+        plan == .pro
+    }
+}
+
+struct StrategyAnalysisHubHeader: View {
+    let onBack: () -> Void
+    @ObservedObject private var planStore: PlanStore
+
+    init(onBack: @escaping () -> Void, planStore: PlanStore = .shared) {
+        self.onBack = onBack
+        _planStore = ObservedObject(wrappedValue: planStore)
+    }
+
+    var body: some View {
+        Group {
+            V5Header(title: StrategyAnalysisHubHeaderRules.title, back: true, onBack: onBack)
+            if StrategyAnalysisHubHeaderRules.showsProBadge(plan: planStore.plan) {
+                proBadge
+                    // V5Header の右端(余白 16pt 相当)・タイトルと同じ高さ(centerY 34.9)に合わせる。
+                    .position(x: V5P.W - 9.5 - 17.5, y: 34.9)
+            }
+        }
+    }
+
+    private var proBadge: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "crown.fill").font(.system(size: 6.5, weight: .bold))
+            NotoText.text("PRO", size: 6.6)
+        }
+        .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.0))
+        .frame(width: 35, height: 14)
+        .background(
+            Capsule().fill(LinearGradient(
+                colors: [Color(red: 1.0, green: 0.82, blue: 0.40), Color(red: 1.0, green: 0.70, blue: 0.20)],
+                startPoint: .top, endPoint: .bottom
+            ))
+        )
+        .accessibilityLabel("PRO")
+        .accessibilityIdentifier("strategyAnalysisProBadge")
     }
 }
 
@@ -265,14 +314,17 @@ struct StrategyAnalysisHubView: View {
     @State private var container: StrategyAnalysisContainerState
     @Environment(\.dismiss) private var dismiss
     private let builders: StrategyAnalysisSectionBuilders
+    private let planStore: PlanStore
 
     init(
         apiClient: APIClient,
         tabSelection: Binding<Int>,
         availableTabs: [StrategyAnalysisTab] = StrategyAnalysisEntryPolicy.visibleTabs,
         builders: StrategyAnalysisSectionBuilders? = nil,
-        initialTab: StrategyAnalysisTab = .communityAnalysis
+        initialTab: StrategyAnalysisTab = .communityAnalysis,
+        planStore: PlanStore = .shared
     ) {
+        self.planStore = planStore
         _tabSelection = tabSelection
         _container = State(initialValue: StrategyAnalysisContainerState(availableTabs: availableTabs, initial: initialTab))
         self.builders = builders ?? .standard(apiClient: apiClient, tabSelection: tabSelection)
@@ -280,7 +332,7 @@ struct StrategyAnalysisHubView: View {
 
     var body: some View {
         V5Viewport {
-            V5Header(title: "分析", back: true, onBack: { dismiss() })
+            StrategyAnalysisHubHeader(onBack: { dismiss() }, planStore: planStore)
             hubBody
                 .frame(width: 214)
                 .padding(.top, 8)

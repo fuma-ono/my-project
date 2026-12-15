@@ -140,32 +140,35 @@ struct CommunityPostCardView: View {
             .accessibilityIdentifier("community.post.held.\(display.id)")
     }
 
+    /// 本文。省略時は 2 行に収め、末尾に「もっと見る」を同じ行へ続ける(見本 s1_01)。展開時は全文の末尾に「閉じる」。
     @ViewBuilder private var bodyBlock: some View {
         if let text = display.body, !text.isEmpty {
-            let collapsed = !isDetail && display.isBodyCollapsible && !isExpanded
-            VStack(alignment: .leading, spacing: CommunityMetrics.u(8)) {
+            let collapsible = !isDetail && display.isBodyCollapsible
+            if collapsible {
+                Button {
+                    isExpanded.toggle()
+                } label: {
+                    inlineBody(text: isExpanded ? text : CommunityBodyPreview.collapsed(text),
+                               linkTitle: isExpanded ? CommunityViewText.seeLess.text : CommunityViewText.seeMore.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("community.post.expand.\(display.id)")
+            } else {
                 CommunityFont.text(text, px: 22.5)
                     .foregroundStyle(CommunityPalette.textBody)
-                    .lineLimit(collapsed ? 2 : nil)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if !isDetail && display.isBodyCollapsible {
-                    Button {
-                        isExpanded.toggle()
-                    } label: {
-                        CommunityFont.text(
-                            isExpanded ? CommunityViewText.seeLess.text : CommunityViewText.seeMore.text,
-                            px: 22.5
-                        )
-                        .foregroundStyle(CommunityPalette.link)
-                        .frame(minHeight: CommunityMetrics.u(44), alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("community.post.expand.\(display.id)")
-                }
             }
         }
+    }
+
+    private func inlineBody(text: String, linkTitle: String) -> some View {
+        (CommunityFont.text(text, px: 22.5).foregroundColor(CommunityPalette.textBody)
+            + CommunityFont.text("  " + linkTitle, px: 22.5).foregroundColor(CommunityPalette.link))
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
     }
 
     @ViewBuilder private var actionRow: some View {
@@ -189,5 +192,33 @@ struct CommunityPostCardView: View {
             CommunityOutlineButton(title: CommunityViewText.seeDetail.text, action: onOpenDetail)
                 .accessibilityIdentifier("community.post.detail.\(display.id)")
         }
+    }
+}
+
+/// 一覧で本文を 2 行に収める(末尾に「もっと見る」を続ける余地を残す)。1 行あたりの文字数は見本の幅からの目安。
+enum CommunityBodyPreview {
+    static func collapsed(_ body: String, charsPerLine: Int = 30, maxLines: Int = 2, reserve: Int = 7) -> String {
+        let lines = body.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
+        var result: [String] = []
+        var used = 0
+        for line in lines {
+            let needed = max(1, (line.count + charsPerLine - 1) / charsPerLine)
+            if used + needed <= maxLines {
+                let lastFill = line.count - (needed - 1) * charsPerLine
+                if used + needed == maxLines && lastFill > charsPerLine - reserve {
+                    let keep = (needed - 1) * charsPerLine + charsPerLine - reserve
+                    result.append(String(line.prefix(max(0, keep))) + "…")
+                    return result.joined(separator: "\n")
+                }
+                result.append(line)
+                used += needed
+                if used == maxLines { return result.joined(separator: "\n") }
+            } else {
+                let keep = (maxLines - used) * charsPerLine - reserve
+                result.append(String(line.prefix(max(0, keep))) + "…")
+                return result.joined(separator: "\n")
+            }
+        }
+        return result.joined(separator: "\n")
     }
 }

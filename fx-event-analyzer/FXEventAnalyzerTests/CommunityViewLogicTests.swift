@@ -464,22 +464,42 @@ final class CommunityViewTextTests: XCTestCase {
 // MARK: - ハブ内のレイアウト規則(入口の一本化・アンケートの見出し・スクロール)
 
 final class CommunityEmbeddedLayoutTests: XCTestCase {
-    func testFabIsHiddenWhenEmbeddedAndShownStandalone() {
-        XCTAssertFalse(CommunityComposeEntry.showsFab(embedded: true))
+    func testFabIsShownInBothEmbeddedAndStandalone() {
+        XCTAssertTrue(CommunityComposeEntry.showsFab(embedded: true))
         XCTAssertTrue(CommunityComposeEntry.showsFab(embedded: false))
     }
 
-    func testOpenPollHeaderShowsRemainingTimeWithClock() {
-        let display = CommunityPollCardDisplay(poll: ViewLogicFixtures.poll(), now: ViewLogicFixtures.now)
-        XCTAssertEqual(CommunityPollCardView.headerCallout(display), "残り 2日")
-        XCTAssertTrue(CommunityPollCardView.showsClockInHeader(display))
+    /// 丸い + の上端(帯の下端から 63+94px)と下の余白(10px)より多く空けて、最後のカードが覆われないようにする。
+    func testListBottomPaddingClearsFab() {
+        XCTAssertGreaterThanOrEqual(CommunityComposeEntry.reservedBottomPx, 63 + 94 + 10)
     }
 
-    func testVotedPollHeaderKeepsCalloutWithoutClock() {
+    func testOpenPollHeaderShowsCalloutAndRemainingTimeBesideQuestion() {
+        let display = CommunityPollCardDisplay(poll: ViewLogicFixtures.poll(), now: ViewLogicFixtures.now)
+        XCTAssertEqual(CommunityPollCardView.headerCallout(display), CommunityViewText.pollCallout.text)
+        XCTAssertFalse(CommunityPollCardView.showsClockInHeader(display))
+        XCTAssertEqual(CommunityPollCardView.remainingChipText(display), "残り 2日")
+    }
+
+    func testVotedPollHasNoRemainingChip() {
         let poll = ViewLogicFixtures.poll(myOptionId: "o1", results: ViewLogicFixtures.results())
         let display = CommunityPollCardDisplay(poll: poll, now: ViewLogicFixtures.now)
         XCTAssertEqual(CommunityPollCardView.headerCallout(display), CommunityViewText.pollCallout.text)
-        XCTAssertFalse(CommunityPollCardView.showsClockInHeader(display))
+        XCTAssertNil(CommunityPollCardView.remainingChipText(display))
+    }
+
+    func testProBadgeIsShownOnlyForProPlan() {
+        XCTAssertTrue(StrategyAnalysisHubHeaderRules.showsProBadge(plan: .pro))
+        XCTAssertFalse(StrategyAnalysisHubHeaderRules.showsProBadge(plan: .free))
+        XCTAssertEqual(StrategyAnalysisHubHeaderRules.title, "イベント戦略分析")
+    }
+
+    func testBodyPreviewKeepsTwoShortLinesAndTruncatesLongOnes() {
+        XCTAssertEqual(CommunityBodyPreview.collapsed("一行目\n二行目\n三行目"), "一行目\n二行目")
+        let long = String(repeating: "あ", count: 200)
+        let preview = CommunityBodyPreview.collapsed(long)
+        XCTAssertTrue(preview.hasSuffix("…"))
+        XCTAssertLessThanOrEqual(preview.count, 30 * 2 - 7 + 1)
     }
 
     func testOnlyCommunitySectionScrollsItself() {

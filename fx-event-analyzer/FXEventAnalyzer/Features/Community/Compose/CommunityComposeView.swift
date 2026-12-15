@@ -68,47 +68,57 @@ struct CommunityComposeView: View {
 
     // MARK: 入力
 
+    /// 見本 s1_07 の並び: 項目の見出し(右に文字数)→ 入力欄 → … → 下に「キャンセル」「投稿する」を横並び。
     private var form: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(CommunityPostFlowText.composeTitle.text)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.white)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    tagSection
 
-                TextField(CommunityPostFlowText.titlePlaceholder.text, text: $composer.draftTitle)
-                    .disabled(isSubmitting)
-                    .communityFlowField()
-                    .accessibilityIdentifier("community.compose.title")
-                counterRow(count: composer.titleCount, limit: CommunityComposerLimits.titleMaxLength, id: "community.compose.titleCounter")
-
-                ZStack(alignment: .topLeading) {
-                    TextEditor(text: $composer.draftBody)
-                        .scrollContentBackground(.hidden)
-                        .frame(minHeight: 160)
-                        .disabled(isSubmitting)
-                        .accessibilityIdentifier("community.compose.body")
-                    if composer.draftBody.isEmpty {
-                        Text(CommunityPostFlowText.bodyPlaceholder.text)
-                            .font(.body)
-                            .foregroundStyle(SettingsCardStyle.subtitleColor)
-                            .padding(.top, 8)
-                            .padding(.leading, 5)
-                            .allowsHitTesting(false)
+                    if options.predictionsEnabled {
+                        // 予想の入力欄の枠(フラグ ON のときだけ。第 1 版は OFF で出ない)。入力の中身は予想の機能の担当。
+                        CommunityFlowCaption(text: CommunityPostFlowText.predictionSlot.text)
+                            .accessibilityIdentifier("community.compose.predictionSlot")
                     }
+
+                    fieldLabelRow(title: CommunityFeedText.fieldTitle.text, count: composer.titleCount,
+                                  limit: CommunityComposerLimits.titleMaxLength, id: "community.compose.titleCounter")
+                    TextField(CommunityPostFlowText.titlePlaceholder.text, text: $composer.draftTitle)
+                        .disabled(isSubmitting)
+                        .communityFlowField()
+                        .accessibilityIdentifier("community.compose.title")
+
+                    fieldLabelRow(title: CommunityFeedText.fieldBody.text, count: composer.bodyCount,
+                                  limit: CommunityComposerLimits.bodyMaxLength, id: "community.compose.bodyCounter")
+                    ZStack(alignment: .topLeading) {
+                        TextEditor(text: $composer.draftBody)
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 160)
+                            .disabled(isSubmitting)
+                            .accessibilityIdentifier("community.compose.body")
+                        if composer.draftBody.isEmpty {
+                            Text(CommunityPostFlowText.bodyPlaceholder.text)
+                                .font(.body)
+                                .foregroundStyle(CommunityPalette.textPlaceholder)
+                                .padding(.top, 8)
+                                .padding(.leading, 5)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .communityFlowField()
+
+                    failureSection
                 }
-                .communityFlowField()
-                counterRow(count: composer.bodyCount, limit: CommunityComposerLimits.bodyMaxLength, id: "community.compose.bodyCounter")
-
-                tagSection
-
-                if options.predictionsEnabled {
-                    // 予想の入力欄の枠(フラグ ON のときだけ。第 1 版は OFF で出ない)。入力の中身は予想の機能の担当。
-                    CommunityFlowCaption(text: CommunityPostFlowText.predictionSlot.text)
-                        .accessibilityIdentifier("community.compose.predictionSlot")
+                .padding(20)
+            }
+            HStack(spacing: 14) {
+                CommunityFlowSecondaryButton(
+                    title: CommunityFeedText.cancel.text,
+                    isEnabled: !isSubmitting,
+                    accessibilityId: "community.compose.cancelBottom"
+                ) {
+                    onClose(.cancelled)
                 }
-
-                failureSection
-
                 CommunityFlowPrimaryButton(
                     title: isSubmitting ? CommunityFeedText.submitting.text : CommunityFeedText.submit.text,
                     isLoading: isSubmitting,
@@ -118,18 +128,24 @@ struct CommunityComposeView: View {
                     Task { _ = await composer.submit() }
                 }
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
         }
     }
 
     private var isSubmitting: Bool { composer.state == .submitting }
 
-    private func counterRow(count: Int, limit: Int, id: String) -> some View {
-        Text(CommunityFeedText.counter(count: count, max: limit))
-            .font(.caption)
-            .foregroundStyle(count > limit ? V5P.red : SettingsCardStyle.subtitleColor)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .accessibilityIdentifier(id)
+    private func fieldLabelRow(title: String, count: Int, limit: Int, id: String) -> some View {
+        HStack {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(CommunityPalette.textBody)
+            Spacer()
+            Text(CommunityFeedText.counter(count: count, max: limit))
+                .font(.caption)
+                .foregroundStyle(count > limit ? V5P.red : CommunityPalette.textSecondary)
+                .accessibilityIdentifier(id)
+        }
     }
 
     // MARK: タグ
@@ -138,7 +154,7 @@ struct CommunityComposeView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(CommunityPostFlowText.tagsHeading.text)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(V5P.cyan)
+                .foregroundStyle(CommunityPalette.textBody)
             if tagOptions.hasLoadError {
                 CommunityFlowCaption(text: CommunityPostFlowText.tagsLoadFailed.text)
             }
