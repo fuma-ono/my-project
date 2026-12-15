@@ -78,7 +78,7 @@ struct PriceBandRootView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if isSample { sampleBanner } else { realBanner }
+            if !isSample { realBanner }
             pairHeader
             timeframeChips
             content
@@ -94,30 +94,6 @@ struct PriceBandRootView: View {
     }
 
     // MARK: - バナー
-
-    /// 見本表示の帯(目立たせるが 1 行)。架空データであることを必ず示す。
-    private var sampleBanner: some View {
-        HStack(spacing: 5) {
-            NotoText.text(PriceBandText.sampleBannerTitle, size: 7.5)
-                .foregroundStyle(V5P.bg0)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(V5P.yellow))
-            NotoText.text(PriceBandText.sampleBannerBody, size: 6.3)
-                .foregroundStyle(V5P.yellow)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .frame(width: Self.innerWidth, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(V5P.yellow.opacity(0.12))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(V5P.yellow.opacity(0.5), lineWidth: 0.7))
-        )
-        .accessibilityIdentifier("priceBandSampleBanner")
-    }
 
     /// 実データの注記(推定であること・時点・欠けている理由)。AI/LLM は使っていない。
     private var realBanner: some View {

@@ -270,10 +270,11 @@ struct StrategyAnalysisHubView: View {
         apiClient: APIClient,
         tabSelection: Binding<Int>,
         availableTabs: [StrategyAnalysisTab] = StrategyAnalysisEntryPolicy.visibleTabs,
-        builders: StrategyAnalysisSectionBuilders? = nil
+        builders: StrategyAnalysisSectionBuilders? = nil,
+        initialTab: StrategyAnalysisTab = .communityAnalysis
     ) {
         _tabSelection = tabSelection
-        _container = State(initialValue: StrategyAnalysisContainerState(availableTabs: availableTabs, initial: .communityAnalysis))
+        _container = State(initialValue: StrategyAnalysisContainerState(availableTabs: availableTabs, initial: initialTab))
         self.builders = builders ?? .standard(apiClient: apiClient, tabSelection: tabSelection)
     }
 

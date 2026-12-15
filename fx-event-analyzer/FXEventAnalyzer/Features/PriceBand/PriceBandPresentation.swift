@@ -132,8 +132,6 @@ enum PriceBandText {
     static let defaultBasis = ["過去の反応が多い価格帯", "直近の高値・安値の集中的なエリア"]
     static let noBandPoint = "表示できる価格帯がありません。"
     static let disclaimer = "これは過去の値動きの傾向であり、将来を保証するものではありません。(仮)"
-    static let sampleBannerTitle = "見本表示"
-    static let sampleBannerBody = "架空のデータです。実際の価格・相場ではありません。"
     static let releaseTag = "発表時刻"
     static let userBandNote = "自分の帯は端末内だけに保存され、サーバーには送られません。(仮)"
     static let sampleEditNote = "見本表示のため、編集は保存されません。(仮)"

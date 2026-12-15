@@ -49,15 +49,22 @@ final class ScreenPreviewRenderTests: XCTestCase {
     }
 
     /// 画面全体(V5Viewport を使う画面)を 393x852 で描く。
-    private func renderFullScreen<Content: View>(name: String, settle: TimeInterval = 2.5, @ViewBuilder content: () -> Content) throws {
+    private func renderFullScreen<Content: View>(name: String, settle: TimeInterval = 2.5, scrollToBottom: Bool = false, @ViewBuilder content: () -> Content) throws {
         let size = CGSize(width: Self.screenWidth, height: 852)
         let root = NavigationStack { content() }
             .frame(width: size.width, height: size.height)
             .environment(\.colorScheme, .dark)
-        try renderRoot(name: name, settle: settle, size: size, root: root)
+        try renderRoot(name: name, settle: settle, size: size, root: root, scrollToBottom: scrollToBottom)
     }
 
-    private func renderRoot<Root: View>(name: String, settle: TimeInterval, size: CGSize, root: Root) throws {
+    private func findScrollViews(in view: UIView) -> [UIScrollView] {
+        var found: [UIScrollView] = []
+        if let scroll = view as? UIScrollView { found.append(scroll) }
+        for sub in view.subviews { found += findScrollViews(in: sub) }
+        return found
+    }
+
+    private func renderRoot<Root: View>(name: String, settle: TimeInterval, size: CGSize, root: Root, scrollToBottom: Bool = false) throws {
         let directory = try outputDirectory()
         let bounds = CGRect(origin: .zero, size: size)
         let host = UIHostingController(rootView: root)
@@ -72,6 +79,13 @@ final class ScreenPreviewRenderTests: XCTestCase {
         host.view.layoutIfNeeded()
         spin(settle)
         host.view.layoutIfNeeded()
+        if scrollToBottom {
+            for scroll in findScrollViews(in: host.view) where scroll.contentSize.height > scroll.bounds.height {
+                scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom), animated: false)
+            }
+            spin(0.8)
+            host.view.layoutIfNeeded()
+        }
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 3
@@ -129,5 +143,35 @@ final class ScreenPreviewRenderTests: XCTestCase {
         try renderFullScreen(name: "community-notices") {
             CommunityNoticeListView(viewModel: viewModel, tabSelection: .constant(0))
         }
+    }
+
+    // MARK: - 分析ハブ全体(ヘッダー・4 区分・中身・ボトムバー)
+
+    private func hubScreen(name: String, tab: StrategyAnalysisTab, scrollToBottom: Bool = false) throws {
+        let result = try MarketFixtures.comparison(MarketFixtures.usdjpy)
+        let builders = StrategyAnalysisSectionBuilders(
+            marketAnalysis: {
+                AnyView(MarketAnalysisRootView(service: PreviewStubProvider(outcome: .success(result)), initialPair: "USDJPY"))
+            },
+            priceRangeAnalysis: { AnyView(PriceBandRootView(mode: .sample)) }
+        )
+        try renderFullScreen(name: name, settle: 3.0, scrollToBottom: scrollToBottom) {
+            StrategyAnalysisHubView(
+                apiClient: MockAPIClient(), tabSelection: .constant(0),
+                builders: builders, initialTab: tab
+            )
+        }
+    }
+
+    func testRenderHubPriceRange() throws {
+        try hubScreen(name: "hub-pricerange", tab: .priceRangeAnalysis)
+    }
+
+    func testRenderHubPriceRangeScrolled() throws {
+        try hubScreen(name: "hub-pricerange-scrolled", tab: .priceRangeAnalysis, scrollToBottom: true)
+    }
+
+    func testRenderHubMarket() throws {
+        try hubScreen(name: "hub-market", tab: .marketAnalysis)
     }
 }
