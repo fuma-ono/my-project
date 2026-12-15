@@ -93,7 +93,7 @@ struct CommunityPostCardDisplay: Equatable {
     /// 通貨ペアの表示。「USDJPY」(英字 6 文字)は見本どおり「USD/JPY」にする。すでに区切りがあれば、そのまま。
     static func pairLabel(_ symbol: String) -> String {
         guard symbol.count == 6, symbol.allSatisfy({ $0.isASCII && $0.isLetter }) else { return symbol }
-        return symbol.prefix(3) + "/" + symbol.suffix(3)
+        return String(symbol.prefix(3)) + "/" + String(symbol.suffix(3))
     }
 
     /// 頭文字(先頭の 1 文字)。空なら「?」。
