@@ -173,13 +173,13 @@ final class ScreenPreviewRenderTests: XCTestCase {
 
     // MARK: - みんなの分析(架空のデータを ScriptedAPIClient から流して描く)
 
-    private func communityHub(name: String, client: ScriptedAPIClient) throws {
+    private func communityHub(name: String, client: ScriptedAPIClient, scrollToBottom: Bool = false) throws {
         let builders = StrategyAnalysisSectionBuilders(
             communityAnalysis: {
                 AnyView(CommunityFeedRootView(apiClient: client, tabSelection: .constant(0), embedded: true))
             }
         )
-        try renderFullScreen(name: name, settle: 4.0) {
+        try renderFullScreen(name: name, settle: 4.0, scrollToBottom: scrollToBottom) {
             StrategyAnalysisHubView(
                 apiClient: client, tabSelection: .constant(0),
                 builders: builders, initialTab: .communityAnalysis
@@ -189,6 +189,10 @@ final class ScreenPreviewRenderTests: XCTestCase {
 
     func testRenderHubCommunity() throws {
         try communityHub(name: "hub-community", client: CommunityPreviewFixtures.client())
+    }
+
+    func testRenderHubCommunityScrolled() throws {
+        try communityHub(name: "hub-community-scrolled", client: CommunityPreviewFixtures.client(), scrollToBottom: true)
     }
 
     func testRenderHubCommunityEmpty() throws {
@@ -210,7 +214,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
         let access = CommunityAccessViewModel(service: CommunityAccessService(apiClient: client))
         await access.load()
         let post = CommunityPreviewFixtures.decode(CommunityPost.self, CommunityPreviewFixtures.postCPI)
-        try renderFullScreen(name: "community-detail", settle: 3.0) {
+        try renderFullScreen(name: "community-detail", settle: 8.0) {
             CommunityPostDetailView(apiClient: client, post: post, access: access)
         }
     }
