@@ -170,4 +170,90 @@ final class ScreenPreviewRenderTests: XCTestCase {
     func testRenderHubMarket() throws {
         try hubScreen(name: "hub-market", tab: .marketAnalysis)
     }
+
+    // MARK: - みんなの分析(架空のデータを ScriptedAPIClient から流して描く)
+
+    private func communityHub(name: String, client: ScriptedAPIClient) throws {
+        let builders = StrategyAnalysisSectionBuilders(
+            communityAnalysis: {
+                AnyView(CommunityFeedRootView(apiClient: client, tabSelection: .constant(0), embedded: true))
+            }
+        )
+        try renderFullScreen(name: name, settle: 4.0) {
+            StrategyAnalysisHubView(
+                apiClient: client, tabSelection: .constant(0),
+                builders: builders, initialTab: .communityAnalysis
+            )
+        }
+    }
+
+    func testRenderHubCommunity() throws {
+        try communityHub(name: "hub-community", client: CommunityPreviewFixtures.client())
+    }
+
+    func testRenderHubCommunityEmpty() throws {
+        try communityHub(
+            name: "hub-community-empty",
+            client: CommunityPreviewFixtures.client(feed: .success(CommunityPreviewFixtures.emptyFeedPage))
+        )
+    }
+
+    func testRenderHubCommunityError() throws {
+        try communityHub(
+            name: "hub-community-error",
+            client: CommunityPreviewFixtures.client(feed: .failure(APIError.server(code: .internalError, message: "m", httpStatus: 500)))
+        )
+    }
+
+    func testRenderCommunityDetail() async throws {
+        let client = CommunityPreviewFixtures.client()
+        let access = CommunityAccessViewModel(service: CommunityAccessService(apiClient: client))
+        await access.load()
+        let post = CommunityPreviewFixtures.decode(CommunityPost.self, CommunityPreviewFixtures.postCPI)
+        try renderFullScreen(name: "community-detail", settle: 3.0) {
+            CommunityPostDetailView(apiClient: client, post: post, access: access)
+        }
+    }
+
+    func testRenderCommunityCompose() throws {
+        let client = CommunityPreviewFixtures.client()
+        let access = CommunityAccessViewModel(service: CommunityAccessService(apiClient: client))
+        try renderFullScreen(name: "community-compose", settle: 3.0) {
+            CommunityPostFlowView(
+                apiClient: client, access: access,
+                options: CommunityComposeOptions(predictionsEnabled: false),
+                onFinished: { _ in }
+            )
+        }
+    }
+
+    func testRenderCommunityConsent() throws {
+        let client = CommunityPreviewFixtures.newUserClient()
+        let access = CommunityAccessViewModel(service: CommunityAccessService(apiClient: client))
+        try renderFullScreen(name: "community-consent", settle: 3.0) {
+            CommunityPostFlowView(apiClient: client, access: access, onFinished: { _ in })
+        }
+    }
+
+    func testRenderCommunityDisplayName() async throws {
+        let client = CommunityPreviewFixtures.newUserClient()
+        let access = CommunityAccessViewModel(service: CommunityAccessService(apiClient: client))
+        let flow = CommunityPostFlowViewModel(access: access, apiClient: client)
+        await flow.startIfNeeded()
+        await flow.agree()
+        flow.draftName = "為替ウォッチャー"
+        try renderFullScreen(name: "community-displayname", settle: 2.0) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text(CommunityFeedText.cancel.text).foregroundStyle(V5P.cyan)
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 14)
+                CommunityDisplayNameStepView(flow: flow)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .background(SettingsCardStyle.cardFill.ignoresSafeArea())
+        }
+    }
 }
