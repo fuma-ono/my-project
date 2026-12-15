@@ -79,7 +79,7 @@ struct CommunityPostCardDisplay: Equatable {
             post.createdAt, now: now, timeZone: timeZone, dateFormat: dateFormat, timeFormat: timeFormat
         )
         isEdited = post.editedAt != nil
-        pairText = post.fxPair?.symbol
+        pairText = post.fxPair.map { Self.pairLabel($0.symbol) }
         eventText = post.event?.name
         title = post.title
         body = post.body
@@ -88,6 +88,12 @@ struct CommunityPostCardDisplay: Equatable {
         commentCount = max(0, post.commentCount ?? 0)
         saveCount = max(0, post.saveCount ?? 0)
         predictionText = CommunityFlagText.predictionTag(for: post.prediction, flags: flags)
+    }
+
+    /// 通貨ペアの表示。「USDJPY」(英字 6 文字)は見本どおり「USD/JPY」にする。すでに区切りがあれば、そのまま。
+    static func pairLabel(_ symbol: String) -> String {
+        guard symbol.count == 6, symbol.allSatisfy({ $0.isASCII && $0.isLetter }) else { return symbol }
+        return symbol.prefix(3) + "/" + symbol.suffix(3)
     }
 
     /// 頭文字(先頭の 1 文字)。空なら「?」。

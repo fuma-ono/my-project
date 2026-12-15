@@ -488,6 +488,11 @@ final class CommunityEmbeddedLayoutTests: XCTestCase {
         XCTAssertNil(CommunityPollCardView.remainingChipText(display))
     }
 
+    func testPairLabelInsertsSlashForSixLetterSymbols() {
+        XCTAssertEqual(CommunityPostCardDisplay.pairLabel("USDJPY"), "USD/JPY")
+        XCTAssertEqual(CommunityPostCardDisplay.pairLabel("USD/JPY"), "USD/JPY")
+    }
+
     func testProBadgeIsShownOnlyForProPlan() {
         XCTAssertTrue(StrategyAnalysisHubHeaderRules.showsProBadge(plan: .pro))
         XCTAssertFalse(StrategyAnalysisHubHeaderRules.showsProBadge(plan: .free))
