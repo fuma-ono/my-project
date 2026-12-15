@@ -114,7 +114,7 @@ struct PriceBandChartView: View {
         // ラベルは帯の右側(縦軸の左)に右寄せし、帯の高さを超えない。ローソク足と重なっても読めるよう薄い下地を敷く。
         let available = max(bandBottom - top - 1, 0)
         if showRange {
-            VStack(alignment: .trailing, spacing: 0) {
+            HStack(spacing: 3) {
                 NotoText.text(level.isUser ? PriceBandText.userBandName : PriceBandText.kindName(level.kind), size: 7.5)
                     .foregroundStyle(.white)
                 NotoText.text(PriceBandMath.formatRange(lower: level.lower, upper: level.upper, symbol: symbol), size: 7)
