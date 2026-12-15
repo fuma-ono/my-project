@@ -108,19 +108,32 @@ struct PriceBandChartView: View {
     @ViewBuilder
     private func bandLabel(level: PriceBandLevel, geo: PriceBandChartGeometry, showRange: Bool) -> some View {
         let tint = Self.tint(for: level.kind)
-        let top = min(max(geo.y(level.upper) + 2, geo.plotTop), Self.height - 22)
+        let bandTop = geo.y(level.upper)
+        let bandBottom = geo.y(level.lower)
+        let top = min(max(bandTop + 1.5, geo.plotTop), Self.height - 22)
+        // ラベルは帯の右側(縦軸の左)に右寄せし、帯の高さを超えない。ローソク足と重なっても読めるよう薄い下地を敷く。
+        let available = max(bandBottom - top - 1, 0)
         if showRange {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .trailing, spacing: 0) {
                 NotoText.text(level.isUser ? PriceBandText.userBandName : PriceBandText.kindName(level.kind), size: 8)
                     .foregroundStyle(.white)
                 NotoText.text(PriceBandMath.formatRange(lower: level.lower, upper: level.upper, symbol: symbol), size: 7.5)
                     .foregroundStyle(.white)
             }
-            .offset(x: geo.plotWidth * 0.5, y: top)
+            .padding(.horizontal, 3)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 3).fill(Color.black.opacity(0.35)))
+            .frame(width: geo.plotWidth - 3, height: available, alignment: .topTrailing)
+            .clipped()
+            .offset(x: 0, y: top)
         } else if level.isUser {
             NotoText.text(PriceBandText.userBandName, size: 6.5)
                 .foregroundStyle(tint)
-                .offset(x: 3, y: top)
+                .padding(.horizontal, 2)
+                .background(RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.35)))
+                .frame(width: geo.plotWidth - 3, height: available, alignment: .topTrailing)
+                .clipped()
+                .offset(x: 0, y: top)
         }
     }
 
@@ -181,8 +194,8 @@ struct PriceBandChartView: View {
             let openY = geo.y(candle.open)
             let closeY = geo.y(candle.close)
             let body = CGRect(
-                x: x - geo.step * 0.31, y: min(openY, closeY),
-                width: geo.step * 0.62, height: max(abs(openY - closeY), 0.8)
+                x: x - geo.step * 0.36, y: min(openY, closeY),
+                width: geo.step * 0.72, height: max(abs(openY - closeY), 0.8)
             )
             context.fill(Path(body), with: .color(tint))
         }

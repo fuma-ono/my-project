@@ -370,6 +370,12 @@ struct MarketMacroRow: Decodable, Equatable {
     let reading: MarketField<MarketMacroReading>
 
     private enum CodingKeys: String, CodingKey { case key, label, indicatorCode = "indicator_code", reading }
+
+    /// 欠損の理由が「指標が未登録」「取り込み前」のどちらか(まとめて「準備中の指標」に出す対象)。
+    var isPreparing: Bool {
+        guard let code = reading.missingReason?.code else { return false }
+        return code == .indicatorNotRegistered || code == .notIngested
+    }
 }
 
 // MARK: - 1 か国分・2 か国の比較
@@ -426,6 +432,11 @@ struct MarketCountrySection: Decodable, Equatable {
         }
         return reasons.compactMap { $0 }
     }
+
+    /// 「準備中」の指標(未登録・取り込み前の欠損)。国ごとに 1 行にまとめて出す。
+    var preparingMacro: [MarketMacroRow] { macro.filter { $0.isPreparing } }
+    /// 準備中以外(値がある・発表待ち・履歴不足・プラン上限など、理由に意味があるもの)。
+    var detailedMacro: [MarketMacroRow] { macro.filter { !$0.isPreparing } }
 
     /// 値がひとつでもあるか(前回値・変化だけでは数えない)。
     var hasAnyData: Bool {

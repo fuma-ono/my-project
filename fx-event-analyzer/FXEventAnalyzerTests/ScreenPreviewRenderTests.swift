@@ -34,7 +34,6 @@ final class ScreenPreviewRenderTests: XCTestCase {
 
     /// 幅 214 の中身を、ハブと同じ拡大率(393/234)で画面に載せて PNG にする。
     private func render<Content: View>(name: String, settle: TimeInterval = 2.0, @ViewBuilder content: () -> Content) throws {
-        let directory = try outputDirectory()
         let scale = Self.screenWidth / V5P.W
         let root = ZStack(alignment: .top) {
             V5GlowBackground()
@@ -46,8 +45,21 @@ final class ScreenPreviewRenderTests: XCTestCase {
         .frame(width: Self.screenWidth, height: Self.screenHeight, alignment: .top)
         .background(Color(red: 0.004, green: 0.020, blue: 0.055))
         .environment(\.colorScheme, .dark)
+        try renderRoot(name: name, settle: settle, size: CGSize(width: Self.screenWidth, height: Self.screenHeight), root: root)
+    }
 
-        let bounds = CGRect(x: 0, y: 0, width: Self.screenWidth, height: Self.screenHeight)
+    /// 画面全体(V5Viewport を使う画面)を 393x852 で描く。
+    private func renderFullScreen<Content: View>(name: String, settle: TimeInterval = 2.5, @ViewBuilder content: () -> Content) throws {
+        let size = CGSize(width: Self.screenWidth, height: 852)
+        let root = NavigationStack { content() }
+            .frame(width: size.width, height: size.height)
+            .environment(\.colorScheme, .dark)
+        try renderRoot(name: name, settle: settle, size: size, root: root)
+    }
+
+    private func renderRoot<Root: View>(name: String, settle: TimeInterval, size: CGSize, root: Root) throws {
+        let directory = try outputDirectory()
+        let bounds = CGRect(origin: .zero, size: size)
         let host = UIHostingController(rootView: root)
         host.view.backgroundColor = UIColor(red: 0.004, green: 0.020, blue: 0.055, alpha: 1)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
@@ -95,6 +107,27 @@ final class ScreenPreviewRenderTests: XCTestCase {
         let result = try MarketFixtures.comparison(MarketFixtures.eurjpy)
         try render(name: "market-eurjpy") {
             MarketAnalysisRootView(service: PreviewStubProvider(outcome: .success(result)), initialPair: "EURJPY")
+        }
+    }
+
+    func testRenderCommunityMyMenu() throws {
+        try renderFullScreen(name: "community-mymenu") {
+            CommunityMyMenuView(
+                apiClient: MockAPIClient(), tabSelection: .constant(0),
+                flags: .default
+            )
+        }
+    }
+
+    func testRenderCommunityNoticeList() throws {
+        let page = try CommunityPollFixtures.decoder().decode(
+            CommunityNoticePage.self, from: CommunityPollFixtures.data(CommunityPollFixtures.noticePageTwoWithMore)
+        )
+        let api = MockAPIClient()
+        api.result = .success(CommunityNoticePage(items: page.items, unreadCount: page.unreadCount, hasMore: false, nextOffset: nil))
+        let viewModel = CommunityNoticeViewModel(service: CommunityNoticeService(apiClient: api))
+        try renderFullScreen(name: "community-notices") {
+            CommunityNoticeListView(viewModel: viewModel, tabSelection: .constant(0))
         }
     }
 }

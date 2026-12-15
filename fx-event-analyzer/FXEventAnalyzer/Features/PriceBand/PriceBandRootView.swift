@@ -61,7 +61,8 @@ struct PriceBandRootView: View {
                 initialTimeframe: .m15,
                 userBandsSymbol: "sample-" + resolved,
                 unsupportedTimeframes: [.weekly],
-                persistsUserBands: false
+                persistsUserBands: false,
+                initialUserBands: PriceBandSampleData.demoUserBands(symbol: resolved)
             ))
         case .real(let value):
             _viewModel = StateObject(wrappedValue: PriceBandViewModel(

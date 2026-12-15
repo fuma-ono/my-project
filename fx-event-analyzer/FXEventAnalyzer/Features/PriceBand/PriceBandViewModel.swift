@@ -43,7 +43,8 @@ final class PriceBandViewModel: ObservableObject {
         userBandsSymbol: String? = nil,
         userBandStore: UserPriceBandStore = UserPriceBandStore(),
         unsupportedTimeframes: Set<PriceBandTimeframe> = [],
-        persistsUserBands: Bool = true
+        persistsUserBands: Bool = true,
+        initialUserBands: [UserPriceBand] = []
     ) {
         self.unsupportedTimeframes = unsupportedTimeframes
         self.persistsUserBands = persistsUserBands
@@ -55,6 +56,8 @@ final class PriceBandViewModel: ObservableObject {
         self.userBandStore = userBandStore
         if let userBandsSymbol, persistsUserBands {
             self.userBands = userBandStore.load(symbol: userBandsSymbol)
+        } else if userBandsSymbol != nil {
+            self.userBands = initialUserBands
         }
     }
 

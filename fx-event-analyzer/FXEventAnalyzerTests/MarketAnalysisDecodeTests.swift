@@ -101,6 +101,42 @@ final class MarketAnalysisDecodeTests: XCTestCase {
         XCTAssertEqual(MarketAnalysisFormat.number(0), "0")
     }
 
+    // MARK: 準備中の指標のまとめ・コンパクト表示
+
+    func testUnregisteredAndNotIngestedIndicatorsAreGroupedPerCountry() throws {
+        let us = try usdjpy().countries[0]
+        XCTAssertEqual(us.preparingMacro.map { $0.key }, ["PCE"])
+        XCTAssertEqual(MarketAnalysisText.preparingIndicators(us.preparingMacro.map { $0.label }), "準備中の指標: PCE")
+        let usDetailed = us.detailedMacro.map { $0.key }
+        XCTAssertFalse(usDetailed.contains("PCE"))
+        XCTAssertTrue(usDetailed.contains("UNEMPLOYMENT"), "発表待ち・プラン上限などは項目ごとに残す")
+        XCTAssertTrue(usDetailed.contains("EMPLOYMENT"))
+        XCTAssertTrue(usDetailed.contains("GDP"))
+        let jp = try usdjpy().countries[1]
+        XCTAssertEqual(jp.preparingMacro.count, jp.macro.count)
+        XCTAssertTrue(jp.detailedMacro.isEmpty)
+        XCTAssertEqual(
+            MarketAnalysisText.preparingIndicators(jp.preparingMacro.map { $0.label }),
+            "準備中の指標: " + jp.preparingMacro.map { $0.label }.joined(separator: "・")
+        )
+        XCTAssertEqual(us.preparingMacro.count + us.detailedMacro.count, us.macro.count)
+    }
+
+    func testMacroLineIsCompactAndNeverShowsZeroForMissing() throws {
+        let us = try usdjpy().countries[0]
+        let cpi = MarketAnalysisFormat.macroLine(try XCTUnwrap(us.macro.first { $0.key == "CPI" }))
+        XCTAssertEqual(cpi.value, "3%")
+        XCTAssertEqual(cpi.context, "(前回 2.9%・↑ +0.1%・対象 2026-10)")
+        XCTAssertNil(cpi.missingNote)
+        let core = MarketAnalysisFormat.macroLine(try XCTUnwrap(us.macro.first { $0.key == "CORE_CPI" }))
+        XCTAssertEqual(core.value, "3.2%")
+        XCTAssertNil(core.context)
+        XCTAssertEqual(core.missingNote, "前回・変化: " + MarketAnalysisText.missingText(MarketMissingReason(code: .insufficientHistory)))
+        let unemployment = MarketAnalysisFormat.macroLine(try XCTUnwrap(us.macro.first { $0.key == "UNEMPLOYMENT" }))
+        XCTAssertEqual(unemployment.value, MarketAnalysisText.missingText(MarketMissingReason(code: .noReleaseYet)))
+        XCTAssertNil(unemployment.context)
+    }
+
     // MARK: 欠損の理由コード(9 種)
 
     func testEveryMissingCodeIsDecodedAndHasItsOwnJapaneseText() throws {

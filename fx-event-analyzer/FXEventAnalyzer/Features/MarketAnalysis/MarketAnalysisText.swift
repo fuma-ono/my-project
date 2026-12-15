@@ -29,6 +29,11 @@ enum MarketAnalysisText {
         }
     }
 
+    /// 未登録・取り込み前の指標を 1 行にまとめた文言。例 `準備中の指標: PCE・失業率・GDP`。
+    static func preparingIndicators(_ labels: [String]) -> String {
+        "準備中の指標: " + labels.joined(separator: "・")
+    }
+
     /// 政策金利の履歴のうち、プランの上限で値を出していない古い点がある旨。
     static func lockedHistoryText(count: Int) -> String {
         "ほか \(count) 件はプランの上限で非表示"

@@ -72,4 +72,46 @@ enum MarketAnalysisFormat {
         let remaining = meeting.daysUntil == 0 ? "本日" : "あと \(meeting.daysUntil) 日"
         return "\(dates)(\(remaining))" + (meeting.isProvisional ? MarketAnalysisText.provisionalMeeting : "")
     }
+
+    /// 経済指標 1 件のコンパクト表示。値(大きめ)・前回と変化(1 行)・値が出せない項目の理由(別行)。
+    struct MacroLine: Equatable {
+        let label: String
+        let value: String
+        /// 例 `(前回 2.9%・↑ +0.1%・対象 2026-10)`。出せる項目だけを並べる。無ければ nil。
+        let context: String?
+        /// 前回値・変化が無い理由(0 で埋めない)。両方が同じ理由なら 1 つにまとめる。
+        let missingNote: String?
+    }
+
+    static func macroLine(_ row: MarketMacroRow) -> MacroLine {
+        switch row.reading {
+        case .missing(let reason):
+            return MacroLine(label: row.label, value: MarketAnalysisText.missingText(reason), context: nil, missingNote: nil)
+        case .available(let reading):
+            var parts: [String] = []
+            var notes: [String] = []
+            switch reading.previous {
+            case .available(let number): parts.append("前回 " + macroValue(number.value, unit: reading.unit))
+            case .missing(let reason): notes.append("前回: " + MarketAnalysisText.missingText(reason))
+            }
+            switch reading.change {
+            case .available(let value): parts.append(change(value, unit: reading.unit))
+            case .missing(let reason): notes.append("変化: " + MarketAnalysisText.missingText(reason))
+            }
+            if let period = reading.referencePeriod { parts.append("対象 " + period) }
+            var note: String? = nil
+            if let previousReason = reading.previous.missingReason, let changeReason = reading.change.missingReason,
+               previousReason.code == changeReason.code {
+                note = "前回・変化: " + MarketAnalysisText.missingText(previousReason)
+            } else if !notes.isEmpty {
+                note = notes.joined(separator: "\n")
+            }
+            return MacroLine(
+                label: row.label,
+                value: macroValue(reading.value, unit: reading.unit),
+                context: parts.isEmpty ? nil : "(" + parts.joined(separator: "・") + ")",
+                missingNote: note
+            )
+        }
+    }
 }

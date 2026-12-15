@@ -67,9 +67,7 @@ struct MarketAnalysisContentView: View {
                 ForEach(comparison.sections, id: \.region) { section in
                     MarketCountryCard(section: section)
                 }
-                messageCard(MarketAnalysisText.scopeNote)
-                messageCard(MarketAnalysisText.independentCalculationNote)
-                messageCard(MarketAnalysisText.disclaimer)
+                notesCard
             case .gated(let reason):
                 messageCard(MarketAnalysisText.gateText(reason))
             case .preparing(let reason):
@@ -91,6 +89,20 @@ struct MarketAnalysisContentView: View {
         .task { await viewModel.load() }
     }
 
+    /// 仮の注記 3 つを 1 枚にまとめたカード(文言は変えない)。
+    private var notesCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(MarketAnalysisText.provisionalTexts, id: \.self) { text in
+                NotoText.text(text, size: 6.5).foregroundStyle(SettingsCardStyle.subtitleColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(9)
+        .frame(width: 214, alignment: .leading)
+        .background(GradientCardBackground())
+        .accessibilityIdentifier("marketNotesCard")
+    }
+
     private func messageCard(_ text: String) -> some View {
         StrategyAnalysisComingSoonCard(message: text)
     }
@@ -105,10 +117,8 @@ struct MarketCountryCard: View {
             NotoText.text("\(section.displayName)(\(section.currency))", size: 9).foregroundStyle(.white)
             NotoText.text(section.centralBank, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
             policyBlock
-            row(MarketAnalysisText.nextMeetingLabel, meetingText)
-            ForEach(Array(section.macro.enumerated()), id: \.offset) { _, macroRow in
-                macroBlock(macroRow)
-            }
+            keyRow(MarketAnalysisText.nextMeetingLabel, meetingText)
+            macroSection
             ForEach(Array(section.provenances.enumerated()), id: \.offset) { _, provenance in
                 provenanceBlock(provenance)
             }
@@ -124,12 +134,18 @@ struct MarketCountryCard: View {
     private var policyBlock: some View {
         let policy = section.policyRate
         return VStack(alignment: .leading, spacing: 3) {
-            row(policy.label, currentText)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                NotoText.text(policy.label, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
+                Spacer(minLength: 0)
+                NotoText.text(currentText, size: section.policyRate.current.isAvailable ? 14 : 7)
+                    .foregroundStyle(.white).multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("marketPolicyValue_\(section.region)")
+            }
             if let note = policy.note {
                 NotoText.text(note, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
                     .accessibilityIdentifier("marketPolicyNote_\(section.region)")
             }
-            row(MarketAnalysisText.lastChangeLabel, lastChangeText)
+            keyRow(MarketAnalysisText.lastChangeLabel, lastChangeText)
             historyLines
         }
     }
@@ -178,33 +194,34 @@ struct MarketCountryCard: View {
 
     // MARK: 経済指標
 
-    private func macroBlock(_ macroRow: MarketMacroRow) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            switch macroRow.reading {
-            case .available(let reading):
-                row(macroRow.label, MarketAnalysisFormat.macroValue(reading.value, unit: reading.unit))
-                row("　前回", previousText(reading))
-                row("　変化", changeText(reading))
-                if let period = reading.referencePeriod {
-                    row("　対象期間", period)
-                }
-            case .missing(let reason):
-                row(macroRow.label, MarketAnalysisText.missingText(reason))
+    private var macroSection: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(section.detailedMacro.enumerated()), id: \.offset) { _, macroRow in
+                macroLine(macroRow)
+            }
+            if !section.preparingMacro.isEmpty {
+                NotoText.text(MarketAnalysisText.preparingIndicators(section.preparingMacro.map { $0.label }), size: 6.5)
+                    .foregroundStyle(SettingsCardStyle.subtitleColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("marketPreparingIndicators_\(section.region)")
             }
         }
+        .padding(.top, 2)
     }
 
-    private func previousText(_ reading: MarketMacroReading) -> String {
-        switch reading.previous {
-        case .available(let number): return MarketAnalysisFormat.macroValue(number.value, unit: reading.unit)
-        case .missing(let reason): return MarketAnalysisText.missingText(reason)
-        }
-    }
-
-    private func changeText(_ reading: MarketMacroReading) -> String {
-        switch reading.change {
-        case .available(let change): return MarketAnalysisFormat.change(change, unit: reading.unit)
-        case .missing(let reason): return MarketAnalysisText.missingText(reason)
+    private func macroLine(_ macroRow: MarketMacroRow) -> some View {
+        let line = MarketAnalysisFormat.macroLine(macroRow)
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                NotoText.text(line.label, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
+                Spacer(minLength: 0)
+                (Text(verbatim: line.value).font(.custom("NotoSansJP-SemiBold", fixedSize: 8 * NotoText.scale)).foregroundColor(.white)
+                    + Text(verbatim: line.context.map { " " + $0 } ?? "").font(.custom("NotoSansJP-SemiBold", fixedSize: 6.5 * NotoText.scale)).foregroundColor(SettingsCardStyle.subtitleColor))
+                    .multilineTextAlignment(.trailing)
+            }
+            if let note = line.missingNote {
+                NotoText.text(note, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
+            }
         }
     }
 
@@ -221,6 +238,15 @@ struct MarketCountryCard: View {
         }
         if let notice = provenance.attribution?.notice {
             NotoText.text(notice, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
+        }
+    }
+
+    /// 重要な行(直近の変更・次回会合)。値を大きめにする。
+    private func keyRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            NotoText.text(label, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
+            Spacer(minLength: 0)
+            NotoText.text(value, size: 8.5).foregroundStyle(.white).multilineTextAlignment(.trailing)
         }
     }
 

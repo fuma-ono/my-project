@@ -4,18 +4,17 @@ import Foundation
 /// 最後の終値(基準価格)から見て、抵抗帯は +18〜+28 pips、支持帯は -22〜-12 pips に置く。
 enum PriceBandSampleData {
     static let dataSourceLabel = "見本(架空データ・実際の価格ではありません)"
-    static let candleCount = 40
+    static let candleCount = 30
     /// 発表の時刻に当たる足の番号。
-    static let releaseIndex = 14
+    static let releaseIndex = 10
     static let resistanceOffsetPips: (lower: Double, upper: Double) = (18, 28)
     static let supportOffsetPips: (lower: Double, upper: Double) = (-22, -12)
 
-    /// 終値の基準価格からの差(pips)。最後(39 番目)は 0。
+    /// 終値の基準価格からの差(pips)。最後(29 番目)は 0。
     static let closeOffsetsPips: [Double] = [
-        -20, -17, -14, -18, -12, -8, -11, -5, -9, -3,
-        3, 8, 5, 12, 9, 14, 10, 6, 9, 2,
-        -4, -8, -3, -9, -14, -10, -16, -20, -15, -9,
-        -4, 2, -2, 4, 8, 5, 12, 7, 2, 0
+        -20, -14, -12, -5, -9, 3, 8, 5, 12, 9,
+        14, 6, 9, 2, -4, -8, -9, -14, -16, -20,
+        -15, -9, -4, 2, -2, 4, 8, 5, 2, 0
     ]
 
     /// 基準価格(最後の終値)。知らない記号は USDJPY と同じ。
@@ -107,5 +106,18 @@ final class SamplePriceBandDataSource: PriceBandDataSource, PriceBandContextProv
             lastBarTime: nil
         )
         return PriceBandSampleData.response(symbol: symbol, timeframe: timeframe)
+    }
+}
+
+extension PriceBandSampleData {
+    /// 見本表示だけに入れる利用者の帯(修正・削除を試せるように)。保存しない。
+    static func demoUserBands(symbol: String) -> [UserPriceBand] {
+        let anchor = anchorPrice(symbol: symbol)
+        let pip = PriceBandMath.pipSize(symbol: symbol)
+        return [UserPriceBand(
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!,
+            lower: anchor + 6 * pip, upper: anchor + 10 * pip,
+            createdAt: PriceBandMockData.baseTime, kind: .resistance
+        )]
     }
 }
