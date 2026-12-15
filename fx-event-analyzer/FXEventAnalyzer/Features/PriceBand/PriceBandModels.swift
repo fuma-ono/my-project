@@ -9,7 +9,7 @@ import Foundation
 // - このモデルが作られるのは、サーバーが 200 を返したときだけ(403/404 では作られない)。
 
 /// 価格帯の種類。サーバーの `key_zones[].kind`("support" / "resistance" / "at_price")に対応。
-enum PriceBandKind: Equatable {
+enum PriceBandKind: Equatable, Codable {
     case support
     case resistance
     /// 現在価格を含む帯。
@@ -80,7 +80,7 @@ enum PriceBandTimeframe: String, CaseIterable, Equatable {
         switch self {
         case .daily: return "日足"
         case .weekly: return "週足"
-        case .m15: return "15分足"
+        case .m15: return "分足"
         }
     }
 
@@ -103,6 +103,9 @@ struct PriceBand: Equatable, Identifiable {
     let upper: Double
     /// 接触回数(欠けているときは nil。0 で埋めない)。
     let touches: Int?
+    /// 高値側・安値側の接触回数(根拠の表示用。欠けているときは nil)。
+    let highTouches: Int?
+    let lowTouches: Int?
     let strength: PriceBandStrength
     let timeframe: PriceBandTimeframe
     let firstTime: Date?

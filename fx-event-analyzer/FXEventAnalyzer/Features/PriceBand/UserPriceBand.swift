@@ -8,12 +8,25 @@ struct UserPriceBand: Codable, Equatable, Identifiable {
     var lower: Double
     var upper: Double
     var createdAt: Date
+    /// 種類(支持帯/抵抗帯)。以前の保存データには無いので nil のことがある(その場合は現在価格との位置で決める)。
+    var kind: PriceBandKind?
 
-    init(id: UUID = UUID(), lower: Double, upper: Double, createdAt: Date = Date()) {
+    init(id: UUID = UUID(), lower: Double, upper: Double, createdAt: Date = Date(), kind: PriceBandKind? = nil) {
         self.id = id
         self.lower = lower
         self.upper = upper
         self.createdAt = createdAt
+        self.kind = kind
+    }
+
+    /// 種類が未設定なら、現在価格より上=抵抗帯、下=支持帯、中=現在価格の帯。
+    func effectiveKind(currentPrice: Double) -> PriceBandKind {
+        if let kind { return kind }
+        switch position(currentPrice: currentPrice) {
+        case .above: return .resistance
+        case .below: return .support
+        case .containsCurrent: return .atPrice
+        }
     }
 
     var center: Double { (lower + upper) / 2 }
@@ -61,11 +74,27 @@ enum UserPriceBandEditor {
     }
 
     static func add(
-        _ bands: [UserPriceBand], lower: Double, upper: Double, now: Date = Date(), id: UUID = UUID()
+        _ bands: [UserPriceBand], lower: Double, upper: Double, kind: PriceBandKind? = nil,
+        now: Date = Date(), id: UUID = UUID()
     ) -> Result<[UserPriceBand], UserPriceBandEditError> {
         guard bands.count < maxPerSymbol else { return .failure(.limitReached) }
         guard let range = normalized(lower: lower, upper: upper) else { return .failure(.invalidPrice) }
-        return .success(bands + [UserPriceBand(id: id, lower: range.lower, upper: range.upper, createdAt: now)])
+        return .success(bands + [UserPriceBand(id: id, lower: range.lower, upper: range.upper, createdAt: now, kind: kind)])
+    }
+
+    /// 価格と種類をまとめて直す(修正)。
+    static func edit(
+        _ bands: [UserPriceBand], id: UUID, lower: Double, upper: Double, kind: PriceBandKind?
+    ) -> Result<[UserPriceBand], UserPriceBandEditError> {
+        switch resize(bands, id: id, lower: lower, upper: upper) {
+        case .failure(let error):
+            return .failure(error)
+        case .success(var updated):
+            if let index = updated.firstIndex(where: { $0.id == id }) {
+                updated[index].kind = kind
+            }
+            return .success(updated)
+        }
     }
 
     /// 現在価格を中心にした帯を足す(幅は価格の `widthRatio`、既定 0.1%)。

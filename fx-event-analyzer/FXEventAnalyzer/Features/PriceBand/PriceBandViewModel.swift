@@ -22,6 +22,10 @@ final class PriceBandViewModel: ObservableObject {
     let timeframeOptions: [PriceBandTimeframe]
     /// 利用者の帯を保存する通貨ペア。nil なら編集を出さない(見本表示)。
     let userBandsSymbol: String?
+    /// 端末に保存するか(見本表示のデモ編集は保存しない)。
+    let persistsUserBands: Bool
+    /// この画面では未対応の時間足(通信せず「準備中」)。例: 実データ経路の日足。
+    let unsupportedTimeframes: Set<PriceBandTimeframe>
     var userBandsEnabled: Bool { userBandsSymbol != nil }
 
     private let dataSource: PriceBandDataSource
@@ -37,15 +41,19 @@ final class PriceBandViewModel: ObservableObject {
         timeframeOptions: [PriceBandTimeframe] = PriceBandTimeframe.allCases,
         initialTimeframe: PriceBandTimeframe = PriceBandTimeframe.initial,
         userBandsSymbol: String? = nil,
-        userBandStore: UserPriceBandStore = UserPriceBandStore()
+        userBandStore: UserPriceBandStore = UserPriceBandStore(),
+        unsupportedTimeframes: Set<PriceBandTimeframe> = [],
+        persistsUserBands: Bool = true
     ) {
+        self.unsupportedTimeframes = unsupportedTimeframes
+        self.persistsUserBands = persistsUserBands
         self.dataSource = dataSource
         self.maxChartCandles = maxChartCandles
         self.timeframeOptions = timeframeOptions
         self.selectedTimeframe = initialTimeframe
         self.userBandsSymbol = userBandsSymbol
         self.userBandStore = userBandStore
-        if let userBandsSymbol {
+        if let userBandsSymbol, persistsUserBands {
             self.userBands = userBandStore.load(symbol: userBandsSymbol)
         }
     }
@@ -60,8 +68,13 @@ final class PriceBandViewModel: ObservableObject {
     }
 
     @discardableResult
-    func addUserBand(lower: Double, upper: Double) -> UserPriceBandEditError? {
-        applyUserEdit(UserPriceBandEditor.add(userBands, lower: lower, upper: upper))
+    func addUserBand(lower: Double, upper: Double, kind: PriceBandKind? = nil) -> UserPriceBandEditError? {
+        applyUserEdit(UserPriceBandEditor.add(userBands, lower: lower, upper: upper, kind: kind))
+    }
+
+    @discardableResult
+    func editUserBand(id: UUID, lower: Double, upper: Double, kind: PriceBandKind?) -> UserPriceBandEditError? {
+        applyUserEdit(UserPriceBandEditor.edit(userBands, id: id, lower: lower, upper: upper, kind: kind))
     }
 
     @discardableResult
@@ -84,7 +97,7 @@ final class PriceBandViewModel: ObservableObject {
         switch result {
         case .success(let bands):
             userBands = bands
-            userBandStore.save(bands, symbol: symbol)
+            if persistsUserBands { userBandStore.save(bands, symbol: symbol) }
             return nil
         case .failure(let error):
             return error
@@ -101,7 +114,7 @@ final class PriceBandViewModel: ObservableObject {
     func load() {
         loadTask?.cancel()
         generation += 1
-        if selectedTimeframe.isSupportedByServer {
+        if canFetch(selectedTimeframe) {
             state = .loading
         } else {
             state = .preparing(.timeframeNotSupported)
@@ -113,7 +126,7 @@ final class PriceBandViewModel: ObservableObject {
     func fetch() async {
         let requested = selectedTimeframe
         let token = generation
-        guard let apiTimeframe = requested.apiTimeframe else {
+        guard canFetch(requested), let apiTimeframe = requested.apiTimeframe else {
             state = .preparing(.timeframeNotSupported)
             return
         }
@@ -131,6 +144,10 @@ final class PriceBandViewModel: ObservableObject {
             guard isCurrent(requested: requested, token: token) else { return }
             state = PriceBandErrorClassifier.state(forError: error)
         }
+    }
+
+    private func canFetch(_ timeframe: PriceBandTimeframe) -> Bool {
+        timeframe.isSupportedByServer && !unsupportedTimeframes.contains(timeframe)
     }
 
     private func isCurrent(requested: PriceBandTimeframe, token: Int) -> Bool {

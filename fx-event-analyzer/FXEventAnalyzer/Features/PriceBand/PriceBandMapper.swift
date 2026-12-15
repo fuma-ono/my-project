@@ -102,6 +102,8 @@ enum PriceBandMapper {
                 lower: zone.lower,
                 upper: zone.upper,
                 touches: touches,
+                highTouches: (zone.highTouches ?? -1) >= 0 ? zone.highTouches : nil,
+                lowTouches: (zone.lowTouches ?? -1) >= 0 ? zone.lowTouches : nil,
                 strength: PriceBandStrength(touches: touches),
                 timeframe: timeframe,
                 firstTime: zone.firstT,
