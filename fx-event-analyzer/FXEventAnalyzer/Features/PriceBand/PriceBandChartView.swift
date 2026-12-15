@@ -12,7 +12,7 @@ struct PriceBandChartView: View {
     var eventTimes: [Date] = []
 
     private static let width: CGFloat = 198
-    private static let height: CGFloat = 168
+    var height: CGFloat = 168
     private static let axisWidth: CGFloat = 34
     private static let topMargin: CGFloat = 14
     private static let bottomMargin: CGFloat = 4
@@ -31,7 +31,7 @@ struct PriceBandChartView: View {
         return PriceBandChartGeometry(
             low: range.low, high: range.high,
             plotTop: Self.topMargin,
-            plotHeight: Self.height - Self.topMargin - Self.bottomMargin,
+            plotHeight: height - Self.topMargin - Self.bottomMargin,
             plotWidth: Self.width - Self.axisWidth,
             candleCount: candles.count
         )
@@ -45,7 +45,7 @@ struct PriceBandChartView: View {
                 Color.clear
             }
         }
-        .frame(width: Self.width, height: Self.height)
+        .frame(width: Self.width, height: height)
         .accessibilityIdentifier("priceBandChart")
     }
 
@@ -64,7 +64,7 @@ struct PriceBandChartView: View {
                 drawCandles(context: context, geo: geo, candles: candles)
                 drawCurrentLine(context: context, geo: geo, lastIndex: candles.count - 1, y: currentY)
             }
-            .frame(width: Self.width, height: Self.height)
+            .frame(width: Self.width, height: height)
 
             // 縦軸の価格(現在価格のピルと重なるものは出さない)。
             ForEach(ticks, id: \.self) { tick in
@@ -100,7 +100,7 @@ struct PriceBandChartView: View {
                     .accessibilityIdentifier("priceBandReleaseTag")
             }
         }
-        .frame(width: Self.width, height: Self.height, alignment: .topLeading)
+        .frame(width: Self.width, height: height, alignment: .topLeading)
     }
 
     // MARK: - ラベル
@@ -110,7 +110,7 @@ struct PriceBandChartView: View {
         let tint = Self.tint(for: level.kind)
         let bandTop = geo.y(level.upper)
         let bandBottom = geo.y(level.lower)
-        let top = min(max(bandTop + 0.5, geo.plotTop), Self.height - 22)
+        let top = min(max(bandTop + 0.5, geo.plotTop), height - 22)
         // ラベルは帯の右側(縦軸の左)に右寄せし、帯の高さを超えない。ローソク足と重なっても読めるよう薄い下地を敷く。
         let available = max(bandBottom - top - 1, 0)
         if showRange {

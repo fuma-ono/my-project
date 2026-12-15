@@ -26,6 +26,8 @@ struct PriceBandRootView: View {
     }
 
     static let innerWidth: CGFloat = 198
+    /// 分析ハブの中身は高さ 398(上余白 8、4 区分 約 43、間隔 7)。1 画面に収めるためチャートは低くする。
+    static let chartHeight: CGFloat = 124
 
     @StateObject private var viewModel: PriceBandViewModel
     private let mode: Mode
@@ -33,6 +35,9 @@ struct PriceBandRootView: View {
     private let onSelectSymbol: ((String) -> Void)?
     @State private var editor: EditorMode? = nil
     @State private var selectedUserBandID: UUID? = nil
+    @State private var pendingAction: BandAction? = nil
+
+    enum BandAction { case edit, delete }
 
     init(
         dataSource: PriceBandDataSource? = nil,
@@ -77,10 +82,14 @@ struct PriceBandRootView: View {
     private var isSample: Bool { mode == .sample }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             if !isSample { realBanner }
-            pairHeader
-            timeframeChips
+            HStack(spacing: 4) {
+                pairHeader
+                Spacer(minLength: 0)
+                timeframeChips
+            }
+            .frame(width: Self.innerWidth, alignment: .leading)
             content
         }
         .padding(8)
@@ -116,7 +125,7 @@ struct PriceBandRootView: View {
             }
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, 4)
+        .padding(.vertical, 3)
         .frame(width: Self.innerWidth, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 6)
@@ -150,28 +159,26 @@ struct PriceBandRootView: View {
                 }
             } label: {
                 HStack(spacing: 5) {
-                    NotoText.text(FXPairSymbol.displayName(symbol), size: 12.5).foregroundStyle(.white)
+                    NotoText.text(FXPairSymbol.displayName(symbol), size: 11.5).foregroundStyle(.white)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(SettingsCardStyle.chevronColor)
                 }
             }
             .accessibilityIdentifier("priceBandPairPicker")
-            Spacer(minLength: 0)
         }
-        .frame(width: Self.innerWidth, alignment: .leading)
     }
 
     private var timeframeChips: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             ForEach(viewModel.timeframeOptions, id: \.self) { timeframe in
                 let selected = timeframe == viewModel.selectedTimeframe
                 NotoText.text(timeframe.label, size: 8)
                     .foregroundStyle(selected ? Color.white : SettingsCardStyle.subtitleColor)
-                    .frame(width: 38)
-                    .padding(.vertical, 4.5)
+                    .frame(width: 34)
+                    .padding(.vertical, 3)
                     .background(
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: 7)
                             .fill(selected ? V5P.blue : V5P.panel2.opacity(0.7))
                     )
                     .overlay(
@@ -183,9 +190,7 @@ struct PriceBandRootView: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("priceBandTimeframe_\(timeframe.rawValue)")
             }
-            Spacer(minLength: 0)
         }
-        .frame(width: Self.innerWidth, alignment: .leading)
     }
 
     // MARK: - 中身
@@ -227,10 +232,11 @@ struct PriceBandRootView: View {
         let levels = PriceBandLevel.levels(bands: snapshot.bands, userBands: viewModel.userBands, currentPrice: current)
         let summary = PriceBandSummary.make(levels: levels, currentPrice: current, symbol: symbol)
         let events: [Date] = (viewModel.context?.events ?? []).map { $0.releaseAt }
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 5) {
             PriceBandChartView(
                 snapshot: snapshot, symbol: symbol, levels: levels, summary: summary,
-                selectedUserBandID: effectiveSelectedUserBand?.id, eventTimes: events
+                selectedUserBandID: effectiveSelectedUserBand?.id, eventTimes: events,
+                height: Self.chartHeight
             )
             distanceCard(summary)
             basisCard(summary)
@@ -242,13 +248,14 @@ struct PriceBandRootView: View {
     // MARK: - カード
 
     private func card<Inner: View>(
-        _ title: String, id: String, @ViewBuilder inner: () -> Inner
+        _ title: String?, id: String, @ViewBuilder inner: () -> Inner
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            NotoText.text(title, size: 9.5).foregroundStyle(.white)
+        VStack(alignment: .leading, spacing: 3) {
+            if let title { NotoText.text(title, size: 8).foregroundStyle(SettingsCardStyle.subtitleColor) }
             inner()
         }
-        .padding(8)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
         .frame(width: Self.innerWidth, alignment: .leading)
         .background(innerCardBackground)
         .accessibilityIdentifier(id)
@@ -256,26 +263,30 @@ struct PriceBandRootView: View {
 
     private func distanceCard(_ summary: PriceBandSummary) -> some View {
         card(PriceBandText.distanceTitle, id: "priceBandDistance") {
-            distanceRow(
-                label: PriceBandText.resistanceDistanceLabel, color: V5P.red, pips: summary.resistancePips,
-                id: "priceBandDistanceResistance"
-            )
-            distanceRow(
-                label: PriceBandText.supportDistanceLabel, color: V5P.green, pips: summary.supportPips,
-                id: "priceBandDistanceSupport"
-            )
+            HStack(spacing: 6) {
+                distanceCell(
+                    label: PriceBandText.resistanceDistanceLabel, color: V5P.red, pips: summary.resistancePips,
+                    id: "priceBandDistanceResistance"
+                )
+                distanceCell(
+                    label: PriceBandText.supportDistanceLabel, color: V5P.green, pips: summary.supportPips,
+                    id: "priceBandDistanceSupport"
+                )
+            }
         }
     }
 
-    private func distanceRow(label: String, color: Color, pips: Double?, id: String) -> some View {
+    private func distanceCell(label: String, color: Color, pips: Double?, id: String) -> some View {
         let valueText: String = pips.map { PriceBandMath.formatPips($0) } ?? "—"
-        return HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            NotoText.text(label, size: 8).foregroundStyle(.white).frame(width: 52, alignment: .leading)
-            NotoText.text(valueText, size: 10.5).foregroundStyle(color).frame(width: 46, alignment: .trailing)
-            NotoText.text("pips", size: 8).foregroundStyle(SettingsCardStyle.subtitleColor)
-            Spacer(minLength: 0)
+        return HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 5, height: 5)
+            NotoText.text(label, size: 7.5).foregroundStyle(.white)
+            NotoText.text(valueText, size: 9).foregroundStyle(color)
+            NotoText.text("pips", size: 7.5).foregroundStyle(SettingsCardStyle.subtitleColor)
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier(id)
     }
 
@@ -283,11 +294,12 @@ struct PriceBandRootView: View {
         let lines = PriceBandText.basisLines(level: summary.nearest)
         return card(PriceBandText.basisTitle, id: "priceBandBasis") {
             ForEach(lines, id: \.self) { line in
-                HStack(alignment: .top, spacing: 6) {
-                    Circle().fill(V5P.blue).frame(width: 5, height: 5).padding(.top, 3)
-                    NotoText.text(line, size: 8)
+                HStack(alignment: .top, spacing: 4) {
+                    Circle().fill(V5P.blue).frame(width: 4, height: 4).padding(.top, 3.5)
+                    NotoText.text(line, size: 7.5)
                         .foregroundStyle(.white)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Spacer(minLength: 0)
                 }
             }
@@ -295,25 +307,29 @@ struct PriceBandRootView: View {
     }
 
     private func pointCard(summary: PriceBandSummary, currentPrice: Double) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: 4) {
                 Image(systemName: "lightbulb.fill")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(V5P.yellow)
-                NotoText.text(PriceBandText.pointTitle, size: 9.5).foregroundStyle(V5P.yellow)
+                    .padding(.top, 1)
+                NotoText.text(PriceBandText.pointTitle, size: 8).foregroundStyle(V5P.yellow)
+                NotoText.text(
+                    PriceBandText.pointText(summary: summary, currentPrice: currentPrice, symbol: symbol), size: 7.5
+                )
+                .foregroundStyle(.white)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("priceBandPointText")
             }
-            NotoText.text(
-                PriceBandText.pointText(summary: summary, currentPrice: currentPrice, symbol: symbol), size: 8.5
-            )
-            .foregroundStyle(.white)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("priceBandPointText")
             NotoText.text(PriceBandText.disclaimer, size: 6)
                 .foregroundStyle(SettingsCardStyle.subtitleColor)
+                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("priceBandDisclaimer")
         }
-        .padding(8)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
         .frame(width: Self.innerWidth, alignment: .leading)
         .background(innerCardBackground)
         .accessibilityIdentifier("priceBandPoint")
@@ -328,30 +344,56 @@ struct PriceBandRootView: View {
     }
 
     private func editCard() -> some View {
-        let selected = effectiveSelectedUserBand
         let enabled = viewModel.userBandsEnabled
-        return card(PriceBandText.editTitle, id: "priceBandEdit") {
-            HStack(spacing: 5) {
-                editButton(icon: "plus", title: "追加", enabled: enabled, id: "priceBandUserAdd") {
-                    editor = .add
-                }
-                editButton(icon: "pencil", title: "修正", enabled: enabled && selected != nil, id: "priceBandUserEdit") {
-                    if let band = selected { editor = .edit(band.id) }
-                }
-                editButton(icon: "trash", title: "削除", enabled: enabled && selected != nil, id: "priceBandUserDelete") {
-                    if let band = selected {
-                        viewModel.removeUserBand(id: band.id)
-                        selectedUserBandID = nil
-                    }
-                }
+        let hasBands = !viewModel.userBands.isEmpty
+        return HStack(spacing: 5) {
+            editButton(icon: "plus", title: "追加", enabled: enabled, id: "priceBandUserAdd") {
+                editor = .add
             }
-            if !viewModel.userBands.isEmpty {
-                userBandList(selectedID: selected?.id)
+            editButton(icon: "pencil", title: "修正", enabled: enabled && hasBands, id: "priceBandUserEdit") {
+                requestBandAction(.edit)
             }
-            NotoText.text(isSample ? PriceBandText.sampleEditNote : PriceBandText.userBandNote, size: 6)
-                .foregroundStyle(SettingsCardStyle.subtitleColor)
-                .fixedSize(horizontal: false, vertical: true)
+            editButton(icon: "trash", title: "削除", enabled: enabled && hasBands, id: "priceBandUserDelete") {
+                requestBandAction(.delete)
+            }
         }
+        .frame(width: Self.innerWidth)
+        .accessibilityIdentifier("priceBandEdit")
+        .confirmationDialog(
+            pendingAction == .delete ? "削除する価格帯を選択" : "修正する価格帯を選択",
+            isPresented: Binding(get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }),
+            titleVisibility: .visible
+        ) {
+            ForEach(viewModel.userBands) { band in
+                Button(
+                    "\(PriceBandText.userBandName) \(PriceBandMath.formatRange(lower: band.lower, upper: band.upper, symbol: symbol))"
+                ) { perform(pendingAction, on: band.id) }
+            }
+            Button("キャンセル", role: .cancel) { pendingAction = nil }
+        } message: {
+            Text(isSample ? PriceBandText.sampleEditNote : PriceBandText.userBandNote)
+        }
+    }
+
+    /// 帯が 1 本ならそのまま実行、複数あれば選択ダイアログ(最後に作った帯が既定)。
+    private func requestBandAction(_ action: BandAction) {
+        if viewModel.userBands.count > 1 {
+            pendingAction = action
+        } else if let band = effectiveSelectedUserBand {
+            perform(action, on: band.id)
+        }
+    }
+
+    private func perform(_ action: BandAction?, on id: UUID) {
+        selectedUserBandID = id
+        switch action {
+        case .edit: editor = .edit(id)
+        case .delete:
+            viewModel.removeUserBand(id: id)
+            selectedUserBandID = nil
+        case nil: break
+        }
+        pendingAction = nil
     }
 
     private func editButton(
@@ -359,12 +401,12 @@ struct PriceBandRootView: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 8, weight: .semibold))
-                NotoText.text(title, size: 8.5)
+                Image(systemName: icon).font(.system(size: 7.5, weight: .semibold))
+                NotoText.text(title, size: 8)
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 6).fill(V5P.panel2.opacity(0.6)))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(V5P.blue.opacity(0.85), lineWidth: 0.8))
         }
@@ -372,32 +414,6 @@ struct PriceBandRootView: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
         .accessibilityIdentifier(id)
-    }
-
-    /// 自分の帯の一覧(タップで修正・削除の対象を選ぶ)。
-    private func userBandList(selectedID: UUID?) -> some View {
-        let current = viewModel.state.snapshot?.currentPrice ?? 0
-        return VStack(alignment: .leading, spacing: 3) {
-            ForEach(viewModel.userBands) { band in
-                let isSelected = band.id == selectedID
-                let kind = band.effectiveKind(currentPrice: current)
-                HStack(spacing: 5) {
-                    Circle().fill(PriceBandChartView.tint(for: kind)).frame(width: 5, height: 5)
-                    NotoText.text(
-                        "\(PriceBandText.userBandName) \(PriceBandMath.formatRange(lower: band.lower, upper: band.upper, symbol: symbol))",
-                        size: 7.5
-                    )
-                    .foregroundStyle(isSelected ? Color.white : SettingsCardStyle.subtitleColor)
-                    Spacer(minLength: 0)
-                    if isSelected {
-                        Image(systemName: "checkmark").font(.system(size: 7, weight: .bold)).foregroundStyle(V5P.cyan)
-                    }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { selectedUserBandID = band.id }
-                .accessibilityAddTraits(.isButton)
-            }
-        }
     }
 
     @ViewBuilder

@@ -167,10 +167,6 @@ final class ScreenPreviewRenderTests: XCTestCase {
         try hubScreen(name: "hub-pricerange", tab: .priceRangeAnalysis)
     }
 
-    func testRenderHubPriceRangeScrolled() throws {
-        try hubScreen(name: "hub-pricerange-scrolled", tab: .priceRangeAnalysis, scrollToBottom: true)
-    }
-
     func testRenderHubMarket() throws {
         try hubScreen(name: "hub-market", tab: .marketAnalysis)
     }
