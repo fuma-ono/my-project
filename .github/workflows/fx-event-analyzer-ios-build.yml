@@ -113,6 +113,8 @@ jobs:
 
       - name: Test
         env:
+          # 画面プレビュー PNG の書き出し先(xcodebuild は TEST_RUNNER_ 接頭辞の環境変数をテスト側に渡す)。
+          TEST_RUNNER_SCREEN_PREVIEW_DIR: ${{ github.workspace }}/screen-previews
           SUPABASE_URL: ${{ secrets.FX_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.FX_SUPABASE_ANON_KEY }}
           API_BASE_URL: ${{ secrets.FX_API_BASE_URL }}
@@ -133,6 +135,14 @@ jobs:
             API_BASE_URL="$API_BASE_URL" \
             GOOGLE_SIGNIN_CLIENT_ID="$GOOGLE_SIGNIN_CLIENT_ID" \
             GOOGLE_SIGNIN_REVERSED_CLIENT_ID="$GOOGLE_SIGNIN_REVERSED_CLIENT_ID" 2>&1 | tee xcodebuild-test.log
+      - name: Upload screen previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-previews
+          path: ${{ github.workspace }}/screen-previews
+          if-no-files-found: warn
+          retention-days: 3
       # テストの件数を注釈に出す(ジョブのログは認証なしでは読めないため。成功時にも件数を確認できるようにする)。
       # 失敗の判定はしない(Test step が担当)。全体の Executed 行と、community 系クラスごとの passed / failed / skipped の件数を出す。
       - name: Report test counts (annotations)
