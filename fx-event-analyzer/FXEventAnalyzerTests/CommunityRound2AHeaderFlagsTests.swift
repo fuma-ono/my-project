@@ -96,6 +96,19 @@ final class CommunityFeatureFlagsTests: XCTestCase {
         XCTAssertEqual(display(post(prediction: prediction("UP")), flags: on).predictionText, "予想: 上昇(15分)")
         XCTAssertNil(display(post(prediction: nil), flags: on).predictionText)
     }
+
+    func testPredictionChipDirectionAndFlag() {
+        let on = CommunityFeatureFlags(predictionsEnabled: true)
+        XCTAssertEqual(CommunityFlagText.predictionChip(for: prediction("UP"), flags: on),
+                       CommunityPredictionChip(direction: .up, label: "上昇予想"))
+        XCTAssertEqual(CommunityFlagText.predictionChip(for: prediction("DOWN"), flags: on),
+                       CommunityPredictionChip(direction: .down, label: "下落予想"))
+        XCTAssertNil(CommunityFlagText.predictionChip(for: prediction("SIDE"), flags: on))
+        XCTAssertNil(CommunityFlagText.predictionChip(for: nil, flags: on))
+        XCTAssertNil(CommunityFlagText.predictionChip(for: prediction("UP"), flags: .default))
+        XCTAssertEqual(display(post(prediction: prediction("DOWN")), flags: on).predictionChip?.label, "下落予想")
+        XCTAssertNil(display(post(prediction: prediction("DOWN")), flags: .default).predictionChip)
+    }
 }
 
 final class CommunityHeaderLogicTests: XCTestCase {
@@ -132,18 +145,5 @@ final class CommunityHeaderLogicTests: XCTestCase {
             CommunityNoticeText.message(for: CommunityNoticeKey(raw: "brand_new.x")).text,
             CommunityNoticeText.generic.text
         )
-    }
-
-    func testPredictionChipDirectionAndFlag() {
-        let on = CommunityFeatureFlags(predictionsEnabled: true)
-        XCTAssertEqual(CommunityFlagText.predictionChip(for: prediction("UP"), flags: on),
-                       CommunityPredictionChip(direction: .up, label: "上昇予想"))
-        XCTAssertEqual(CommunityFlagText.predictionChip(for: prediction("DOWN"), flags: on),
-                       CommunityPredictionChip(direction: .down, label: "下落予想"))
-        XCTAssertNil(CommunityFlagText.predictionChip(for: prediction("SIDE"), flags: on))
-        XCTAssertNil(CommunityFlagText.predictionChip(for: nil, flags: on))
-        XCTAssertNil(CommunityFlagText.predictionChip(for: prediction("UP"), flags: .default))
-        XCTAssertEqual(display(post(prediction: prediction("DOWN")), flags: on).predictionChip?.label, "下落予想")
-        XCTAssertNil(display(post(prediction: prediction("DOWN")), flags: .default).predictionChip)
     }
 }
