@@ -513,4 +513,13 @@ final class CommunityEmbeddedLayoutTests: XCTestCase {
         XCTAssertFalse(StrategyAnalysisLayout.usesOwnScroll(.priceRangeAnalysis))
         XCTAssertFalse(StrategyAnalysisLayout.usesOwnScroll(.eventAnalysis))
     }
+
+    func testEmbeddedFeedUsesFullColumnWidth() {
+        XCTAssertEqual(CommunityMetrics.feedHorizontalInset(embedded: true), 0)
+        XCTAssertEqual(CommunityMetrics.composeBarHorizontalInset(embedded: true), 0)
+        XCTAssertEqual(CommunityMetrics.feedHorizontalInset(embedded: false), CommunityMetrics.cardMargin)
+        XCTAssertGreaterThan(CommunityMetrics.composeBarHorizontalInset(embedded: false), 0)
+        XCTAssertEqual(CommunityMetrics.filterRowVerticalInsets(embedded: true).top, 0)
+        XCTAssertGreaterThan(CommunityMetrics.filterRowVerticalInsets(embedded: false).top, 0)
+    }
 }

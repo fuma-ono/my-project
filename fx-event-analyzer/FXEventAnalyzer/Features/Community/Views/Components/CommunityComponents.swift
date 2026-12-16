@@ -24,6 +24,8 @@ struct CommunityFilterPill: View {
     let title: String
     let isSelected: Bool
     let accessibilityId: String
+    /// true のとき、行の幅を等分して広がる(ハブ内の組み込み表示。3 個でも 4 個でも行いっぱいに並ぶ)。
+    var fillsWidth: Bool = false
     let action: () -> Void
 
     var body: some View {
@@ -31,8 +33,9 @@ struct CommunityFilterPill: View {
             CommunityFont.text(title, px: 24)
                 .foregroundStyle(isSelected ? Color.white : CommunityPalette.textSecondary)
                 .lineLimit(1)
-                .padding(.horizontal, CommunityMetrics.u(24))
-                .frame(minWidth: CommunityMetrics.u(118), minHeight: CommunityMetrics.u(66))
+                .minimumScaleFactor(fillsWidth ? 0.8 : 1)
+                .padding(.horizontal, CommunityMetrics.u(fillsWidth ? 8 : 24))
+                .frame(minWidth: CommunityMetrics.u(118), maxWidth: fillsWidth ? .infinity : nil, minHeight: CommunityMetrics.u(66))
                 .background(background)
                 .contentShape(Capsule())
         }

@@ -105,13 +105,13 @@ struct CommunityFeedView: View {
                             feedContent
                         }
                     }
-                    .padding(.horizontal, CommunityMetrics.cardMargin)
+                    .padding(.horizontal, CommunityMetrics.feedHorizontalInset(embedded: embedded))
                     .padding(.top, CommunityMetrics.u(12))
                     .padding(.bottom, CommunityMetrics.u(CommunityComposeEntry.reservedBottomPx))
                 }
                 .refreshable { await reloadAll() }
                 bottomEntry
-                    .padding(.horizontal, CommunityMetrics.u(20))
+                    .padding(.horizontal, CommunityMetrics.composeBarHorizontalInset(embedded: embedded))
                     .padding(.bottom, CommunityMetrics.u(10))
             }
         }
@@ -196,7 +196,8 @@ struct CommunityFeedView: View {
             CommunityFilterPill(
                 title: CommunityViewText.pillNew.text,
                 isSelected: flags.isNewPillSelected(filter: feed.filter, pollsOnly: pollsOnly),
-                accessibilityId: "community.feed.pill.new"
+                accessibilityId: "community.feed.pill.new",
+                fillsWidth: embedded
             ) {
                 pollsOnly = false
                 applyDirect(CommunityFilterRowDisplay.clearedFilter(from: feed.filter))
@@ -204,7 +205,8 @@ struct CommunityFeedView: View {
             CommunityFilterPill(
                 title: CommunityViewText.pillPair.text,
                 isSelected: row.isPairSelected,
-                accessibilityId: "community.feed.pill.pair"
+                accessibilityId: "community.feed.pill.pair",
+                fillsWidth: embedded
             ) {
                 pollsOnly = false
                 filterSheet = .pair
@@ -212,7 +214,8 @@ struct CommunityFeedView: View {
             CommunityFilterPill(
                 title: CommunityViewText.pillEvent.text,
                 isSelected: row.isEventSelected,
-                accessibilityId: "community.feed.pill.event"
+                accessibilityId: "community.feed.pill.event",
+                fillsWidth: embedded
             ) {
                 pollsOnly = false
                 filterSheet = .event
@@ -221,16 +224,18 @@ struct CommunityFeedView: View {
                 CommunityFilterPill(
                     title: pollTitle,
                     isSelected: flags.isPollPillSelected(filter: feed.filter, pollsOnly: pollsOnly),
-                    accessibilityId: "community.feed.pill.poll"
+                    accessibilityId: "community.feed.pill.poll",
+                    fillsWidth: embedded
                 ) {
                     pollsOnly = flags.pollsOnlyAfterPollPill
                     applyDirect(flags.filterAfterPollPill(from: feed.filter))
                 }
             }
-            Spacer(minLength: 0)
+            if !embedded { Spacer(minLength: 0) }
         }
-        .padding(.horizontal, CommunityMetrics.cardMargin)
-        .padding(.vertical, CommunityMetrics.u(10))
+        .padding(.horizontal, CommunityMetrics.feedHorizontalInset(embedded: embedded))
+        .padding(.top, CommunityMetrics.filterRowVerticalInsets(embedded: embedded).top)
+        .padding(.bottom, CommunityMetrics.filterRowVerticalInsets(embedded: embedded).bottom)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("community.feed.filterRow")
     }

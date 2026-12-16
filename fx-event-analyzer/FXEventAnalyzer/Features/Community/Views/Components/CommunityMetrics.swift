@@ -15,6 +15,21 @@ enum CommunityMetrics {
     /// 見本のカードの左右の余白(25px)と幅(802px)。
     static let cardMargin: CGFloat = u(25)
     static let cardWidth: CGFloat = V5P.W - u(25) * 2
+
+    /// フィードの左右の余白。ハブ内の組み込み表示は、他の区分(価格帯分析など)と同じ 214 の列いっぱいに置くため 0。
+    static func feedHorizontalInset(embedded: Bool) -> CGFloat {
+        embedded ? 0 : cardMargin
+    }
+
+    /// 下の投稿の入口(帯)の左右の余白。組み込み表示は 0(カードと同じ左右端)。
+    static func composeBarHorizontalInset(embedded: Bool) -> CGFloat {
+        embedded ? 0 : u(20)
+    }
+
+    /// 絞り込みの行の上下の余白(上, 下)。組み込み表示は上を 0 にして、価格帯分析と同じく区分の帯のすぐ下から始める。
+    static func filterRowVerticalInsets(embedded: Bool) -> (top: CGFloat, bottom: CGFloat) {
+        embedded ? (0, u(10)) : (u(10), u(10))
+    }
 }
 
 enum CommunityPalette {
