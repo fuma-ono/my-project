@@ -37,14 +37,16 @@ struct CommunityPostCardView: View {
                     CommunityFont.text(title, px: 28)
                         .foregroundStyle(Color.white)
                         .fixedSize(horizontal: false, vertical: true)
+                        // 見本の題名の行の間隔は 10.1(既定より 1.2 詰める)。
+                        .lineSpacing(-1.2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, CommunityMetrics.u(12))
+                        .padding(.top, CommunityMetrics.u(12) + 1.7)
                         .accessibilityAddTraits(.isHeader)
                 }
                 bodyBlock
-                    .padding(.top, CommunityMetrics.u((display.title ?? "").isEmpty ? 12 : 6))
+                    .padding(.top, CommunityMetrics.u((display.title ?? "").isEmpty ? 12 : 6) + ((display.title ?? "").isEmpty ? 0 : 0.4))
                 actionRow
-                    .padding(.top, CommunityMetrics.u(2))
+                    .padding(.top, CommunityMetrics.u(2) + 1.6)
             }
             .padding(.horizontal, CommunityMetrics.u(28))
             .padding(.top, CommunityMetrics.u(18))
@@ -88,13 +90,14 @@ struct CommunityPostCardView: View {
                         if let pair = display.pairText {
                             CommunityTagChip(text: pair, kind: .pair)
                         }
-                        if let event = display.eventText {
-                            CommunityTagChip(text: event, kind: .event)
-                        }
+                        // 見本 s1_01 の順: 通貨ペア → 予想 → イベント。
                         if let chip = display.predictionChip {
                             CommunityPredictionChipView(chip: chip)
                         } else if let prediction = display.predictionText {
                             CommunityTagChip(text: prediction, kind: .prediction)
+                        }
+                        if let event = display.eventText {
+                            CommunityTagChip(text: event, kind: .event)
                         }
                     }
                 }

@@ -96,7 +96,7 @@ struct CommunityFeedView: View {
             filterRow
             ZStack(alignment: .bottom) {
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: CommunityMetrics.u(28)) {
+                    VStack(spacing: CommunityMetrics.u(28) + 1.1) {
                         conditionChips
                         if flags.showsPollSection(filter: feed.filter) {
                             CommunityPollSectionView(viewModel: polls)

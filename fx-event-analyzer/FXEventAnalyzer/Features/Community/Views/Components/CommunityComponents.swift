@@ -197,6 +197,7 @@ struct CommunityDotsLabel: View {
             }
         }
         .frame(width: CommunityMetrics.u(60), height: CommunityMetrics.u(50))
+        .offset(x: 3.8)
         .contentShape(Rectangle())
     }
 }

@@ -34,9 +34,9 @@ private struct CommunityPollHeaderRow: View {
     var showsClock = false
 
     var body: some View {
-        HStack(spacing: CommunityMetrics.u(16)) {
+        HStack(spacing: CommunityMetrics.u(16) + 2.4) {
             Image(systemName: "megaphone.fill")
-                .font(.system(size: CommunityMetrics.u(34)))
+                .font(.system(size: CommunityMetrics.u(44)))
                 .foregroundStyle(Color.white)
                 .accessibilityHidden(true)
             CommunityFont.text(CommunityViewText.pollHeader.text, px: 28)
@@ -132,10 +132,14 @@ struct CommunityPollCardView: View {
             questionRow
             if display.showsResults || display.status == .open {
                 // 見本 s1_01: 選択肢は左、右に「結果は投票後」の破線の円(投票後・終了後は結果の円)。
-                HStack(alignment: .center, spacing: CommunityMetrics.u(20)) {
+                // 見本の計測値: 選択肢の幅 131(478px)、右の円の中心はカード左端から 178。上は設問の下の余白を 2.1 詰める。
+                HStack(alignment: .center, spacing: 0) {
                     optionsColumn
+                        .frame(width: CommunityMetrics.u(478))
                     trailingVisual
+                        .frame(maxWidth: .infinity)
                 }
+                .padding(.top, -2.1)
             } else {
                 optionsColumn
             }
@@ -150,7 +154,8 @@ struct CommunityPollCardView: View {
                     .accessibilityIdentifier("community.poll.myAnswer")
             }
             footerRow
-                .padding(.top, CommunityMetrics.u(8))
+                .padding(.top, CommunityMetrics.u(8) + 3.65)
+                .padding(.trailing, -3.1)
             if let failureText {
                 CommunityFont.text(failureText, px: 21)
                     .foregroundStyle(CommunityPalette.hex(0xF25577))
@@ -158,8 +163,10 @@ struct CommunityPollCardView: View {
                     .accessibilityIdentifier("community.poll.failure")
             }
         }
-        .padding(.horizontal, CommunityMetrics.u(37))
-        .padding(.vertical, CommunityMetrics.u(22))
+        .padding(.leading, CommunityMetrics.u(37))
+        .padding(.trailing, CommunityMetrics.u(28))
+        .padding(.top, CommunityMetrics.u(20))
+        .padding(.bottom, CommunityMetrics.u(14.6))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(CommunityPollBackground())
         .accessibilityElement(children: .contain)
@@ -170,7 +177,7 @@ struct CommunityPollCardView: View {
 
     /// 設問(最大 2 行)と、その右の「残り N日」(時計つき。見本 s1_01)。長い設問でも残り時間は右に残し、はみ出させない。
     private var questionRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(24)) {
+        HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(24) + 4.6) {
             CommunityFont.text(display.question, px: 34)
                 .foregroundStyle(Color.white)
                 .lineLimit(2)
@@ -183,11 +190,12 @@ struct CommunityPollCardView: View {
             } else if let remaining = Self.remainingChipText(display) {
                 HStack(spacing: CommunityMetrics.u(8)) {
                     Image(systemName: "clock")
-                        .font(.system(size: CommunityMetrics.u(22)))
+                        .font(.system(size: CommunityMetrics.u(24.5)))
                         .accessibilityHidden(true)
                     CommunityFont.text(remaining, px: 22)
                         .lineLimit(1)
                 }
+                .offset(y: -1)
                 .foregroundStyle(CommunityPalette.textSecondary)
                 .fixedSize()
                 .layoutPriority(1)
@@ -223,7 +231,7 @@ struct CommunityPollCardView: View {
                 }
             }
         } else {
-            VStack(spacing: CommunityMetrics.u(10)) {
+            VStack(spacing: CommunityMetrics.u(11.5)) {
                 ForEach(display.options) { option in
                     radioRow(option)
                 }
@@ -255,7 +263,7 @@ struct CommunityPollCardView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, CommunityMetrics.u(18))
-            .frame(maxWidth: .infinity, minHeight: CommunityMetrics.u(44))
+            .frame(maxWidth: .infinity, minHeight: CommunityMetrics.u(45))
             .background(
                 Capsule()
                     .fill(CommunityPalette.optionFill)
@@ -320,13 +328,12 @@ struct CommunityPollCardView: View {
                         CommunityPalette.textDisabled,
                         style: StrokeStyle(lineWidth: CommunityMetrics.u(2), dash: [CommunityMetrics.u(6), CommunityMetrics.u(6)])
                     )
-                    .frame(width: CommunityMetrics.u(72), height: CommunityMetrics.u(72))
+                    .frame(width: CommunityMetrics.u(75), height: CommunityMetrics.u(75))
                 CommunityFont.text(CommunityViewText.pollResultsAfterVote.text, px: 20)
                     .foregroundStyle(CommunityPalette.textDisabled)
                     .lineLimit(1)
                     .fixedSize()
             }
-            .frame(width: CommunityMetrics.u(172))
             .accessibilityHidden(true)
         }
     }
@@ -370,7 +377,7 @@ struct CommunityPollCardView: View {
                             .lineLimit(1)
                     }
                 }
-                .frame(width: CommunityMetrics.u(200), height: CommunityMetrics.u(52))
+                .frame(width: CommunityMetrics.u(233), height: CommunityMetrics.u(62))
                 .background(
                     Capsule()
                         .fill(canSubmit ? AnyShapeStyle(CommunityPalette.primaryGradient) : AnyShapeStyle(CommunityPalette.disabledButtonFill))
@@ -405,7 +412,7 @@ struct CommunityPollCardView: View {
                 .foregroundStyle(CommunityPalette.textDisabled)
                 .lineLimit(1)
         }
-        .frame(width: CommunityMetrics.u(200), height: CommunityMetrics.u(52))
+        .frame(width: CommunityMetrics.u(233), height: CommunityMetrics.u(62))
         .background(
             Capsule()
                 .fill(CommunityPalette.disabledButtonFill)

@@ -177,9 +177,9 @@ enum StrategyAnalysisTabBarMetrics {
     static let rowWidth: CGFloat = 218
     static let columnWidth: CGFloat = 54.5
     /// 見本の中心位置(上の横線の上端を 0 とする)。
-    static let iconCenterY: CGFloat = 12.05
+    static let iconCenterY: CGFloat = 12.5
     static let labelCenterY: CGFloat = 25.75
-    static let underlineCenterY: CGFloat = 34.45
+    static let underlineCenterY: CGFloat = 34.85
     static let underlineThickness: CGFloat = 1.1
     static let underlineWidth: CGFloat = 51
     static let dividerTop: CGFloat = 6.3
