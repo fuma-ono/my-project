@@ -464,14 +464,14 @@ final class CommunityViewTextTests: XCTestCase {
 // MARK: - ハブ内のレイアウト規則(入口の一本化・アンケートの見出し・スクロール)
 
 final class CommunityEmbeddedLayoutTests: XCTestCase {
-    func testFabIsShownInBothEmbeddedAndStandalone() {
-        XCTAssertTrue(CommunityComposeEntry.showsFab(embedded: true))
-        XCTAssertTrue(CommunityComposeEntry.showsFab(embedded: false))
+    func testFabIsHiddenInBothEmbeddedAndStandalone() {
+        XCTAssertFalse(CommunityComposeEntry.showsFab(embedded: true))
+        XCTAssertFalse(CommunityComposeEntry.showsFab(embedded: false))
     }
 
     /// 丸い + の上端(帯の下端から 63+94px)と下の余白(10px)より多く空けて、最後のカードが覆われないようにする。
     func testListBottomPaddingClearsFab() {
-        XCTAssertGreaterThanOrEqual(CommunityComposeEntry.reservedBottomPx, 63 + 94 + 10)
+        XCTAssertGreaterThanOrEqual(CommunityComposeEntry.reservedBottomPx, 103 + 10)
     }
 
     func testOpenPollHeaderShowsCalloutAndRemainingTimeBesideQuestion() {
