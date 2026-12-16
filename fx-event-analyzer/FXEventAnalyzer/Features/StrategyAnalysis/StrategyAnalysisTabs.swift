@@ -408,7 +408,7 @@ struct StrategyAnalysisHubView: View {
     var body: some View {
         V5Viewport {
             StrategyAnalysisHubHeader(onBack: { dismiss() }, planStore: planStore)
-            // 上端は見本の上の横線(題名の中心 +15.85)。下端は下部タブの上(452)のまま。
+            // 上端は見本の上の横線(題名の中心 +15.85)。下端は下部タブの上(見本の帯と下部タブの間隔 3.7 を残す)。
             hubBody
                 .frame(width: 214)
                 .frame(width: V5P.W, height: Self.bodyBottom - Self.bodyTop, alignment: .top)
