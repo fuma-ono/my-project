@@ -11,11 +11,13 @@ struct CommunityCardBackground: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(CommunityPalette.cardGradient)
+            .fill(CommunityPalette.postCardGradient)
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(border, lineWidth: CommunityMetrics.u(2))
             )
+            // 見本の枠の外側のうっすらした光(約 1.5 の幅)。
+            .shadow(color: border.opacity(0.3), radius: 1.5)
     }
 }
 

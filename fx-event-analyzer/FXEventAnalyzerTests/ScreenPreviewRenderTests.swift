@@ -157,7 +157,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
         )
         try renderFullScreen(name: name, settle: 3.0, scrollToBottom: scrollToBottom) {
             StrategyAnalysisHubView(
-                apiClient: MockAPIClient(), tabSelection: .constant(0),
+                apiClient: MockAPIClient(), tabSelection: .constant(1),
                 builders: builders, initialTab: tab
             )
         }
@@ -182,7 +182,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
         )
         try renderFullScreen(name: name, settle: 4.0, scrollToBottom: scrollToBottom) {
             StrategyAnalysisHubView(
-                apiClient: client, tabSelection: .constant(0),
+                apiClient: client, tabSelection: .constant(1),
                 builders: builders, initialTab: .communityAnalysis, planStore: planStore
             )
         }

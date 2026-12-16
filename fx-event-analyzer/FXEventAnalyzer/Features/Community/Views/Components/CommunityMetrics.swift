@@ -16,19 +16,22 @@ enum CommunityMetrics {
     static let cardMargin: CGFloat = u(25)
     static let cardWidth: CGFloat = V5P.W - u(25) * 2
 
-    /// フィードの左右の余白(幅の基準は 214 の列)。ハブ内の組み込み表示は、他の区分(価格帯分析など)と同じ 214 の列いっぱいに置くため 0。
+    /// フィードの左右の余白。ハブ内の組み込み表示も、見本(s1_01)どおりカード幅 220(左右の余白 6.9)で並べる
+    /// (214 の列より左右に 3 ずつはみ出す)。
     static func feedHorizontalInset(embedded: Bool) -> CGFloat {
-        embedded ? 0 : cardMargin
+        cardMargin
     }
 
-    /// 下の投稿の入口(帯)の左右の余白。組み込み表示は 0(カードと同じ左右端)。
+    /// 下の投稿の入口(帯)の左右の余白(見本 s1_01: 帯は左右 20px)。
     static func composeBarHorizontalInset(embedded: Bool) -> CGFloat {
-        embedded ? 0 : u(20)
+        u(20)
     }
 
-    /// 絞り込みの行の上下の余白(上, 下)。組み込み表示は上を 0 にして、価格帯分析と同じく区分の帯のすぐ下から始める。
+    /// 絞り込みの行の上下の余白(上, 下)。組み込み表示は見本 s1_01 の計測値:
+    /// 区分の帯の下端から絞り込みの上端まで 7.6(帯との間隔 7 + 0.6)、絞り込みの下端からカードの上端まで 11.9
+    /// (下の余白 8.6 + スクロール内の上の余白 3.3)。
     static func filterRowVerticalInsets(embedded: Bool) -> (top: CGFloat, bottom: CGFloat) {
-        embedded ? (0, u(10)) : (u(10), u(10))
+        embedded ? (0.6, 8.6) : (u(10), u(10))
     }
 }
 
@@ -90,6 +93,56 @@ enum CommunityPalette {
         colors: [Color(red: 0, green: 45 / 255, blue: 98 / 255), Color(red: 1 / 255, green: 21 / 255, blue: 47 / 255)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
+    )
+
+    /// 投稿カードの背景。見本 s1_01 の計測値(左から右へ、左が明るく約 6 割で落ち着く)。
+    static let postCardGradient = LinearGradient(
+        stops: [
+            .init(color: Color(red: 1 / 255, green: 46 / 255, blue: 100 / 255), location: 0),
+            .init(color: Color(red: 1 / 255, green: 43 / 255, blue: 91 / 255), location: 0.08),
+            .init(color: Color(red: 1 / 255, green: 36 / 255, blue: 78 / 255), location: 0.2),
+            .init(color: Color(red: 1 / 255, green: 30 / 255, blue: 68 / 255), location: 0.33),
+            .init(color: Color(red: 1 / 255, green: 24 / 255, blue: 58 / 255), location: 0.47),
+            .init(color: Color(red: 1 / 255, green: 22 / 255, blue: 53 / 255), location: 0.6),
+            .init(color: Color(red: 1 / 255, green: 21 / 255, blue: 50 / 255), location: 0.78),
+            .init(color: Color(red: 1 / 255, green: 21 / 255, blue: 48 / 255), location: 0.9),
+            .init(color: Color(red: 1 / 255, green: 23 / 255, blue: 54 / 255), location: 1)
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
+
+    /// アンケートカードの背景(見本 s1_01: 投稿カードより左が明るく、右が暗い)。
+    static let pollCardGradient = LinearGradient(
+        stops: [
+            .init(color: Color(red: 1 / 255, green: 52 / 255, blue: 113 / 255), location: 0),
+            .init(color: Color(red: 1 / 255, green: 46 / 255, blue: 102 / 255), location: 0.08),
+            .init(color: Color(red: 1 / 255, green: 37 / 255, blue: 85 / 255), location: 0.2),
+            .init(color: Color(red: 1 / 255, green: 31 / 255, blue: 72 / 255), location: 0.33),
+            .init(color: Color(red: 1 / 255, green: 26 / 255, blue: 62 / 255), location: 0.47),
+            .init(color: Color(red: 1 / 255, green: 20 / 255, blue: 48 / 255), location: 0.6),
+            .init(color: Color(red: 1 / 255, green: 17 / 255, blue: 43 / 255), location: 0.78),
+            .init(color: Color(red: 1 / 255, green: 18 / 255, blue: 45 / 255), location: 1)
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
+
+    /// アンケートカードの枠(見本: 左上が明るいシアン、遠ざかるほど暗い青)。
+    static let pollBorder = RadialGradient(
+        stops: [
+            .init(color: Color(red: 0, green: 225 / 255, blue: 1), location: 0),
+            .init(color: Color(red: 0, green: 215 / 255, blue: 252 / 255), location: 0.055),
+            .init(color: Color(red: 0, green: 185 / 255, blue: 228 / 255), location: 0.136),
+            .init(color: Color(red: 0, green: 145 / 255, blue: 205 / 255), location: 0.25),
+            .init(color: Color(red: 1 / 255, green: 105 / 255, blue: 180 / 255), location: 0.36),
+            .init(color: Color(red: 3 / 255, green: 85 / 255, blue: 160 / 255), location: 0.5),
+            .init(color: Color(red: 5 / 255, green: 70 / 255, blue: 145 / 255), location: 0.68),
+            .init(color: Color(red: 2 / 255, green: 55 / 255, blue: 122 / 255), location: 1)
+        ],
+        center: .topLeading,
+        startRadius: 0,
+        endRadius: CommunityMetrics.u(800)
     )
 
     static let primaryGradient = LinearGradient(

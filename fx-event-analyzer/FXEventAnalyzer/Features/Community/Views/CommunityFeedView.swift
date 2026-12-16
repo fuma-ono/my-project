@@ -197,7 +197,7 @@ struct CommunityFeedView: View {
                 title: CommunityViewText.pillNew.text,
                 isSelected: flags.isNewPillSelected(filter: feed.filter, pollsOnly: pollsOnly),
                 accessibilityId: "community.feed.pill.new",
-                fillsWidth: embedded
+                fillsWidth: false
             ) {
                 pollsOnly = false
                 applyDirect(CommunityFilterRowDisplay.clearedFilter(from: feed.filter))
@@ -206,7 +206,7 @@ struct CommunityFeedView: View {
                 title: CommunityViewText.pillPair.text,
                 isSelected: row.isPairSelected,
                 accessibilityId: "community.feed.pill.pair",
-                fillsWidth: embedded
+                fillsWidth: false
             ) {
                 pollsOnly = false
                 filterSheet = .pair
@@ -215,7 +215,7 @@ struct CommunityFeedView: View {
                 title: CommunityViewText.pillEvent.text,
                 isSelected: row.isEventSelected,
                 accessibilityId: "community.feed.pill.event",
-                fillsWidth: embedded
+                fillsWidth: false
             ) {
                 pollsOnly = false
                 filterSheet = .event
@@ -225,13 +225,13 @@ struct CommunityFeedView: View {
                     title: pollTitle,
                     isSelected: flags.isPollPillSelected(filter: feed.filter, pollsOnly: pollsOnly),
                     accessibilityId: "community.feed.pill.poll",
-                    fillsWidth: embedded
+                    fillsWidth: false
                 ) {
                     pollsOnly = flags.pollsOnlyAfterPollPill
                     applyDirect(flags.filterAfterPollPill(from: feed.filter))
                 }
             }
-            if !embedded { Spacer(minLength: 0) }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, CommunityMetrics.feedHorizontalInset(embedded: embedded))
         .padding(.top, CommunityMetrics.filterRowVerticalInsets(embedded: embedded).top)

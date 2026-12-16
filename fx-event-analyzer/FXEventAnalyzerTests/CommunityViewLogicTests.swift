@@ -514,12 +514,13 @@ final class CommunityEmbeddedLayoutTests: XCTestCase {
         XCTAssertFalse(StrategyAnalysisLayout.usesOwnScroll(.eventAnalysis))
     }
 
-    func testEmbeddedFeedUsesFullColumnWidth() {
-        XCTAssertEqual(CommunityMetrics.feedHorizontalInset(embedded: true), 0)
-        XCTAssertEqual(CommunityMetrics.composeBarHorizontalInset(embedded: true), 0)
+    func testEmbeddedFeedUsesMockCardWidth() {
+        // 見本(s1_01)どおり、ハブ内でもカード幅 220(左右の余白はカードの余白)で並べる。
+        XCTAssertEqual(CommunityMetrics.feedHorizontalInset(embedded: true), CommunityMetrics.cardMargin)
         XCTAssertEqual(CommunityMetrics.feedHorizontalInset(embedded: false), CommunityMetrics.cardMargin)
+        XCTAssertEqual(CommunityMetrics.composeBarHorizontalInset(embedded: true), CommunityMetrics.u(20))
         XCTAssertGreaterThan(CommunityMetrics.composeBarHorizontalInset(embedded: false), 0)
-        XCTAssertEqual(CommunityMetrics.filterRowVerticalInsets(embedded: true).top, 0)
+        XCTAssertLessThan(CommunityMetrics.filterRowVerticalInsets(embedded: true).top, 1)
         XCTAssertGreaterThan(CommunityMetrics.filterRowVerticalInsets(embedded: false).top, 0)
     }
 }

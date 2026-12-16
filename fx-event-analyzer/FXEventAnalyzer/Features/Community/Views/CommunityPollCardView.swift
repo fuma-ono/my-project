@@ -11,7 +11,7 @@ private struct CommunityPollBackground: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CommunityMetrics.u(24), style: .continuous)
         shape
-            .fill(CommunityPalette.cardGradient)
+            .fill(CommunityPalette.pollCardGradient)
             .overlay(
                 shape.fill(
                     RadialGradient(
@@ -22,7 +22,8 @@ private struct CommunityPollBackground: View {
                     )
                 )
             )
-            .overlay(shape.stroke(CommunityPalette.cardBorder, lineWidth: CommunityMetrics.u(2)))
+            .overlay(shape.stroke(CommunityPalette.pollBorder, lineWidth: CommunityMetrics.u(2)))
+            .shadow(color: Color(red: 0, green: 150 / 255, blue: 220 / 255).opacity(0.3), radius: 1.5)
     }
 }
 

@@ -165,87 +165,117 @@ struct StrategyAnalysisSectionContent: View {
     }
 }
 
-/// 4 区分の切り替え(見本 s1_01: アイコン+ラベルの等幅の列、列の間に細い縦の区切り線、上に横線、
-/// 選択中は明るい青の文字+その下に青い下線。角丸の枠は付けない)。
+/// 4 区分の切り替え(見本 s1_01 を 1 画素ずつ計測した値。単位は V5 キャンバス: 見本の px ÷ 3.641)。
+/// 上に細い横線(左右が薄れる)、アイコン+ラベルの等幅の 4 列(列の間に細い縦線)、選択中は青のアイコン・ラベルと
+/// 細い青の下線(淡い光)、下端にごく淡い横線。非選択は白に近い灰色。角丸の枠は付けない。
 /// 他のカードと同じ ScrollView の中に置いて一緒にスクロールする(ScrollView の外に出す構成は A 側の CI で
 /// 高さの伝播不良によるタップ不能を起こした)。
+enum StrategyAnalysisTabBarMetrics {
+    /// 全体の高さ(上の横線の上端から下端の横線まで)。
+    static let height: CGFloat = 35
+    /// 4 列の合計幅(見本は 214 の列より左右に 2 ずつはみ出す)。
+    static let rowWidth: CGFloat = 218
+    static let columnWidth: CGFloat = 54.5
+    /// 見本の中心位置(上の横線の上端を 0 とする)。
+    static let iconCenterY: CGFloat = 12.05
+    static let labelCenterY: CGFloat = 25.75
+    static let underlineCenterY: CGFloat = 34.45
+    static let underlineThickness: CGFloat = 1.1
+    static let underlineWidth: CGFloat = 51
+    static let dividerTop: CGFloat = 6.3
+    static let dividerHeight: CGFloat = 23.3
+    static let iconSize: CGFloat = 11.5
+    static let labelSize: CGFloat = 6.1
+}
+
 struct StrategyAnalysisTabBar: View {
     @Binding var selection: StrategyAnalysisTab
     var tabs: [StrategyAnalysisTab] = StrategyAnalysisTab.allCases
 
-    /// ネオン調(見本 s1_01: 選択中は明るい青の文字・アイコンに青い光、その下に太く光る青い下線)。
-    private static let selectedColor = Color(red: 0.10, green: 0.68, blue: 1.0)
-    private static let glowColor = Color(red: 0.0, green: 0.78, blue: 1.0)
-    /// 非選択は青みの灰色(沈んだ色)。
-    private static let unselectedColor = Color(red: 0.55, green: 0.64, blue: 0.78)
-    private static let dividerColor = Color(red: 0.35, green: 0.62, blue: 0.92).opacity(0.3)
+    // 見本(s1_01)から採った色。
+    private static let selectedIcon = Color(red: 2 / 255, green: 164 / 255, blue: 250 / 255)
+    private static let selectedLabel = Color(red: 6 / 255, green: 228 / 255, blue: 254 / 255)
+    private static let underlineColor = Color(red: 1 / 255, green: 160 / 255, blue: 249 / 255)
+    private static let unselectedIcon = Color(red: 200 / 255, green: 198 / 255, blue: 198 / 255)
+    private static let unselectedLabel = Color(red: 220 / 255, green: 214 / 255, blue: 215 / 255)
+    private static let dividerColor = Color(red: 8 / 255, green: 52 / 255, blue: 99 / 255)
+    private static let bottomLineColor = Color(red: 1 / 255, green: 26 / 255, blue: 58 / 255)
+    private static let topLine = Gradient(stops: [
+        .init(color: Color(red: 1 / 255, green: 34 / 255, blue: 74 / 255), location: 0),
+        .init(color: Color(red: 3 / 255, green: 43 / 255, blue: 90 / 255), location: 0.05),
+        .init(color: Color(red: 6 / 255, green: 54 / 255, blue: 108 / 255), location: 0.1),
+        .init(color: Color(red: 10 / 255, green: 74 / 255, blue: 144 / 255), location: 0.23),
+        .init(color: Color(red: 10 / 255, green: 74 / 255, blue: 144 / 255), location: 0.77),
+        .init(color: Color(red: 6 / 255, green: 57 / 255, blue: 114 / 255), location: 0.9),
+        .init(color: Color(red: 3 / 255, green: 43 / 255, blue: 89 / 255), location: 0.96),
+        .init(color: Color(red: 1 / 255, green: 36 / 255, blue: 78 / 255), location: 1)
+    ])
+
+    typealias M = StrategyAnalysisTabBarMetrics
 
     var body: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(Self.dividerColor).frame(height: 0.6)
+        ZStack(alignment: .topLeading) {
+            Rectangle().fill(LinearGradient(gradient: Self.topLine, startPoint: .leading, endPoint: .trailing))
+                .frame(width: 214, height: 0.5)
+            Rectangle().fill(Self.bottomLineColor)
+                .frame(width: 214, height: 0.5)
+                .offset(y: M.height - 0.5)
             HStack(spacing: 0) {
-                ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
+                ForEach(tabs, id: \.self) { tab in
                     tabCell(tab)
-                    if index < tabs.count - 1 {
-                        Rectangle().fill(Self.dividerColor).frame(width: 0.6, height: 22).padding(.bottom, 4)
-                    }
                 }
             }
-            Rectangle().fill(Self.dividerColor).frame(height: 0.6)
+            .frame(width: M.columnWidth * CGFloat(tabs.count), height: M.height, alignment: .topLeading)
+            // 4 区分のとき 218 幅(214 の列の中央に置く)。3 区分以下でも列幅は同じにして、右へ詰める。
+            .offset(x: -(M.rowWidth - 214) / 2)
         }
-        .frame(width: 214)
+        .frame(width: 214, height: M.height, alignment: .topLeading)
     }
 
     private func tabCell(_ tab: StrategyAnalysisTab) -> some View {
         let isSelected = tab == selection
-        let color = isSelected ? Self.selectedColor : Self.unselectedColor
-        let glow = isSelected ? Self.glowColor : Color.clear
-        return VStack(spacing: 3) {
+        let isLast = tab == tabs.last
+        let iconColor = isSelected ? Self.selectedIcon : Self.unselectedIcon
+        let labelColor = isSelected ? Self.selectedLabel : Self.unselectedLabel
+        return ZStack(alignment: .topLeading) {
             Image(systemName: tab.icon)
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(color)
-                .shadow(color: glow.opacity(0.9), radius: 3)
-                .shadow(color: glow.opacity(0.55), radius: 7)
-            NotoText.text(tab.title, size: 6.1)
-                .foregroundStyle(color)
+                .font(.system(size: M.iconSize, weight: .semibold))
+                .foregroundStyle(iconColor)
+                .shadow(color: isSelected ? Self.selectedIcon.opacity(0.5) : .clear, radius: 1.2)
+                .frame(width: M.columnWidth, height: 16)
+                .offset(y: M.iconCenterY - 8)
+            NotoText.text(tab.title, size: M.labelSize)
+                .foregroundStyle(labelColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .shadow(color: glow.opacity(0.8), radius: 2.5)
-            underline(isSelected: isSelected)
-                .padding(.top, 4)
+                .shadow(color: isSelected ? Self.selectedLabel.opacity(0.3) : .clear, radius: 1)
+                .frame(width: M.columnWidth, height: 9)
+                .offset(y: M.labelCenterY - 4.5)
+            if !isLast {
+                Rectangle().fill(Self.dividerColor)
+                    .frame(width: 0.5, height: M.dividerHeight)
+                    .offset(x: M.columnWidth - 0.25, y: M.dividerTop)
+            }
+            if isSelected {
+                // 見本の光は下線のすぐ外側で約 0.26 の濃さ、約 4 で消える。
+                ZStack {
+                    Capsule().fill(Self.underlineColor)
+                        .frame(width: M.underlineWidth, height: M.underlineThickness)
+                        .blur(radius: 1.6)
+                    Capsule().fill(Self.underlineColor)
+                        .frame(width: M.underlineWidth, height: M.underlineThickness)
+                }
+                .frame(width: M.columnWidth, height: 6)
+                .offset(y: M.underlineCenterY - 3)
+            }
         }
-        .padding(.top, 5)
-        .frame(maxWidth: .infinity)
+        .frame(width: M.columnWidth, height: M.height, alignment: .topLeading)
         .contentShape(Rectangle())
         // V5BottomBar と同じ理由(Button でもシステム既定のハイライトが写り込む)で onTapGesture。
         .onTapGesture { selection = tab }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("strategyAnalysisTab_\(tab.testIdentifier)")
-    }
-
-    /// 選択中だけ見える、セル幅いっぱいの太い下線(青のグラデーション + 光)。非選択は同じ高さの透明(高さを変えない)。
-    @ViewBuilder private func underline(isSelected: Bool) -> some View {
-        if isSelected {
-            ZStack {
-                Capsule()
-                    .fill(Self.glowColor)
-                    .frame(height: 2.2)
-                    .blur(radius: 3)
-                    .opacity(0.9)
-                Capsule()
-                    .fill(LinearGradient(
-                        colors: [Self.selectedColor, Color(red: 0.0, green: 0.82, blue: 1.0), Self.selectedColor],
-                        startPoint: .leading, endPoint: .trailing
-                    ))
-                    .frame(height: 1.8)
-                    .shadow(color: Self.glowColor.opacity(0.95), radius: 2)
-            }
-            .padding(.horizontal, 1)
-            .frame(height: 5)
-        } else {
-            Color.clear.frame(height: 5)
-        }
     }
 }
 
@@ -271,14 +301,26 @@ struct StrategyAnalysisHubHeader: View {
 
     var body: some View {
         Group {
-            V5Header(title: StrategyAnalysisHubHeaderRules.title, back: true, onBack: onBack)
+            // 戻るボタンは V5Header(共通部品)のまま。題名は見本(s1_01・s1_33)の大きさ(「みんなの分析」で約 12)に合わせて、
+            // 空の題名の V5Header の上に別に置く。
+            V5Header(title: "", back: true, onBack: onBack)
+            NotoText.text(StrategyAnalysisHubHeaderRules.title, size: Self.titleSize)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+                .position(x: V5P.W / 2, y: Self.titleCenterY)
             if StrategyAnalysisHubHeaderRules.showsProBadge(plan: planStore.plan) {
                 proBadge
-                    // V5Header の右端(余白 16pt 相当)・タイトルと同じ高さ(centerY 34.9)に合わせる。
-                    .position(x: V5P.W - 9.5 - 17.5, y: 34.9)
+                    // 見本 s1_33: 右端 224.9・幅 35.9・高さ 13.7。
+                    .position(x: 207, y: Self.titleCenterY + 0.4)
             }
         }
     }
+
+    /// 見本の題名の大きさ(「みんなの分析」6 文字の幅 70.6)と、戻るボタンの中心線(キャンバス上)。
+    private static let titleSize: CGFloat = 12
+    private static let titleCenterY: CGFloat = 35.4
 
     private var proBadge: some View {
         HStack(spacing: 2) {
@@ -286,10 +328,13 @@ struct StrategyAnalysisHubHeader: View {
             NotoText.text("PRO", size: 6.6)
         }
         .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.0))
-        .frame(width: 35, height: 14)
+        .frame(width: 36, height: 13.7)
         .background(
             Capsule().fill(LinearGradient(
-                colors: [Color(red: 1.0, green: 0.82, blue: 0.40), Color(red: 1.0, green: 0.70, blue: 0.20)],
+                colors: [
+                    Color(red: 253 / 255, green: 212 / 255, blue: 108 / 255),
+                    Color(red: 252 / 255, green: 196 / 255, blue: 88 / 255)
+                ],
                 startPoint: .top, endPoint: .bottom
             ))
         )
@@ -343,6 +388,8 @@ struct StrategyAnalysisHubView: View {
     @Environment(\.dismiss) private var dismiss
     private let builders: StrategyAnalysisSectionBuilders
     private let planStore: PlanStore
+    private static let bodyTop: CGFloat = 51.25
+    private static let bodyBottom: CGFloat = 452
 
     init(
         apiClient: APIClient,
@@ -361,11 +408,11 @@ struct StrategyAnalysisHubView: View {
     var body: some View {
         V5Viewport {
             StrategyAnalysisHubHeader(onBack: { dismiss() }, planStore: planStore)
+            // 上端は見本の上の横線(題名の中心 +15.85)。下端は下部タブの上(452)のまま。
             hubBody
                 .frame(width: 214)
-                .padding(.top, 8)
-                .frame(width: V5P.W, height: 398, alignment: .top)
-                .position(x: V5P.W / 2, y: 54 + 398 / 2)
+                .frame(width: V5P.W, height: Self.bodyBottom - Self.bodyTop, alignment: .top)
+                .position(x: V5P.W / 2, y: (Self.bodyTop + Self.bodyBottom) / 2)
             V5BottomBar(selected: $tabSelection)
         }
         .toolbar(.hidden, for: .navigationBar)

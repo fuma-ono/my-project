@@ -70,8 +70,9 @@ struct CommunityFeedRootView: View {
     /// お知らせ・マイメニューの View と `headerActions` はコードに残すが、ここからは参照しない。
     private var embeddedBody: some View {
         VStack(spacing: 0) {
+            // 見本どおりカード幅 220 で並べるため、214 の列より広い 234 で置く(中央寄せで左右に 10 ずつはみ出す)。
             feedView(embedded: true)
-                .frame(width: 214)
+                .frame(width: V5P.W)
                 .frame(maxHeight: .infinity)
         }
         .frame(width: 214)
