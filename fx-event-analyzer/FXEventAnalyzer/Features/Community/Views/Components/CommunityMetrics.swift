@@ -16,7 +16,7 @@ enum CommunityMetrics {
     static let cardMargin: CGFloat = u(25)
     static let cardWidth: CGFloat = V5P.W - u(25) * 2
 
-    /// フィードの左右の余白。ハブ内の組み込み表示は、他の区分(価格帯分析など)と同じ 214 の列いっぱいに置くため 0。
+    /// フィードの左右の余白(幅の基準は 214 の列)。ハブ内の組み込み表示は、他の区分(価格帯分析など)と同じ 214 の列いっぱいに置くため 0。
     static func feedHorizontalInset(embedded: Bool) -> CGFloat {
         embedded ? 0 : cardMargin
     }
