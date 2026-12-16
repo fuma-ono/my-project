@@ -389,7 +389,7 @@ struct StrategyAnalysisHubView: View {
     private let builders: StrategyAnalysisSectionBuilders
     private let planStore: PlanStore
     private static let bodyTop: CGFloat = 51.25
-    private static let bodyBottom: CGFloat = 452
+    private static let bodyBottom: CGFloat = 459.6
 
     init(
         apiClient: APIClient,

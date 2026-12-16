@@ -37,20 +37,18 @@ struct CommunityPostCardView: View {
                     CommunityFont.text(title, px: 28)
                         .foregroundStyle(Color.white)
                         .fixedSize(horizontal: false, vertical: true)
-                        // 見本の題名の行の間隔は 10.1(既定より 1.2 詰める)。
-                        .lineSpacing(-1.2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, CommunityMetrics.u(12) + 1.7)
                         .accessibilityAddTraits(.isHeader)
                 }
                 bodyBlock
-                    .padding(.top, CommunityMetrics.u((display.title ?? "").isEmpty ? 12 : 6) + ((display.title ?? "").isEmpty ? 0 : 0.4))
+                    .padding(.top, CommunityMetrics.u((display.title ?? "").isEmpty ? 12 : 6) - ((display.title ?? "").isEmpty ? 0 : 0.8))
                 actionRow
-                    .padding(.top, CommunityMetrics.u(2) + 1.6)
+                    .padding(.top, CommunityMetrics.u(2) + 2.1)
             }
             .padding(.horizontal, CommunityMetrics.u(28))
             .padding(.top, CommunityMetrics.u(18))
-            .padding(.bottom, CommunityMetrics.u(8))
+            .padding(.bottom, CommunityMetrics.u(8) - 1.0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(CommunityCardBackground())
             .contentShape(Rectangle())

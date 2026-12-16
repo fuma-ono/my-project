@@ -34,7 +34,7 @@ private struct CommunityPollHeaderRow: View {
     var showsClock = false
 
     var body: some View {
-        HStack(spacing: CommunityMetrics.u(16) + 2.4) {
+        HStack(spacing: CommunityMetrics.u(16) - 0.2) {
             Image(systemName: "megaphone.fill")
                 .font(.system(size: CommunityMetrics.u(44)))
                 .foregroundStyle(Color.white)
@@ -139,7 +139,7 @@ struct CommunityPollCardView: View {
                     trailingVisual
                         .frame(maxWidth: .infinity)
                 }
-                .padding(.top, -2.1)
+                .padding(.top, -3.3)
             } else {
                 optionsColumn
             }
