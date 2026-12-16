@@ -173,9 +173,11 @@ struct StrategyAnalysisTabBar: View {
     @Binding var selection: StrategyAnalysisTab
     var tabs: [StrategyAnalysisTab] = StrategyAnalysisTab.allCases
 
-    private static let selectedColor = V5P.blue
-    /// V5BottomBar の非選択色に揃える。
-    private static let unselectedColor = Color(red: 128.0 / 255, green: 174.0 / 255, blue: 228.0 / 255)
+    /// ネオン調(見本 s1_01: 選択中は明るい青の文字・アイコンに青い光、その下に太く光る青い下線)。
+    private static let selectedColor = Color(red: 0.10, green: 0.68, blue: 1.0)
+    private static let glowColor = Color(red: 0.0, green: 0.78, blue: 1.0)
+    /// 非選択は青みの灰色(沈んだ色)。
+    private static let unselectedColor = Color(red: 0.55, green: 0.64, blue: 0.78)
     private static let dividerColor = Color(red: 0.35, green: 0.62, blue: 0.92).opacity(0.3)
 
     var body: some View {
@@ -185,10 +187,11 @@ struct StrategyAnalysisTabBar: View {
                 ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
                     tabCell(tab)
                     if index < tabs.count - 1 {
-                        Rectangle().fill(Self.dividerColor).frame(width: 0.6, height: 24)
+                        Rectangle().fill(Self.dividerColor).frame(width: 0.6, height: 22).padding(.bottom, 4)
                     }
                 }
             }
+            Rectangle().fill(Self.dividerColor).frame(height: 0.6)
         }
         .frame(width: 214)
     }
@@ -196,21 +199,22 @@ struct StrategyAnalysisTabBar: View {
     private func tabCell(_ tab: StrategyAnalysisTab) -> some View {
         let isSelected = tab == selection
         let color = isSelected ? Self.selectedColor : Self.unselectedColor
+        let glow = isSelected ? Self.glowColor : Color.clear
         return VStack(spacing: 3) {
-            Image(systemName: tab.icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(color)
-            NotoText.text(tab.title, size: 6.3)
+            Image(systemName: tab.icon)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(color)
+                .shadow(color: glow.opacity(0.9), radius: 3)
+                .shadow(color: glow.opacity(0.55), radius: 7)
+            NotoText.text(tab.title, size: 6.1)
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            Capsule()
-                .fill(isSelected ? Self.selectedColor : Color.clear)
-                .frame(height: 1.4)
-                .shadow(color: isSelected ? Self.selectedColor.opacity(0.7) : .clear, radius: 1.5)
-                .padding(.horizontal, 3)
-                .padding(.top, 2)
+                .shadow(color: glow.opacity(0.8), radius: 2.5)
+            underline(isSelected: isSelected)
+                .padding(.top, 4)
         }
         .padding(.top, 5)
-        .padding(.horizontal, 2)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         // V5BottomBar と同じ理由(Button でもシステム既定のハイライトが写り込む)で onTapGesture。
@@ -218,6 +222,30 @@ struct StrategyAnalysisTabBar: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("strategyAnalysisTab_\(tab.testIdentifier)")
+    }
+
+    /// 選択中だけ見える、セル幅いっぱいの太い下線(青のグラデーション + 光)。非選択は同じ高さの透明(高さを変えない)。
+    @ViewBuilder private func underline(isSelected: Bool) -> some View {
+        if isSelected {
+            ZStack {
+                Capsule()
+                    .fill(Self.glowColor)
+                    .frame(height: 2.2)
+                    .blur(radius: 3)
+                    .opacity(0.9)
+                Capsule()
+                    .fill(LinearGradient(
+                        colors: [Self.selectedColor, Color(red: 0.0, green: 0.82, blue: 1.0), Self.selectedColor],
+                        startPoint: .leading, endPoint: .trailing
+                    ))
+                    .frame(height: 1.8)
+                    .shadow(color: Self.glowColor.opacity(0.95), radius: 2)
+            }
+            .padding(.horizontal, 1)
+            .frame(height: 5)
+        } else {
+            Color.clear.frame(height: 5)
+        }
     }
 }
 

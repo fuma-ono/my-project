@@ -90,6 +90,17 @@ enum CommunityFlagText {
     static let predictionDown = CommunityDraftText(text: "予想: 下落", gate: .ungated)
     static let predictionOther = CommunityDraftText(text: "予想", gate: .ungated)
 
+    /// カードのタグ(見本 s1_01 の「↗ 上昇予想」「↘ 下落予想」)。フラグ OFF・予想なしは nil。方向が上昇・下落以外なら nil
+    /// (矢印を決められないため。その場合は `predictionTag` の文字のタグを使う)。
+    static func predictionChip(for prediction: CommunityPostPrediction?, flags: CommunityFeatureFlags) -> CommunityPredictionChip? {
+        guard flags.showsPredictionTag, let prediction else { return nil }
+        switch prediction.direction {
+        case "UP": return CommunityPredictionChip(direction: .up, label: "上昇予想")
+        case "DOWN": return CommunityPredictionChip(direction: .down, label: "下落予想")
+        default: return nil
+        }
+    }
+
     /// 予想のタグの文字。フラグ OFF・予想なしは nil(カードに出さない)。
     static func predictionTag(for prediction: CommunityPostPrediction?, flags: CommunityFeatureFlags) -> String? {
         guard flags.showsPredictionTag, let prediction else { return nil }
@@ -129,4 +140,16 @@ struct CommunityFeatureFlagsCache {
     func storePolls(_ value: Bool) {
         defaults.set(value, forKey: Self.pollsKey)
     }
+}
+
+/// 予想のタグの方向(矢印の向きと色を決める)。
+enum CommunityPredictionDirection: Equatable {
+    case up
+    case down
+}
+
+/// 予想のタグの表示内容(矢印つき)。
+struct CommunityPredictionChip: Equatable {
+    let direction: CommunityPredictionDirection
+    let label: String
 }

@@ -22,13 +22,13 @@ enum CommunityPreviewFixtures {
     static var postCPI: String { """
     {
       "id": "\(postIdCPI)", "state": "PUBLISHED", "kind": "ANALYSIS",
-      "title": "米CPI発表後の値動きについて",
+      "title": "米CPI発表後の値動きについて\\n15分後の方向を上と予想します",
       "body": "インフレ指標が市場予想を上回った場合の\\n過去の値動きを見て、上方向を想定しています。\\n根拠: 直近3回の同じ指標の発表後の値動き。",
       "author": { "id": "aaaaaaaa-0000-4000-8000-000000000412", "handle": null, "display_name": "FXトレーダーK" },
       "is_mine": false,
       "fx_pair": { "id": "20000000-0000-0000-0000-000000000001", "symbol": "USDJPY" },
       "event": { "id": "eeeeeeee-0000-4000-8000-000000000101", "name": "米CPI", "release_date": "2026-12-16T13:30:00Z" },
-      "prediction": null,
+      "prediction": { "direction": "UP", "window_minutes": 15, "status": null },
       "like_count": 342, "comment_count": 48, "save_count": 5,
       "liked_by_me": false, "saved_by_me": false,
       "created_at": "\(iso(hoursFromNow: -2))", "edited_at": null, "attachments": []
@@ -44,7 +44,7 @@ enum CommunityPreviewFixtures {
       "is_mine": false,
       "fx_pair": { "id": "20000000-0000-0000-0000-000000000002", "symbol": "EURUSD" },
       "event": null,
-      "prediction": null,
+      "prediction": { "direction": "DOWN", "window_minutes": 15, "status": null },
       "like_count": 210, "comment_count": 35, "save_count": 2,
       "liked_by_me": false, "saved_by_me": false,
       "created_at": "\(iso(hoursFromNow: -3))", "edited_at": null, "attachments": []

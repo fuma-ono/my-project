@@ -131,6 +131,34 @@ struct CommunityTagChip: View {
     }
 }
 
+/// 予想のタグ(見本 s1_01: 緑の「↗ 上昇予想」/ 赤ピンクの「↘ 下落予想」)。
+struct CommunityPredictionChipView: View {
+    let chip: CommunityPredictionChip
+
+    private var color: Color {
+        chip.direction == .up ? CommunityPalette.hex(0x2CE0A4) : CommunityPalette.hex(0xFF4F7E)
+    }
+
+    private var fill: Color {
+        chip.direction == .up ? CommunityPalette.hex(0x0C4552) : CommunityPalette.hex(0x2B1D45)
+    }
+
+    var body: some View {
+        HStack(spacing: CommunityMetrics.u(8)) {
+            Image(systemName: chip.direction == .up ? "arrow.up.right" : "arrow.down.right")
+                .font(.system(size: CommunityMetrics.u(22), weight: .heavy))
+            CommunityFont.text(chip.label, px: 22)
+                .lineLimit(1)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, CommunityMetrics.u(20))
+        .frame(height: CommunityMetrics.u(41))
+        .background(Capsule().fill(fill))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(chip.label)
+    }
+}
+
 /// 頭文字の丸のアバター(API にアバター画像の項目が無いため。色は名前から決まる)。
 struct CommunityAvatar: View {
     let initial: String

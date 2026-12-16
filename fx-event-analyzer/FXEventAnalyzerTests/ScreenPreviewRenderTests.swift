@@ -173,10 +173,11 @@ final class ScreenPreviewRenderTests: XCTestCase {
 
     // MARK: - みんなの分析(架空のデータを ScriptedAPIClient から流して描く)
 
-    private func communityHub(name: String, client: ScriptedAPIClient, scrollToBottom: Bool = false, planStore: PlanStore = .shared) throws {
+    private func communityHub(name: String, client: ScriptedAPIClient, scrollToBottom: Bool = false, planStore: PlanStore = .shared,
+                              flags: CommunityFeatureFlags = CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true)) throws {
         let builders = StrategyAnalysisSectionBuilders(
             communityAnalysis: {
-                AnyView(CommunityFeedRootView(apiClient: client, tabSelection: .constant(0), embedded: true))
+                AnyView(CommunityFeedRootView(apiClient: client, tabSelection: .constant(0), embedded: true, flags: flags))
             }
         )
         try renderFullScreen(name: name, settle: 4.0, scrollToBottom: scrollToBottom) {
@@ -193,6 +194,15 @@ final class ScreenPreviewRenderTests: XCTestCase {
 
     /// Pro プランの利用者(ヘッダー右に PRO バッジが出る)。
     func testRenderHubCommunityPro() throws {
+        try renderHubCommunityPro(name: "hub-community-pro", flags: CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true))
+    }
+
+    /// 本番の既定(予想 OFF)の見た目。予想のタグは出ず、絞り込みの題名は「投票」。
+    func testRenderHubCommunityPredictionsOff() throws {
+        try renderHubCommunityPro(name: "hub-community-pred-off", flags: .default)
+    }
+
+    private func renderHubCommunityPro(name: String, flags: CommunityFeatureFlags) throws {
         let api = MockAPIClient()
         api.results["entitlements"] = .success(EntitlementsResponse(features: [], plan: .pro, limits: nil))
         let store = PlanStore()
@@ -200,7 +210,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
         let loaded = expectation(description: "plan loaded")
         Task { await store.load(apiClient: api); loaded.fulfill() }
         wait(for: [loaded], timeout: 5)
-        try communityHub(name: "hub-community-pro", client: CommunityPreviewFixtures.client(), planStore: store)
+        try communityHub(name: name, client: CommunityPreviewFixtures.client(), planStore: store, flags: flags)
     }
 
     func testRenderHubCommunityScrolled() throws {
@@ -230,6 +240,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
         let post = CommunityPreviewFixtures.decode(CommunityPost.self, CommunityPreviewFixtures.postCPI)
         try renderFullScreen(name: "community-detail", settle: 4.0) {
             CommunityPostDetailView(apiClient: client, post: post, access: access)
+                .environment(\.communityFeatureFlags, CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true))
         }
     }
 

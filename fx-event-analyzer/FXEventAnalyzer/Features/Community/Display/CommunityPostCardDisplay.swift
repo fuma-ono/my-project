@@ -57,6 +57,8 @@ struct CommunityPostCardDisplay: Equatable {
     let saveCount: Int
     /// 予想のタグの文字(フラグ OFF・予想なしは nil)。
     let predictionText: String?
+    /// 予想のタグ(矢印つき。上昇・下落のときだけ。それ以外は `predictionText` の文字のタグ)。
+    let predictionChip: CommunityPredictionChip?
 
     /// 本文を省略する目安の文字数(見本の 1 行はおよそ 22 文字で 2 行 = 44 文字)。【仮】
     static let collapsedBodyCharacterLimit = 44
@@ -88,6 +90,7 @@ struct CommunityPostCardDisplay: Equatable {
         commentCount = max(0, post.commentCount ?? 0)
         saveCount = max(0, post.saveCount ?? 0)
         predictionText = CommunityFlagText.predictionTag(for: post.prediction, flags: flags)
+        predictionChip = CommunityFlagText.predictionChip(for: post.prediction, flags: flags)
     }
 
     /// 通貨ペアの表示。「USDJPY」(英字 6 文字)は見本どおり「USD/JPY」にする。すでに区切りがあれば、そのまま。

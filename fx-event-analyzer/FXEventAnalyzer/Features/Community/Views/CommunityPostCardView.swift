@@ -28,23 +28,27 @@ struct CommunityPostCardView: View {
                 accessibilityId: "community.post.frame.\(display.id)"
             )
         } else {
-            VStack(alignment: .leading, spacing: CommunityMetrics.u(18)) {
+            VStack(alignment: .leading, spacing: 0) {
                 header
                 if display.isOwnHeld {
-                    heldBadge
+                    heldBadge.padding(.top, CommunityMetrics.u(10))
                 }
                 if let title = display.title, !title.isEmpty {
                     CommunityFont.text(title, px: 28)
                         .foregroundStyle(Color.white)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, CommunityMetrics.u(12))
                         .accessibilityAddTraits(.isHeader)
                 }
                 bodyBlock
+                    .padding(.top, CommunityMetrics.u((display.title ?? "").isEmpty ? 12 : 6))
                 actionRow
+                    .padding(.top, CommunityMetrics.u(2))
             }
             .padding(.horizontal, CommunityMetrics.u(28))
-            .padding(.vertical, CommunityMetrics.u(26))
+            .padding(.top, CommunityMetrics.u(18))
+            .padding(.bottom, CommunityMetrics.u(8))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(CommunityCardBackground())
             .contentShape(Rectangle())
@@ -79,7 +83,7 @@ struct CommunityPostCardView: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(CommunityViewText.a11yAuthorLine(author: display.authorName, time: display.timeText))
-                if display.pairText != nil || display.eventText != nil || display.predictionText != nil {
+                if display.pairText != nil || display.eventText != nil || display.predictionText != nil || display.predictionChip != nil {
                     HStack(spacing: CommunityMetrics.u(22)) {
                         if let pair = display.pairText {
                             CommunityTagChip(text: pair, kind: .pair)
@@ -87,7 +91,9 @@ struct CommunityPostCardView: View {
                         if let event = display.eventText {
                             CommunityTagChip(text: event, kind: .event)
                         }
-                        if let prediction = display.predictionText {
+                        if let chip = display.predictionChip {
+                            CommunityPredictionChipView(chip: chip)
+                        } else if let prediction = display.predictionText {
                             CommunityTagChip(text: prediction, kind: .prediction)
                         }
                     }

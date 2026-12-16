@@ -122,7 +122,7 @@ struct CommunityPollCardView: View {
     let onVote: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: CommunityMetrics.u(12)) {
+        VStack(alignment: .leading, spacing: CommunityMetrics.u(8)) {
             CommunityPollHeaderRow(
                 callout: Self.headerCallout(display),
                 isClosed: display.status == .closed,
@@ -149,6 +149,7 @@ struct CommunityPollCardView: View {
                     .accessibilityIdentifier("community.poll.myAnswer")
             }
             footerRow
+                .padding(.top, CommunityMetrics.u(8))
             if let failureText {
                 CommunityFont.text(failureText, px: 21)
                     .foregroundStyle(CommunityPalette.hex(0xF25577))
@@ -169,7 +170,7 @@ struct CommunityPollCardView: View {
     /// 設問(最大 2 行)と、その右の「残り N日」(時計つき。見本 s1_01)。長い設問でも残り時間は右に残し、はみ出させない。
     private var questionRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(24)) {
-            CommunityFont.text(display.question, px: 30)
+            CommunityFont.text(display.question, px: 34)
                 .foregroundStyle(Color.white)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -246,7 +247,7 @@ struct CommunityPollCardView: View {
                             .frame(width: CommunityMetrics.u(16), height: CommunityMetrics.u(16))
                     }
                 }
-                CommunityFont.text(option.label, px: 24)
+                CommunityFont.text(option.label, px: 25)
                     .foregroundStyle(CommunityPalette.textBody)
                     .lineLimit(1)
                     .fixedSize()
@@ -342,7 +343,7 @@ struct CommunityPollCardView: View {
                     .foregroundStyle(CommunityPalette.textSecondary)
                     .lineLimit(1)
             } else if display.status == .open {
-                CommunityFont.text(CommunityPollText.resultsAfterVote.text, px: 20)
+                CommunityFont.text(CommunityPollText.resultsAfterVote.text, px: 21)
                     .foregroundStyle(CommunityPalette.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -363,7 +364,7 @@ struct CommunityPollCardView: View {
                     if isVoting {
                         ProgressView().tint(.white).scaleEffect(0.5)
                     } else {
-                        CommunityFont.text(CommunityPollText.vote.text, px: 23)
+                        CommunityFont.text(CommunityPollText.vote.text, px: 24)
                             .foregroundStyle(canSubmit ? Color.white : CommunityPalette.textDisabled)
                             .lineLimit(1)
                     }
