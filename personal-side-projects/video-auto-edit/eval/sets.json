@@ -15,6 +15,21 @@
         "max_cer": 0.25
       }
     },
+    "SYN-2": {
+      "kind": "synthetic",
+      "variant": "fast",
+      "purpose": "字幕の読む速さ(8 字/秒まで)と、言い淀み・合図・撮影の確認を字幕に出さないことの確認。SYN-1 の会話を、速い合成音声(1.8 倍・間 0.25 秒)と言い淀みの入った台本に替えたもの。編集の品質評価ではない",
+      "generator": "tools/quality_eval.py make-synthetic --variant fast",
+      "rights": "自作(生成)。制約なし",
+      "external_send": true,
+      "limits": "合成音声(pyopenjtalk)で、人の速い話し方・言い淀みの代わりとしては粗い",
+      "expectations": {
+        "must_exclude": ["syn_black.mp4"],
+        "must_use": ["syn_talk.mp4", "syn_cut.mp4", "syn_portrait.mp4"],
+        "not_both": [["syn_scene.mp4", "syn_dup.mp4"]],
+        "max_cer": 0.25
+      }
+    },
     "REAL-1": {
       "kind": "real",
       "purpose": "品質評価: 1 本の中での場面選択・カット・字幕(複数素材の評価にはならない)",

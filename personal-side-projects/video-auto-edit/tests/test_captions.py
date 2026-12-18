@@ -1,0 +1,79 @@
+"""ハイライトの字幕の仕上げ(ROADMAP 2-4、Q-25): 言い淀み・メモ的な発言を外す、1 行の長さ、読む速さ 8 字/秒"""
+from vae import subtitles
+from vae.highlight import captions as C
+
+
+def _w(*parts, t0=0.0, d=0.1):
+    out, t = [], t0
+    for p in parts:
+        out.append({"s": t, "e": t + d, "w": p, "p": 0.9})
+        t += d
+    return out
+
+
+def _text(ws):
+    return None if ws is None else "".join(w["w"] for w in ws if not w.get("drop"))
+
+
+def test_filler_only_utterances_are_skipped():
+    assert C.clean_words(_w("え", "っ", "と、")) == (None, "言い淀みだけ")
+    assert C.clean_words(_w("うん、", "うん。"))[0] is None
+    assert C.clean_words(_w("は", "い。"))[0] is None                          # 合図・相づちだけ
+
+
+def test_memo_like_utterances_are_skipped():
+    assert C.clean_words(_w("撮", "れ", "て", "る", "？"))[1] == "撮影の確認(メモ的な発言)"
+    assert C.clean_words(_w("テ", "ス", "ト、", "テ", "ス", "ト"))[0] is None
+    assert _text(C.clean_words(_w("テ", "ス", "ト", "の", "結", "果", "で", "す"))[0]) == "テストの結果です"   # 内容のある文は残す
+
+
+def test_fillers_and_leading_cue_are_removed_but_content_words_stay():
+    assert _text(C.clean_words(_w("あ", "の、", "今", "日"))[0]) == "今日"
+    assert _text(C.clean_words(_w("あ", "の", "動", "画"))[0]) == "あの動画"        # 句読点の無い「あの」は指示語として残す
+    assert _text(C.clean_words(_w("は", "い、", "二", "千", "年、"))[0]) == "二千年、"   # 頭の「はい、」は出さない
+    assert _text(C.clean_words(_w("は", "い", "堂", "川", "で", "す。"))[0]) == "はい堂川です。"   # 区切りが無ければ残す
+    assert _text(C.clean_words(_w("う", "ー", "ん、", "そ", "う", "だ", "ね。"))[0]) == "そうだね。"
+    assert _text(C.clean_words(_w("う", "ま", "く", "い", "っ", "た"))[0]) == "うまくいった"      # 1 文字の「う」「ま」は語の一部
+
+
+def test_leading_eto_without_punctuation_is_removed():
+    """実動画 IMG_4216: ReazonSpeech の「えっと十四時二十八分です」(1 文字ずつ、句読点なし、「と」を 0.44 秒伸ばす)"""
+    ws = [{"s": 12.596, "e": 12.696, "w": "え", "p": 1.0}, {"s": 12.696, "e": 12.776, "w": "っ", "p": 1.0},
+          {"s": 12.776, "e": 13.216, "w": "と", "p": 1.0}] + _w("十", "四", "時", "で", "す", t0=13.216, d=0.2)
+    assert _text(C.clean_words(ws)[0]) == "十四時です"
+
+
+def _ev(s, e, text, seg=(0.0, 20.0), voice=None):
+    return {"s": s, "e": e, "lines": [text], "seg": seg, "voice_s": s if voice is None else voice}
+
+
+def test_fast_subtitle_is_extended_into_free_time():
+    evs = [_ev(1.0, 2.0, "あ" * 12), _ev(5.0, 6.0, "い" * 4)]           # 12 字を 1 秒 → 1.5 秒必要
+    assert C.fit_reading_speed(evs) == 0
+    assert abs(evs[0]["e"] - 2.5) < 1e-6 and evs[0]["s"] == 1.0               # 後ろの空きに延ばす(前は動かさない)
+
+
+def test_fast_subtitle_does_not_cross_the_cut():
+    evs = [_ev(1.0, 2.0, "あ" * 12, seg=(0.0, 2.1))]                          # カット(2.1 秒)の後には出さない
+    C.fit_reading_speed(evs)
+    assert evs[0]["e"] <= 2.1 + 1e-6 and abs(evs[0]["s"] - 0.7) < 1e-6       # 足りない分は声の 0.3 秒前から
+    assert C.fit_reading_speed([_ev(1.0, 2.0, "あ" * 20, seg=(1.0, 2.0))]) == 1   # 間が無ければ速いまま(言葉は削らない)
+
+
+def test_fast_subtitle_borrows_from_a_slow_neighbour():
+    evs = [_ev(0.5, 2.48, "あ" * 20, seg=(0.0, 6.0)), _ev(2.5, 6.0, "い" * 8, seg=(0.0, 6.0))]   # 前は 10 字/秒、後ろは 2 字/秒
+    assert C.fit_reading_speed(evs) == 0
+    assert abs(evs[0]["e"] - evs[0]["s"] - 2.5) < 1e-3 and abs(evs[0]["s"] - 0.2) < 1e-6   # 声の 0.3 秒前から + 後ろから譲ってもらう
+    assert 0 < evs[1]["s"] - 2.5 <= C.LAG_SEC + 1e-6 and evs[1]["e"] == 6.0   # 後ろの表示の遅れは 0.3 秒まで
+    assert evs[0]["e"] < evs[1]["s"]                                          # 重ならない
+
+
+def test_long_sentence_is_split_into_short_displays():
+    """句読点の無い速い話し方(SYN-2): 1 回に 45 字(2 行)を出していた。1 行 16 字までにして、話した時刻に合わせて分ける"""
+    text = "はいきょうは友達と一緒に駅前の新しいカフェにいってきましたてん内はとても明るくて"
+    ws = [{"s": i * 0.11, "e": (i + 1) * 0.11, "w": ch} for i, ch in enumerate(text)]
+    ev = subtitles.build_events(ws, lambda x: x, 1920, 54, 4, 115, max_line_chars=C.LINE_CHARS)
+    assert len(ev) >= 2 and all(len(l) <= C.LINE_CHARS for e in ev for l in e["lines"])
+    assert "".join("".join(e["lines"]) for e in ev) == text
+    old = subtitles.build_events(ws, lambda x: x, 1920, 54, 4, 115)
+    assert max(len(l) for e in old for l in e["lines"]) > C.LINE_CHARS        # 幅だけで決めると 1 行が長い

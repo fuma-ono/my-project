@@ -111,12 +111,14 @@ def split_units(text, fits2):
     return best[0][3] if 0 in best else [text]   # 収まらない場合はそのまま(overflow として記録される)
 
 
-def build_events(words, remap_snap, vw, font_size, outline, margin_lr, min_dur=0.8, gap=0.02, hold=0.3, font_path=None):
+def build_events(words, remap_snap, vw, font_size, outline, margin_lr, min_dur=0.8, gap=0.02, hold=0.3, font_path=None,
+                 max_line_chars=None):
     """words: dict(s,e,w, drop) のリスト(drop=True の語は表示しない)。
+    max_line_chars: 1 行の文字数の上限(None なら画面の幅だけで決める)。
     戻り値: dict(s, e, lines, src_s, src_e, overflow) のリスト(出力の時刻)"""
     meas = Measurer(font_size, outline, font_path)
     maxw = vw - 2 * margin_lr
-    fits = lambda t: meas.width(t) <= maxw
+    fits = lambda t: meas.width(t) <= maxw and (max_line_chars is None or len(t.rstrip("、。,，")) <= max_line_chars)
     fits2 = lambda t: split_lines(t, fits) is not None
     # 1) 文に分ける(言い淀みとして削除した語は除く)
     # 1つの語の途中に文末記号がある場合(例「か?以上」)は、文字数の比で時刻を配分して2語に分ける

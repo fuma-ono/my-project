@@ -5,7 +5,7 @@ import os
 import numpy as np
 
 from .. import proc, subtitles
-from . import music, styles
+from . import captions, music, styles
 
 FPS = 30
 LUFS_MUSIC = -16.0           # 完成動画の音の大きさの目標(統合ラウドネス)。SNS・動画サービスの目安に合わせる
@@ -478,7 +478,7 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     mix.astype(np.float32).tofile(wav)
     # 字幕: 採用した区間の会話だけ(元の動画の時刻 → 完成動画の時刻)
     ass = None
-    sub_dropped = 0
+    sub_dropped, sub_skipped, sub_fast = 0, [], 0
     if subtitles_on:
         evs = []
         st_fs = max(36, int(min(w, h) * 0.05))
@@ -487,16 +487,22 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
             sub_dropped += dr
             fpath = subtitles.STYLES[subtitle_style]["font_path"] if subtitle_style else None
             for kept in groups:                                # 文ごとに別の字幕にする(複数の文を1つに詰め込まない)
-                kept = dedupe_repeats(kept)
+                kept, why = captions.clean_words(dedupe_repeats(kept))   # 言い淀み・合図・撮影の確認を外す
+                if kept is None:
+                    sub_skipped.append(why)
+                    continue
                 words = [dict(wd, s=wd["s"] - s["start"] + a, e=min(wd["e"] - s["start"] + a, b)) for wd in kept]
-                for e in subtitles.build_events(words, lambda x: x, w, st_fs, 4, int(w * 0.06), font_path=fpath) if words else []:
+                for e in subtitles.build_events(words, lambda x: x, w, st_fs, 4, int(w * 0.06), font_path=fpath,
+                                                max_line_chars=captions.LINE_CHARS) if words else []:
                     e["e"] = min(e["e"], b)
+                    e["seg"], e["voice_s"] = (a, b), e.get("src_s", e["s"])
                     if e["e"] - e["s"] > 0.2:
                         evs.append(e)
         evs.sort(key=lambda e: e["s"])
         for e1, e2 in zip(evs, evs[1:]):                       # 字幕どうしを重ねない
             e1["e"] = min(e1["e"], e2["s"] - 0.02)
         evs = [e for e in evs if e["e"] - e["s"] > 0.2]
+        sub_fast = captions.fit_reading_speed(evs)             # 1 秒 8 文字まで(空き時間に延ばす・隣から譲ってもらう)
         if evs:
             ass = os.path.join(work, "subs.ass")
             with open(ass, "w", encoding="utf-8") as f:
@@ -511,5 +517,6 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     tp_fix = _keep_true_peak(tmp, wav, sr)
     os.replace(tmp, out)
     return {"size": [w, h], "duration": round(total, 3), "segments": len(segs), "subtitles": bool(ass), "loudness": norm, "true_peak_fix_db": tp_fix,
-            "subtitle_sentences_dropped_low_confidence": sub_dropped,
+            "subtitle_sentences_dropped_low_confidence": sub_dropped, "subtitle_utterances_skipped": sub_skipped,
+            "subtitle_events_too_fast": sub_fast,
             "subtitle_events": [(round(e["s"], 2), round(e["e"], 2), "/".join(e["lines"])) for e in (evs if subtitles_on else [])]}

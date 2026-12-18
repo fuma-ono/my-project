@@ -31,6 +31,11 @@ SETS = os.path.join(ROOT, "eval", "sets.json")
 TESTDATA = os.environ.get("VAE_TESTDATA", "/root/vae-testdata")
 UPLOADS = os.environ.get("VAE_UPLOADS", "/root/.claude/uploads/*")
 SENTENCES = ["今日は、天気がとても良いので、公園に出かけました。", "桜の花が咲いていて、たくさんの人が集まっていました。", "帰りに、おいしいお団子を食べました。"]
+# SYN-2(字幕の読む速さ・言い淀みの確認): 速い話し方(1.8 倍)・短い間、言い淀み・合図・撮影の確認を混ぜる。
+# 台本(正解)は、字幕に出すべき言葉だけ(言い淀み・「はい、」・撮影の確認を除く)
+SENTENCES_FAST = ["えーと、", "はい、今日は友だちと一緒に、駅前の新しいカフェに行ってきました。", "店内はとても明るくて、窓からの景色も素晴らしかったです。",
+                  "撮れてる？", "ケーキもコーヒーも本当においしくて、また来たいと思いました。"]
+REFERENCE_FAST = "今日は友だちと一緒に、駅前の新しいカフェに行ってきました。店内はとても明るくて、窓からの景色も素晴らしかったです。ケーキもコーヒーも本当においしくて、また来たいと思いました。"
 
 
 def sha256(path, limit=None):
@@ -69,15 +74,16 @@ def versions():
 
 
 # ───────────────────────── 合成素材 ─────────────────────────
-def make_synthetic(out):
+def make_synthetic(out, variant=None):
     import soundfile as sf
     import pyopenjtalk
     os.makedirs(out, exist_ok=True)
     sr = 48000
+    fast = variant == "fast"
     chunks = [np.zeros(int(sr * 0.8))]
-    for s in SENTENCES:
-        x, r = pyopenjtalk.tts(s)
-        chunks += [x / 32768 * 0.5, np.zeros(int(sr * 0.6))]
+    for s in (SENTENCES_FAST if fast else SENTENCES):
+        x, r = pyopenjtalk.tts(s, speed=1.8) if fast else pyopenjtalk.tts(s)
+        chunks += [x / 32768 * 0.5, np.zeros(int(sr * (0.25 if fast else 0.6)))]
     speech = np.concatenate(chunks).astype(np.float32)
     sf.write(os.path.join(out, "_speech.wav"), speech, sr)
     sd = len(speech) / sr
@@ -101,7 +107,7 @@ def make_synthetic(out):
         t = 1_700_000_000 + i * 900
         os.utime(os.path.join(out, n), (t, t))                                        # 更新日時で擬似の撮影順(15 分おき)
     with open(os.path.join(out, "references.json"), "w", encoding="utf-8") as f:
-        json.dump({"syn_talk.mp4": "".join(SENTENCES)}, f, ensure_ascii=False)
+        json.dump({"syn_talk.mp4": REFERENCE_FAST if fast else "".join(SENTENCES)}, f, ensure_ascii=False)
     print(f"合成素材を作りました: {out}")
 
 
@@ -117,9 +123,9 @@ def load_set(set_id, synth_dir=None):
         sys.exit(f"素材セットがありません: {set_id}(候補: {', '.join(sets)})")
     s = sets[set_id]
     if s["kind"] == "synthetic":
-        d = synth_dir or os.path.join(tempfile.gettempdir(), "vae_syn1")
+        d = synth_dir or os.path.join(tempfile.gettempdir(), "vae_" + set_id.lower().replace("-", ""))      # SYN-1 → vae_syn1
         if not os.path.exists(os.path.join(d, "references.json")):
-            make_synthetic(d)
+            make_synthetic(d, s.get("variant"))
         files = [(n, os.path.join(d, n)) for n in ("syn_talk.mp4", "syn_scene.mp4", "syn_black.mp4", "syn_dup.mp4", "syn_cut.mp4", "syn_portrait.mp4")]
         s = dict(s, references=json.load(open(os.path.join(d, "references.json"), encoding="utf-8")))
     else:
@@ -234,7 +240,8 @@ def run(a):
     m = {"selection": q.selection_stats(clips, edl), "story": q.story_stats(clips, edl, usability), "repeat": q.repeated_footage(g2),
          "same_clip_overlap": q.same_clip_overlap(edl), "cuts": cs, "straddle": q.straddled_source_cuts(clips, edl), "speech_cuts": q.speech_cuts(clips, edl),
          "audio": {k: L[k] for k in ("integrated_lufs", "lra", "true_peak_dbtp")} | {"speech_prominence": q.speech_prominence(L["m_series"], tl)},
-         "subtitles": sub, "subtitle_sentences_dropped_low_confidence": info.get("subtitle_sentences_dropped_low_confidence"), "cer": cer,
+         "subtitles": sub, "subtitle_sentences_dropped_low_confidence": info.get("subtitle_sentences_dropped_low_confidence"),
+         "subtitle_utterances_skipped": info.get("subtitle_utterances_skipped"), "subtitle_events_too_fast": info.get("subtitle_events_too_fast"), "cer": cer,
          "clip_usability": usability, "clips_used": sorted({clips[sg["clip"]]["name"] for sg in edl["segments"]}),
          "finish": {**bf, "dark_share": round(float((g10.mean(axis=(1, 2)) < 35).mean()), 3), "luma_jump_share": lj["share_over_thr"] or 0.0,
                     "luma_jumps": lj["jumps"], "short_side": min(info["size"])}}
@@ -372,6 +379,7 @@ def main(argv=None):
     sp = ap.add_subparsers(dest="cmd", required=True)
     s1 = sp.add_parser("make-synthetic")
     s1.add_argument("out")
+    s1.add_argument("--variant", choices=["fast"], help="fast: SYN-2(速めの話し方と言い淀み)")
     s2 = sp.add_parser("run")
     s2.add_argument("set")
     s2.add_argument("out")
@@ -389,7 +397,7 @@ def main(argv=None):
     s4.add_argument("a")
     s4.add_argument("b")
     a = ap.parse_args(argv)
-    {"make-synthetic": lambda: make_synthetic(a.out), "run": lambda: run(a), "sheet": lambda: sheet(a), "compare": lambda: compare(a)}[a.cmd]()
+    {"make-synthetic": lambda: make_synthetic(a.out, a.variant), "run": lambda: run(a), "sheet": lambda: sheet(a), "compare": lambda: compare(a)}[a.cmd]()
 
 
 if __name__ == "__main__":

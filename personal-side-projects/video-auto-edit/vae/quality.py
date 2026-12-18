@@ -321,7 +321,8 @@ def subtitle_stats(events, timeline, size_h=None):
     cps = [len(t.replace("/", "")) / max(1e-3, e - s) for s, e, t in events]
     cov = sum(e - s for s, e, _ in events) / sp_sec if sp_sec else None
     return {"n_events": n, "speech_sec": round(sp_sec, 2), "covered_share": round(cov, 3) if cov is not None else None,
-            "too_short": short, "overlaps": overlap, "max_chars_per_sec": round(max(cps), 1) if cps else None}
+            "too_short": short, "overlaps": overlap, "max_chars_per_sec": round(max(cps), 1) if cps else None,
+            "over_8cps": sum(1 for c in cps if c > 8.05)}
 
 
 def cer(ref, hyp):
