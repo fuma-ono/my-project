@@ -38,7 +38,7 @@ final class PlannerTests: XCTestCase {
         XCTAssertEqual(Set(plan.segments.map { $0.clip }), [1])        // より明るい方
     }
 
-    func testSNSIsShortPortraitAndOnBeats() {
+    func testSNSIsShortPortraitAndOnBeats() throws {
         let clips = (0..<4).map { TestClips.clip(idx: $0, seconds: 20, sceneSec: 10, created: t0 + Double($0) * 30) }
         let plan = Planner.planWithMusic(clips, style: .sns)
         XCTAssertEqual(plan.style, "sns")

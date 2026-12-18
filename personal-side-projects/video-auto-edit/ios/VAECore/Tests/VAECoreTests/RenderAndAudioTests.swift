@@ -27,7 +27,7 @@ final class RenderPlannerTests: XCTestCase {
         XCTAssertFalse(RenderPlanner.wantsKenBurns(frames(bright: 120, motion: 0.2), dur: 1))
     }
 
-    func testCropCenter() {
+    func testCropCenter() throws {
         // 横 1080p を縦 1080x1920 に: 1.78 倍なので切り抜く。顔が無ければ中央
         XCTAssertEqual(RenderPlanner.cropCenter(sourceWidth: 1920, sourceHeight: 1080, canvasWidth: 1080, canvasHeight: 1920, faces: []), 0.5)
         let right = RenderPlanner.cropCenter(sourceWidth: 1920, sourceHeight: 1080, canvasWidth: 1080, canvasHeight: 1920,

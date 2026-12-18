@@ -227,7 +227,7 @@ public enum Planner {
                     // 動いている映像の端で、画が止まっている部分は使わない(Q-13)
                     let mo = fr[rng].map { $0.motion }
                     let head = mo.firstIndex { $0 >= stillMotion } ?? mo.count
-                    let tail = mo.reversed().firstIndex { $0 >= stillMotion } ?? mo.count
+                    let tail = mo.lastIndex { $0 >= stillMotion }.map { mo.count - 1 - $0 } ?? mo.count
                     if head < mo.count && Double(max(head, tail)) / fps > stillEdgeSec {
                         var ns = s + max(0, Double(head) / fps - stillEdgeSec)
                         var ne = e - max(0, Double(tail) / fps - stillEdgeSec)

@@ -55,7 +55,6 @@ jobs:
     name: App (xcodebuild build test, iOS Simulator)
     runs-on: macos-15
     timeout-minutes: 60
-    if: ${{ hashFiles('personal-side-projects/video-auto-edit/ios/project.yml') != '' }}
     defaults:
       run:
         working-directory: personal-side-projects/video-auto-edit/ios
