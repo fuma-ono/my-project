@@ -62,18 +62,63 @@ def protected_spans(text):
     return [(m.start(), m.end()) for m in PROTECT.finditer(text) if m.end() - m.start() > 1]
 
 
+HIRA = re.compile(r"[ぁ-ゖー]")
+KATA_KANJI = re.compile(r"[ァ-ヺ一-龯々]")
+LONG_PHRASE = 6        # BudouX の 1 文節がこの文字数以上なら、中にも区切りの候補を足す(Q-28)
+POLITE_END = ("ました", "でした", "ません", "ます", "です")
+# 丁寧・過去の言い終わりの後に続いても、まだ同じ文節のひらがな(ですね・ましたけど・ますか・ですので・ですから・ですし …)
+POLITE_CONT = "かねよけがしのでとなら"
+# 「て・で」の後に続いても、まだ同じ文節のひらがな(ている・てる・ておく・てあげる・てく・てきた・ても・ては・てほしい・てみる・
+# てた・てしまう・です・でしょう・までに・でない・てから・てね・てよ・ての・てば・できる・まってて)
+TE_CONT = "いるおあくきもはほみたしすさゃにながかねよやのばんてで"
+
+
+def inner_breaks(ph):
+    """BudouX が区切らなかった長い文節(ひらがなの多い文字起こし: 「おいしくてまたきたいと」「いってきましたてん内は」)の中の
+    区切りの候補(文節の先頭からの位置)。分けた両側が 2 文字以上になる位置だけ(Q-28)
+    1. 丁寧・過去の言い終わり(です・ます・ました・でした・ません)の後: 「すばらしかったです/ケーキも」
+    2. ひらがなの「〜て・〜で」の後で、補助の言葉(いる・おく・くる・みる・しまう など)が続かない所: 「おいしくて/また」
+    3. 引用の「と」の後に「おも・思」が続く所: 「いこうと/おもってます」
+    4. 「を」の後: 「ごはんを/たべに」
+    5. 「〜たり・〜だり」の後: 「いいなおしたり/すこし」"""
+    out = []
+    for p in range(2, len(ph) - 1):
+        a, nxt = ph[:p], ph[p]
+        prev = ph[p - 1]
+        ok = False
+        if a.endswith(POLITE_END) and (KATA_KANJI.match(nxt) or (HIRA.match(nxt) and nxt not in POLITE_CONT)):
+            ok = True
+        elif prev in "てで" and HIRA.match(ph[p - 2]) and HIRA.match(nxt) and nxt not in TE_CONT \
+                and ph[p:p + 2] not in ("ます", "まし", "ませ"):         # 「おもって/ます」(=ています)は分けない
+            ok = True
+        elif a.endswith(("たり", "だり")) and HIRA.match(nxt):
+            ok = True
+        elif prev == "と" and (ph[p:p + 2] == "おも" or nxt == "思"):
+            ok = True
+        elif prev == "を":
+            ok = True
+        if ok:
+            out.append(p)
+    return out
+
+
 def allowed_breaks(text):
     """改行・分割してよい位置(文字の間の位置)と、読点直後かどうか"""
     spans = protected_spans(text)
     inside = lambda p: any(a < p < b for a, b in spans)
     pos, out = 0, []
-    for ph in BUDOUX.parse(text)[:-1]:
+    phs = BUDOUX.parse(text)
+    for k, ph in enumerate(phs):
+        cand = [pos + q for q in inner_breaks(ph)] if len(ph) >= LONG_PHRASE else []
         pos += len(ph)
-        p = pos
-        if text[p - 1] == "と" and text[p:p + 2] in ("いう", "いっ", "言う", "言っ") and p > 1:
-            p -= 1                                   # 「かどうかと/いう」→「かどうか/という」(引用の「という」を分けない)
-        if not inside(p) and p not in [q for q, _ in out]:
-            out.append((p, text[p - 1] in "、,，"))
+        if k < len(phs) - 1:
+            cand.append(pos)
+        for p in cand:
+            if text[p - 1] == "と" and text[p:p + 2] in ("いう", "いっ", "言う", "言っ") and p > 1:
+                p -= 1                                   # 「かどうかと/いう」→「かどうか/という」(引用の「という」を分けない)
+            if not inside(p) and p not in [q for q, _ in out]:
+                out.append((p, text[p - 1] in "、,，"))
+    out.sort()
     if not out:  # 文節境界が無い長い語などは、保護範囲の外の任意の位置
         out = [(p, False) for p in range(1, len(text)) if not inside(p)]
     return out

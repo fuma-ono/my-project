@@ -880,3 +880,16 @@ def test_ambient_sound_overlaps_across_cuts_but_speech_is_left_alone():
     assert post[0] == pre[1] == 0.0                            # ディゾルブの境目は既に重ねている
     segs2 = [seg(0, 1.0, 8.9), seg(1, 0.1, 2.0)]               # 前の動画の終わりまで 0.1 秒、次の頭も 0.1 秒しか無い
     assert R.ambient_overlaps(segs2, [False, False], by) == ([0.0, 0.0], [0.0, 0.0])
+
+
+def test_last_word_past_clip_end_is_kept():
+    """Q-28: 文字起こしの最後の語の終わり(11.776)が動画の長さ(11.76)を越え、字幕が「思いまし」で切れていた"""
+    clip = {"duration": 11.76, "tsegments": [{"s": 10.0, "e": 11.776, "text": "思いました。"}],
+            "words": [{"s": 10.0 + 0.3 * i, "e": 10.3 + 0.3 * i, "w": c, "p": 0.9} for i, c in enumerate("思いまし")] +
+                     [{"s": 11.726, "e": 11.776, "w": "た。", "p": 0.9}]}
+    groups, _ = hrender.confident_words(clip, 10.0, 11.76)
+    assert "".join(w["w"] for g in groups for w in g) == "思いました。"
+    # 動画の途中で終わる区間では、大きく越える語は入れない(声が途中で切れるため)
+    clip2 = dict(clip, duration=20.0)
+    groups2, _ = hrender.confident_words(clip2, 10.0, 11.5)
+    assert "".join(w["w"] for g in groups2 for w in g) == "思いまし"

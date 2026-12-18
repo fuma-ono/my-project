@@ -105,3 +105,23 @@ def test_line_break_does_not_split_toiu():
     pos = [p for p, _ in subtitles.allowed_breaks("編集ができるかどうかというものを試しております")]
     t = "編集ができるかどうかというものを試しております"
     assert t.index("という") in pos and t.index("という") + 1 not in pos
+
+
+def _pieces(t):
+    ps, last = [], 0
+    for p, _ in subtitles.allowed_breaks(t):
+        ps.append(t[last:p]); last = p
+    return ps + [t[last:]]
+
+
+def test_inner_breaks_in_long_hiragana_phrases():
+    """Q-28: ひらがなの多い文字起こしで BudouX が区切らない長い文節の中にも、区切りの候補を足す"""
+    p = _pieces("ほんとにおいしくてまたきたいと思いました")
+    assert "おいしくて" in p and "またきたいと" in p                           # 「〜て」の後
+    p = _pieces("駅前の新しいカフェにいってきましたてん内はとても明るくてまどからの景色もすばらしかったですケーキも")
+    assert "いってきました" in p and "すばらしかったです" in p and "明るくて" in p   # 言い終わり・「〜て」の後
+    assert "えっと/これから/みんなで/ごはんを/たべに/いこうと/おもってます" == "/".join(_pieces("えっとこれからみんなでごはんをたべにいこうとおもってます"))
+    # 補助の言葉は分けない(〜ている・〜てた・〜てて・〜でした・〜ですね)
+    for t in ("おもっていました", "まってていいですか", "たのしかったですねまた", "そこでしたけど"):
+        cut = "/".join(t[a:b] for a, b in zip([0] + subtitles.inner_breaks(t), subtitles.inner_breaks(t) + [len(t)]))
+        assert all(x not in cut for x in ("て/い", "て/て", "で/し", "す/ね", "た/け")), cut

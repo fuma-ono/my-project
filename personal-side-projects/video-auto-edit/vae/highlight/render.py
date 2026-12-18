@@ -14,6 +14,8 @@ NORM_MAX_GAIN_DB = 12.0      # 音の大きさをそろえるときの増減の�
 SUB_MIN_CONF = 0.70          # 字幕にする文(Whisper の区切り)の、語の確信度の平均の下限。間違った字幕より、字幕なしを選ぶ
 SUB_MIN_WORD = 0.10          # 1語でもこれを下回る文は出さない
 SUB_MIN_SEC = 0.70           # これより短い文(相づち・単語の途中で切れた断片)は出さない
+SUB_END_TOL = 0.06           # 語の終わりが区間の終わりをこれ以内だけ越えても、その語を字幕に入れる(Q-28)。文字起こしの最後の語の
+                             # 終わりは、動画の長さを少し越えることがある(SYN-2: 「た。」11.776 秒、動画 11.76 秒 →「思いまし」で切れていた)
 DEFAULT_SUB_STYLE = "clean"
 
 
@@ -45,7 +47,9 @@ def dedupe_repeats(words, min_chars=3):
 def confident_words(clip, start, end, min_conf=SUB_MIN_CONF, min_word=SUB_MIN_WORD):
     """区間 [start, end] の中で、字幕にしてよい語を、文(Whisper の区切り)ごとのグループにして返す。確信度が高い文だけ。
     文の境目にある語は、重なりが最も大きい1つの文にだけ入れる(二重にならない)。戻り値: (グループのリスト, 出さなかった文の数)"""
-    words = [w for w in (clip.get("words") or []) if start <= w["s"] and w["e"] <= end]
+    dur = clip.get("duration")
+    tol = 1.0 if dur is not None and end >= dur - SUB_END_TOL else SUB_END_TOL   # 動画の終わりまで使う区間: 最後の語は越えていてよい
+    words = [w for w in (clip.get("words") or []) if start <= w["s"] < end and w["e"] <= end + tol]
     sgs = [sg for sg in (clip.get("tsegments") or []) if sg["e"] > start and sg["s"] < end]
     groups = {i: [] for i in range(len(sgs))}
     for w in words:
