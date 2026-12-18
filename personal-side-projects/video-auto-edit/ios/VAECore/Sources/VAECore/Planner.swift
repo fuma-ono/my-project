@@ -73,6 +73,14 @@ public enum Planner {
     public static let lenBonus = 0.15
     /// ほぼ同じ場面とみなす見た目の近さ。CLIP では 0.93。signature 用の初期値(実機の素材で未校正)
     public static let dupSim = 0.95
+    /// Vision の画像の特徴量(VNGenerateImageFeaturePrint)を使うときの「ほぼ同じ場面」の近さ(cos)。
+    /// 特徴量の距離 0.55 ほど(cos = 1 − d²/2)。実機の素材で未校正
+    public static let featureDupSim = 0.85
+
+    /// すべての動画に Vision の特徴量があれば、場面の近さにそれを使う(無い動画があれば、全体で色の特徴にそろえる)
+    public static func usesFeatures(_ clips: [ClipAnalysis]) -> Bool {
+        !clips.isEmpty && clips.allSatisfy { !$0.features.isEmpty && $0.features.count == $0.frames.count }
+    }
     /// 撮影時刻がこれ以上離れたら章を分ける(秒)
     public static let chapterGap = 1200.0
 
@@ -174,6 +182,7 @@ public enum Planner {
 
     /// ショットごとに、最も良い連続区間を候補にする(Python の candidates)
     static func candidates(_ clips: [ClipAnalysis], minLen: Double = 2.0, maxLen: Double = 5.0, speechMax: Double = 9.0) -> [Candidate] {
+        let useFeatures = usesFeatures(clips)
         var out: [Candidate] = []
         let nMin = max(1, Int(minLen * fps))
         let nMax = max(nMin, Int(maxLen * fps))
@@ -240,7 +249,8 @@ public enum Planner {
                         rng = frameRange(c, s, e)
                     }
                 }
-                let emb = meanNormalized(c.emb[rng.clamped(to: 0..<c.emb.count)])
+                let look = useFeatures ? c.features : c.emb
+                let emb = meanNormalized(look[rng.clamped(to: 0..<look.count)])
                 var counts: [String: Int] = [:]
                 var order: [String] = []
                 for f in fr[rng] {
@@ -329,6 +339,7 @@ public enum Planner {
         Scoring.frameScores(&clips, boost: st.boost, faceBoost: st.faceBoost)
         let byIdx = Dictionary(clips.map { ($0.idx, $0) }, uniquingKeysWith: { a, _ in a })
         let cands = candidates(clips, maxLen: st.candMax ?? 5.0)
+        let simDup = usesFeatures(clips) && dupSim == Planner.dupSim ? Planner.featureDupSim : dupSim
         var warning: String?
 
         // 0) 映像として使えない動画を、動画ごと除外する(Q-03)
@@ -382,7 +393,7 @@ public enum Planner {
         good = good.enumerated().sorted { ($0.element.score, -$0.offset) > ($1.element.score, -$1.offset) }.map { $0.element }
         var uniq: [Candidate] = []
         for c in good {
-            let dup = uniq.first { dot($0.emb, c.emb) > dupSim && !($0.speech && c.speech) }
+            let dup = uniq.first { dot($0.emb, c.emb) > simDup && !($0.speech && c.speech) }
             let over = uniq.first { u in
                 u.clip == c.clip && min(u.end, c.end) - max(u.start, c.start) > 0.3 * min(u.length, c.length)
             }
@@ -455,7 +466,7 @@ public enum Planner {
             if x.score < fillMin || chosen.count >= maxSeg0 { break }
             let xd = x.length
             var need = total + xd - (shrinkOver * target - 0.05)
-            if need <= 0 || chosen.contains(where: { dot(x.emb, $0.emb) > dupSim }) { continue }
+            if need <= 0 || chosen.contains(where: { dot(x.emb, $0.emb) > simDup }) { continue }
             let cheap = chosen.filter { !$0.speech && $0.score < x.score - roomGain && $0.length > minCutSec + 1e-3 }
                 .sorted { $0.score < $1.score }
             if cheap.reduce(0, { $0 + $1.length - minCutSec }) < need - 1e-6 { continue }

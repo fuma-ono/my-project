@@ -96,12 +96,21 @@ public struct ClipAnalysis: Codable, Sendable {
     public var shots: [ShotRange]
     /// 元動画の中の切り替わりの時刻(秒)
     public var cuts: [Double]
-    /// 話している区間(秒)。端末の音声認識は未対応で、今は空
+    /// 話している区間(秒)。端末の音声認識の発話と、音の分類で会話らしい区間を合わせたもの
     public var speech: [[Double]]
+    /// 文字起こしの語(端末の音声認識。使えなければ空)
+    public var words: [TranscriptWord]
+    /// 文の区切り(秒)。Python の tsegments
+    public var tsegments: [[Double]]
+    /// 撮影日("2026-11-01")。動画のメタデータだけから決める。わからなければ nil(タイトルを出さない)
+    public var captureDate: String?
+    /// フレームごとの Vision の画像の特徴量(長さ 1 にそろえたもの)。使えなければ空
+    public var features: [[Double]]
 
     public init(idx: Int, name: String, duration: Double, width: Int, height: Int, hasAudio: Bool, created: Double,
                 createdSource: String = "metadata", frames: [FrameStats], emb: [[Double]], shots: [ShotRange],
-                cuts: [Double] = [], speech: [[Double]] = []) {
+                cuts: [Double] = [], speech: [[Double]] = [], words: [TranscriptWord] = [], tsegments: [[Double]] = [],
+                captureDate: String? = nil, features: [[Double]] = []) {
         self.idx = idx
         self.name = name
         self.duration = duration
@@ -115,6 +124,10 @@ public struct ClipAnalysis: Codable, Sendable {
         self.shots = shots
         self.cuts = cuts
         self.speech = speech
+        self.words = words
+        self.tsegments = tsegments
+        self.captureDate = captureDate
+        self.features = features
     }
 }
 
