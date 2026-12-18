@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import Foundation
+@testable import AIVideoEdit
 
 /// 別々のキューから触る値の入れ物
 final class Locked<T>: @unchecked Sendable {
