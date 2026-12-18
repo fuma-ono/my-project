@@ -1,0 +1,64 @@
+import SwiftUI
+
+/// アプリの情報(App Store の審査の指針 5.1.1(i): アプリの中からプライバシーポリシーを見られるようにする)
+enum AppInfo {
+    /// プライバシーポリシーの公開ページ。**公開の前にオーナーが決めて設定する**(まだ無いので nil。nil の間は「準備中」と出す)。
+    /// アプリはこのページを読み込まない(押したときに Safari で開くだけ。アプリから外への通信はしない)
+    static let privacyPolicyURL: URL? = nil
+
+    static var version: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "-"
+        return "\(v)(\(b))"
+    }
+
+    /// 画面に出すプライバシーの要点(PrivacyInfo.xcprivacy・Info.plist の許可の文言と同じ内容)
+    static let privacyPoints = [
+        "動画の分析・編集・書き出しは、すべてこの端末の中で行います。動画・音声・写真を外部に送りません。",
+        "動画は「写真」から選んだものだけを読みます(写真ライブラリ全体を読む許可は求めません)。",
+        "完成した動画の保存には「写真」への追加の許可だけを使います。",
+        "字幕のための音声認識は、端末の中で認識できるときだけ使います(音声を Apple のサーバーにも送りません)。",
+        "広告・トラッキング・アカウント登録・利用状況の収集はありません。",
+    ]
+}
+
+struct AboutView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    LabeledContent("バージョン", value: AppInfo.version)
+                        .accessibilityIdentifier("aboutVersion")
+                    Text("選んだ動画から、AI が良い場面を選び、音楽・字幕・タイトルを付けて 1 本の動画にまとめます。")
+                }
+                Section("プライバシー") {
+                    ForEach(AppInfo.privacyPoints, id: \.self) { p in
+                        Label(p, systemImage: "lock.shield")
+                    }
+                    if let url = AppInfo.privacyPolicyURL {
+                        Link(destination: url) {
+                            Label("プライバシーポリシー", systemImage: "doc.text")
+                        }
+                        .accessibilityIdentifier("privacyPolicyLink")
+                    } else {
+                        Label("プライバシーポリシー(公開の準備中です)", systemImage: "doc.text")
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("privacyPolicyPending")
+                    }
+                }
+                Section("音楽") {
+                    Text("BGM はアプリの中でその場で作曲・合成しています(ほかの人の音源は使っていません)。")
+                }
+            }
+            .navigationTitle("このアプリについて")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+        }
+    }
+}

@@ -6,6 +6,8 @@ import VAECore
 struct ContentView: View {
     @StateObject private var model = EditorModel()
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showAbout = false
 
     var body: some View {
         NavigationStack {
@@ -28,6 +30,21 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("AI動画自動編集")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showAbout = true
+                    } label: {
+                        Label("このアプリについて", systemImage: "info.circle")
+                    }
+                    .accessibilityIdentifier("aboutButton")
+                }
+            }
+            .sheet(isPresented: $showAbout) { AboutView() }
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            // 裏に回ると長い処理は続けられない(書き出しが中断される)。きれいに止めて、戻ったらやり直せるようにする
+            if newPhase == .background { model.enteredBackground() }
         }
     }
 
@@ -41,6 +58,22 @@ struct ContentView: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("errorMessage")
+            }
+            if case .stopped(let message) = model.phase {
+                // 利用者が止めた・裏に回って止めたときは、エラーの赤ではなく、ふつうの知らせ
+                Label(message, systemImage: "pause.circle")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("stoppedMessage")
+            }
+            if model.canRetry {
+                Button {
+                    model.retry()
+                } label: {
+                    Label("もう一度作る", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("retryEdit")
+                .accessibilityHint("同じ動画と設定で、もう一度編集します")
             }
         }
     }
@@ -63,7 +96,8 @@ struct ContentView: View {
     private var pickSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("1. 動画を選ぶ").font(.headline).accessibilityAddTraits(.isHeader)
-            PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos, photoLibrary: .shared()) {
+            // 写真の読み取りの許可は求めない(PhotosPicker は許可不要)。.current: 動画を変換せずに受け取る(画質・HDR・撮影日時を保つ)
+            PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos, preferredItemEncoding: .current) {
                 Label(model.pickerItems.isEmpty ? "動画を選ぶ" : "\(model.pickerItems.count) 本の動画を選択中",
                       systemImage: "photo.on.rectangle.angled")
                     .frame(maxWidth: .infinity)
@@ -72,7 +106,7 @@ struct ContentView: View {
             .disabled(model.isBusy)
             .accessibilityIdentifier("pickVideos")
             .accessibilityHint("写真から編集する動画を選びます")
-            Text("旅行や一日の思い出など、何本でも選べます。処理はすべてこの端末の中で行い、動画を外に送りません。")
+            Text("旅行や一日の思い出など、一度に30本まで選べます。処理はすべてこの端末の中で行い、動画を外に送りません。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Button {

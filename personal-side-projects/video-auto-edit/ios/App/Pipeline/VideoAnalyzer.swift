@@ -58,17 +58,29 @@ final class VideoAnalyzer {
     /// Vision の特徴量を使えたか
     private(set) var featuresUsed = false
 
-    /// 端末で使えなかった判定を覚えておく(別々のタスクから触る)
+    /// 端末で使えなかった判定を覚えておく(別々のタスクから触る)。
+    /// 1 回の失敗では止めない(メモリが一時的に足りない・裏に回ったなどで失敗することがある)。続けて maxFailures 回失敗したら止める
     final class Flags: @unchecked Sendable {
+        static let maxFailures = 3
         private let lock = NSLock()
         private var off: Set<String> = []
+        private var failures: [String: Int] = [:]
         private var used: Set<String> = []
         func isOn(_ k: String) -> Bool { lock.lock(); defer { lock.unlock() }; return !off.contains(k) }
+        /// この端末では使えないと分かったもの(以降は試さない)
         func disable(_ k: String) { lock.lock(); off.insert(k); lock.unlock() }
-        func markUsed(_ k: String) { lock.lock(); used.insert(k); lock.unlock() }
+        /// 失敗を数える。続けて maxFailures 回になったら止める
+        func fail(_ k: String) {
+            lock.lock()
+            failures[k, default: 0] += 1
+            if failures[k]! >= Self.maxFailures { off.insert(k) }
+            lock.unlock()
+        }
+        func markUsed(_ k: String) { lock.lock(); used.insert(k); failures[k] = 0; lock.unlock() }
+        func failureCount(_ k: String) -> Int { lock.lock(); defer { lock.unlock() }; return failures[k] ?? 0 }
         var usedSet: Set<String> { lock.lock(); defer { lock.unlock() }; return used }
     }
-    private let flags = Flags()
+    let flags = Flags()
 
     /// 1 フレームの Vision の結果
     struct VisionOut: Sendable {
@@ -88,10 +100,12 @@ final class VideoAnalyzer {
             throw VAEError.loadFailed(name)
         }
         guard let vt = try await asset.loadTracks(withMediaType: .video).first else { throw VAEError.noVideoTrack(name) }
-        let (natural, transform) = try await vt.load(.naturalSize, .preferredTransform)
+        let (natural, transform, trackRange) = try await vt.load(.naturalSize, .preferredTransform, .timeRange)
         let shown = natural.applying(transform)
         let width = Int(abs(shown.width).rounded()), height = Int(abs(shown.height).rounded())
-        let dur = duration.seconds
+        // 長さは映像の終わりまで(音声の方が長い動画では、動画全体の長さを使うと、映像の無い所を区間に選んでしまう)
+        let trackEnd = trackRange.end.seconds
+        let dur = trackEnd.isFinite && trackEnd > 0 ? min(trackEnd, duration.seconds.isFinite ? duration.seconds : trackEnd) : duration.seconds
         guard dur.isFinite, dur > 0.2, width > 0, height > 0 else { throw VAEError.unreadableVideo(name) }
         let hasAudio = !(try await asset.loadTracks(withMediaType: .audio)).isEmpty
         var created = fallbackCreated
@@ -271,7 +285,7 @@ final class VideoAnalyzer {
         do {
             try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
         } catch {
-            flags.disable("classify")                // この端末では使えない: 以降は試さない
+            flags.fail("classify")                   // 続けて何度も失敗したら、この端末では使えないとみなして止める
             return [:]
         }
         flags.markUsed("classify")
@@ -281,8 +295,12 @@ final class VideoAnalyzer {
 
     /// 場面の見た目の特徴量(Vision。長さ 1 にそろえる)。使えなければ nil
     static func featurePrint(_ cg: CGImage, flags: Flags) -> [Double]? {
-        guard featurePrintDistinguishes, let v = rawFeaturePrint(cg) else {
-            flags.disable("featurePrint")
+        guard featurePrintDistinguishes else {
+            flags.disable("featurePrint")            // 画像の違いを表さない端末(CI のシミュレーター): 使わない
+            return nil
+        }
+        guard let v = rawFeaturePrint(cg) else {
+            flags.fail("featurePrint")
             return nil
         }
         flags.markUsed("featurePrint")
@@ -359,7 +377,7 @@ final class VideoAnalyzer {
                 // 「実用の画像」(書類・画面写真など)は、撮った場面ではないので題字と同じく下げる(Q-18 の代わり)
                 return (Double(obs.overallScore), obs.isUtility ? 0.12 : -1.0)
             } catch {
-                flags.disable("aesthetics")
+                flags.fail("aesthetics")
                 return nil
             }
         }
