@@ -491,6 +491,7 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
                 if kept is None:
                     sub_skipped.append(why)
                     continue
+                kept = captions.arabic_numerals(kept)          # 日付・時刻・数量は算用数字(「2026年11月1日」)
                 words = [dict(wd, s=wd["s"] - s["start"] + a, e=min(wd["e"] - s["start"] + a, b)) for wd in kept]
                 for e in subtitles.build_events(words, lambda x: x, w, st_fs, 4, int(w * 0.06), font_path=fpath,
                                                 max_line_chars=captions.LINE_CHARS) if words else []:

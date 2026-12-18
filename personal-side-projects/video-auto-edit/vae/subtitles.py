@@ -69,8 +69,11 @@ def allowed_breaks(text):
     pos, out = 0, []
     for ph in BUDOUX.parse(text)[:-1]:
         pos += len(ph)
-        if not inside(pos):
-            out.append((pos, text[pos - 1] in "、,，"))
+        p = pos
+        if text[p - 1] == "と" and text[p:p + 2] in ("いう", "いっ", "言う", "言っ") and p > 1:
+            p -= 1                                   # 「かどうかと/いう」→「かどうか/という」(引用の「という」を分けない)
+        if not inside(p) and p not in [q for q, _ in out]:
+            out.append((p, text[p - 1] in "、,，"))
     if not out:  # 文節境界が無い長い語などは、保護範囲の外の任意の位置
         out = [(p, False) for p in range(1, len(text)) if not inside(p)]
     return out

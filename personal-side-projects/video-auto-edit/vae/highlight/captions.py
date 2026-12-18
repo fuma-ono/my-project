@@ -13,6 +13,8 @@
    ① 後ろの空き時間に延ばす ② 前に少し(声の 0.3 秒前まで)早める ③ 隣の表示に余裕があれば、その分を譲ってもらう
    の順で長くする。それでも足りないのは、話す速さそのものが 8 字/秒を超えるとき(間が無い)。そのときは言葉を削らずに
    そのまま出し、数だけ記録する(要約すると話した内容と変わるため)
+4. 日付・時刻・数量の漢数字は算用数字にする(「二千二十六年十一月一日」→「2026年11月1日」。読みやすく、字数も減る)。
+   「一緒」「一人」「十分(じゅうぶん)」「一時間」「万一」のような語は変えない(2 文字以上の数、または年・月・時に続く数だけ)
 """
 import re
 
@@ -136,3 +138,82 @@ def fit_reading_speed(evs, max_cps=MAX_CPS, lead=LEAD_SEC, lag=LAG_SEC, min_dur=
                     ev["s"] -= d
                     short -= d
     return sum(1 for ev in evs if chars(ev["lines"]) / max(1e-3, ev["e"] - ev["s"]) > max_cps + 0.05)
+
+
+# ───────── 漢数字 → 算用数字(日付・時刻・数量)。ReazonSpeech は数を漢数字で書く(「二千二十六年十一月一日」)
+_KDIG = {"〇": 0, "零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_KUNIT = {"十": 10, "百": 100, "千": 1000}
+_COUNTER = ("年", "月", "日", "時", "分", "秒", "歳", "才", "円", "回", "個", "本", "枚", "人", "件", "度", "階", "番", "号", "点",
+            "週", "ヶ月", "か月", "カ月", "キロ", "メートル", "センチ", "パーセント")
+_NUM = re.compile("([〇零一二三四五六七八九十百千万]+)(?=(" + "|".join(_COUNTER) + "))")
+_CHAIN = ("年", "月", "時")                      # 「十一月一日」「十四時十分」: 直前が変換した年・月・時なら 1 文字の数も変換する
+
+
+def kanji_number(s):
+    """漢数字の値。数として読めなければ None(「万一」「七五三」など)"""
+    if not s or s[0] == "万" or s.count("万") > 1:
+        return None
+    if all(c in _KDIG for c in s):                       # 位取りの無い並び: 「二〇二六」(年)だけ
+        return int("".join(str(_KDIG[c]) for c in s)) if len(s) == 4 else (_KDIG[s] if len(s) == 1 else None)
+    total, sec, digit, last_unit = 0, 0, None, 10 ** 9
+    for c in s:
+        if c in _KDIG:
+            if digit is not None:
+                return None
+            digit = _KDIG[c]
+        elif c in _KUNIT:
+            u = _KUNIT[c]
+            if u >= last_unit:
+                return None
+            sec += (1 if digit is None else digit) * u
+            digit, last_unit = None, u
+        else:                                            # 万
+            sec += digit or 0
+            if sec == 0:
+                return None
+            total, sec, digit, last_unit = sec * 10000, 0, None, 10 ** 9
+    return total + sec + (digit or 0)
+
+
+def _fmt(v):
+    return f"{v // 10000}万" if v >= 10000 and v % 10000 == 0 else str(v)
+
+
+def numerals_in(text):
+    """変換する範囲: [(始まり, 終わり, 算用数字)]。2 文字以上の数と、年・月・時に続く 1 文字の数だけ
+    (「一緒」「一人」「十分(じゅうぶん)」「一時間」はそのまま)"""
+    out, chained_until = [], -1
+    for m in _NUM.finditer(text):
+        n = m.group(1)
+        v = kanji_number(n)
+        if v is None:
+            continue
+        if len(n) == 1 and m.start() != chained_until:
+            continue
+        out.append((m.start(), m.end(), _fmt(v)))
+        if m.group(2) in _CHAIN:
+            chained_until = m.end() + len(m.group(2))
+    return out
+
+
+def arabic_numerals(words):
+    """語のリストの漢数字(日付・時刻・数量)を算用数字にした新しいリスト。数が語をまたぐときは、最初の語に数を入れ、
+    残りの語から数の部分を除く(時刻は最初の語の始まり〜最後の語の終わり)"""
+    ws = [dict(w) for w in words]
+    text, starts = "", []
+    for w in ws:
+        starts.append(len(text))
+        text += w["w"]
+    for a, b, rep in reversed(numerals_in(text)):
+        idx = [i for i, w in enumerate(ws) if starts[i] < b and starts[i] + len(words[i]["w"]) > a]
+        if not idx:
+            continue
+        i0, i1 = idx[0], idx[-1]
+        for i in idx:
+            o, t = starts[i], words[i]["w"]
+            keep_l = t[:max(0, a - o)] if i == i0 else ""
+            keep_r = t[max(0, b - o):] if i == i1 else ""
+            ws[i]["w"] = keep_l + (rep if i == i0 else "") + keep_r
+        if i1 != i0:
+            ws[i0]["e"] = words[i1]["e"] if not ws[i1]["w"] else ws[i0]["e"]
+    return ws

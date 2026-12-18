@@ -77,3 +77,31 @@ def test_long_sentence_is_split_into_short_displays():
     assert "".join("".join(e["lines"]) for e in ev) == text
     old = subtitles.build_events(ws, lambda x: x, 1920, 54, 4, 115)
     assert max(len(l) for e in old for l in e["lines"]) > C.LINE_CHARS        # 幅だけで決めると 1 行が長い
+
+
+def _conv(t):
+    return "".join(w["w"] for w in C.arabic_numerals([{"s": i, "e": i + 1, "w": c} for i, c in enumerate(t)]))
+
+
+def test_dates_and_times_become_arabic_numerals():
+    """実動画 IMG_4217 の文字起こし(ReazonSpeech は数を漢数字で書く)"""
+    assert _conv("二千二十六年十一月一日日曜日の十四時半ごろです。") == "2026年11月1日日曜日の14時半ごろです。"
+    assert _conv("十四時十分に二十四時間") == "14時10分に24時間"
+    assert _conv("一万円と三千五百円、二〇二六年") == "1万円と3500円、2026年"
+
+
+def test_words_that_only_look_like_numbers_stay():
+    for t in ("一緒に", "一人で一時間", "十分です", "万一の時", "七五三の日", "一日中", "五人で"):
+        assert _conv(t) == t
+
+
+def test_numeral_across_word_tokens_keeps_timing():
+    ws = C.arabic_numerals([{"s": 0.0, "e": 0.5, "w": "十"}, {"s": 0.5, "e": 1.0, "w": "四"}, {"s": 1.0, "e": 1.4, "w": "時半"}])
+    assert [w["w"] for w in ws] == ["14", "", "時半"] and ws[0]["s"] == 0.0 and ws[0]["e"] == 1.0
+
+
+def test_line_break_does_not_split_toiu():
+    """REAL-4: 「反響音でもうまく編集ができるかどうかと/いうものを試しております」の改行(BudouX の区切りが「と」と「いう」の間)"""
+    pos = [p for p, _ in subtitles.allowed_breaks("編集ができるかどうかというものを試しております")]
+    t = "編集ができるかどうかというものを試しております"
+    assert t.index("という") in pos and t.index("という") + 1 not in pos
