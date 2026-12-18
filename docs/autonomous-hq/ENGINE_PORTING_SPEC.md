@@ -1,6 +1,6 @@
 # 編集エンジンの移植仕様(Python 参照実装 → iOS / Swift)
 
-最終更新: 2026-12-18(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-28 時点)
+最終更新: 2026-12-18(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-30 時点)
 
 Swift 版(`ios/VAECore`)が Python 版と同じ編集の判断をするための仕様。**数値は Python 版の定数そのもの**で、
 変えるときは Python 側で評価(7 セット)してから両方を変える。各項目に Python の関数と、振る舞いを固定している
@@ -181,6 +181,7 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 2. **繰り返し**(`render.dedupe_repeats`): 句読点・空白を除いて 3〜12 文字の言い回しが直後に繰り返されたら前のコピーを外す(語の境目が合うときだけ、最大 4 回)
 3. **言い淀み・合図・メモ**(`captions.clean_words`、Q-25): 句読点で区切った句が言い淀みだけなら外す。発話の頭の合図(はい・じゃあ・よし など)の句は外す。
    発話全体が合図・相づちだけ、または撮影の確認(「撮れてる？」「テスト」)なら発話ごと出さない。句読点の無い言い淀みは 2 文字以上のものだけ
+   句読点の無い発話の頭の「はい」「じゃあ」は、後ろが漢字か `OPENERS`(きょう・こちら・これ・それ・この・その・では・じゃあ・みなさん・どうも・いま・さて・ここ・まず)で始まり、語の境目が合うときだけ外す(Q-30、`_drop_bare_leading_cue`)
 4. **漢数字**(`captions.arabic_numerals`、Q-27): 2 文字以上の数、または年・月・時に続く 1 文字の数だけ算用数字に。「一緒」「十分」「一時間」「万一」「七五三」は変えない
 5. **表示の分け方**(`subtitles.build_events`): 文末記号(。？！?!)で文に分ける。1 行 16 文字まで(`captions.LINE_CHARS`、末尾の句読点は数えない)かつ画面の幅(幅 − 左右 6%)に収める。1 回の表示は 2 行まで
    - 表示単位(`split_units`、動的計画法): 優先順位は ①表示の回数が少ない ②読点の直後以外で分ける回数が少ない ③最も長い単位が短い
@@ -193,7 +194,7 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 6. **読む速さ**(`captions.fit_reading_speed`、Q-25): 必要な長さ = max(0.8 秒, 文字数 / 8)。足りなければ ①後ろの空き ②声の 0.3 秒前まで早める ③同じ区間の次の表示を声の 0.3 秒後まで遅らせて譲ってもらう ④前の表示を早く消す、の順。区間の外には延ばさない。2 回まわす。言葉は削らない
 
 テスト: `test_subtitles_only_for_confident_sentences`、`test_last_word_past_clip_end_is_kept`、`test_dedupe_repeats_removes_stutter_but_keeps_short_words`、
-`test_fillers_and_leading_cue_are_removed_but_content_words_stay`、`test_memo_like_utterances_are_skipped`、`test_dates_and_times_become_arabic_numerals`、
+`test_fillers_and_leading_cue_are_removed_but_content_words_stay`、`test_bare_leading_hai_is_removed_only_before_a_new_phrase`、`test_memo_like_utterances_are_skipped`、`test_dates_and_times_become_arabic_numerals`、
 `test_words_that_only_look_like_numbers_stay`、`test_long_sentence_is_split_into_short_displays`、`test_line_break_does_not_split_toiu`、
 `test_inner_breaks_in_long_hiragana_phrases`、`test_fast_subtitle_is_extended_into_free_time`、`test_fast_subtitle_borrows_from_a_slow_neighbour`、
 `test_fast_subtitle_does_not_cross_the_cut`、`test_ac_s2_no_break_inside_numbers`、`test_ac_s5_lines_fit_screen_width`
