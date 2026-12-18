@@ -69,6 +69,35 @@ def is_memo(text):
     return bool(t) and (_MEMO.match(t) is not None or (len(parts) > 1 and all(_MEMO.match(_plain(p)) for p in parts)))
 
 
+# 句読点の無い、発話の頭の合図(Q-30)。ReazonSpeech は「はい、」の読点を付けないことが多い(「はい堂川さんです」「はいきょうは」)。
+# 後ろが漢字か、話の始まりによく使う言葉のときだけ合図とみなす(「はいる」「はいった」は動詞なので残す)
+BARE_CUES = ("はい", "じゃあ")
+OPENERS = ("きょう", "こちら", "これ", "それ", "この", "その", "では", "じゃあ", "みなさん", "どうも", "いま", "さて", "ここ", "まず")
+_KANJI = re.compile(r"[一-龯々]")
+
+
+def _drop_bare_leading_cue(ws):
+    """発話の頭の、句読点の無い「はい」「じゃあ」を出さない(語の境目が合うときだけ。その場で drop を付ける)"""
+    idx = [i for i, w in enumerate(ws) if not w.get("drop")]
+    text = "".join(ws[i]["w"] for i in idx)
+    for cue in BARE_CUES:
+        after = text[len(cue):]
+        if not text.startswith(cue) or len(_plain(after)) < 2 or after[:1] in _PUNCT:
+            continue
+        if not (_KANJI.match(after) or after.startswith(OPENERS)):
+            continue
+        n, k = 0, []
+        for i in idx:                                   # 「はい」をちょうど覆う語だけを外す(語が「はい今日」のようにまたがるなら外さない)
+            if n >= len(cue):
+                break
+            n += len(ws[i]["w"])
+            k.append(i)
+        if n == len(cue):
+            for i in k:
+                ws[i]["drop"] = True
+        return
+
+
 def clean_words(words):
     """発話(語のリスト)から、字幕に出さない語に drop=True を付けた新しいリストを返す。
     発話ごと出さないときは None。戻り値: (語のリスト or None, 理由)"""
@@ -87,6 +116,7 @@ def clean_words(words):
                 w["drop"] = True
             continue
         leading = False
+    _drop_bare_leading_cue(ws)
     rest = "".join(w["w"] for w in ws if not w.get("drop"))
     if not _plain(rest):
         return None, "言い淀みだけ"

@@ -31,7 +31,7 @@ def test_fillers_and_leading_cue_are_removed_but_content_words_stay():
     assert _text(C.clean_words(_w("あ", "の、", "今", "日"))[0]) == "今日"
     assert _text(C.clean_words(_w("あ", "の", "動", "画"))[0]) == "あの動画"        # 句読点の無い「あの」は指示語として残す
     assert _text(C.clean_words(_w("は", "い、", "二", "千", "年、"))[0]) == "二千年、"   # 頭の「はい、」は出さない
-    assert _text(C.clean_words(_w("は", "い", "堂", "川", "で", "す。"))[0]) == "はい堂川です。"   # 区切りが無ければ残す
+    assert _text(C.clean_words(_w("は", "い", "堂", "川", "で", "す。"))[0]) == "堂川です。"     # 区切りが無くても、漢字が続けば合図(Q-30)
     assert _text(C.clean_words(_w("う", "ー", "ん、", "そ", "う", "だ", "ね。"))[0]) == "そうだね。"
     assert _text(C.clean_words(_w("う", "ま", "く", "い", "っ", "た"))[0]) == "うまくいった"      # 1 文字の「う」「ま」は語の一部
 
@@ -115,13 +115,29 @@ def _pieces(t):
 
 
 def test_inner_breaks_in_long_hiragana_phrases():
-    """Q-28: ひらがなの多い文字起こしで BudouX が区切らない長い文節の中にも、区切りの候補を足す"""
-    p = _pieces("ほんとにおいしくてまたきたいと思いました")
-    assert "おいしくて" in p and "またきたいと" in p                           # 「〜て」の後
-    p = _pieces("駅前の新しいカフェにいってきましたてん内はとても明るくてまどからの景色もすばらしかったですケーキも")
-    assert "いってきました" in p and "すばらしかったです" in p and "明るくて" in p   # 言い終わり・「〜て」の後
-    assert "えっと/これから/みんなで/ごはんを/たべに/いこうと/おもってます" == "/".join(_pieces("えっとこれからみんなでごはんをたべにいこうとおもってます"))
+    """Q-28: ひらがなの多い文字起こしで BudouX が区切らない長い文節の中にも、区切りの候補を足す。
+    BudouX の版で文節の分け方が少し変わる(CI では「また/きたいと」)ため、区切りの位置があるかだけを見る"""
+    def has_break_after(t, *heads):
+        pos = {p for p, _ in subtitles.allowed_breaks(t)}
+        return all(t.index(h) + len(h) in pos for h in heads)
+    assert has_break_after("ほんとにおいしくてまたきたいと思いました", "おいしくて")                 # 「〜て」の後
+    assert has_break_after("駅前の新しいカフェにいってきましたてん内はとても明るくてまどからの景色もすばらしかったですケーキも",
+                           "いってきました", "すばらしかったです", "明るくて")                    # 言い終わり・「〜て」の後
+    assert has_break_after("えっとこれからみんなでごはんをたべにいこうとおもってます", "ごはんを", "いこうと")
+    assert subtitles.inner_breaks("おいしくてまたきたいと") == [5]
+    assert subtitles.inner_breaks("いこうとおもってます") == [4]                                # 「おもって/ます」は分けない
     # 補助の言葉は分けない(〜ている・〜てた・〜てて・〜でした・〜ですね)
     for t in ("おもっていました", "まってていいですか", "たのしかったですねまた", "そこでしたけど"):
         cut = "/".join(t[a:b] for a, b in zip([0] + subtitles.inner_breaks(t), subtitles.inner_breaks(t) + [len(t)]))
         assert all(x not in cut for x in ("て/い", "て/て", "で/し", "す/ね", "た/け")), cut
+
+
+def test_bare_leading_hai_is_removed_only_before_a_new_phrase():
+    """Q-30: ReazonSpeech は頭の「はい」に読点を付けないことが多い(SYN-2「はいきょうは」、IMG_4217「はい堂川さんです」)"""
+    assert _text(C.clean_words(_w(*"はいきょうは友達と")) [0]) == "きょうは友達と"
+    assert _text(C.clean_words(_w(*"はい今日は")) [0]) == "今日は"
+    assert _text(C.clean_words(_w(*"はいってきました")) [0]) == "はいってきました"       # 動詞の「はいる」は残す
+    assert _text(C.clean_words(_w(*"はいたつです")) [0]) == "はいたつです"
+    assert _text(C.clean_words(_w("はい今日", "は")) [0]) == "はい今日は"                # 語の境目が合わなければ外さない
+    assert _text(C.clean_words(_w(*"じゃあこれで")) [0]) == "これで"
+    assert _text(C.clean_words(_w(*"はい。")) [0]) is None
