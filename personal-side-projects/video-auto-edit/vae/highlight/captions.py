@@ -14,7 +14,8 @@
    の順で長くする。それでも足りないのは、話す速さそのものが 8 字/秒を超えるとき(間が無い)。そのときは言葉を削らずに
    そのまま出し、数だけ記録する(要約すると話した内容と変わるため)
 4. 日付・時刻・数量の漢数字は算用数字にする(「二千二十六年十一月一日」→「2026年11月1日」。読みやすく、字数も減る)。
-   「一緒」「一人」「十分(じゅうぶん)」「一時間」「万一」のような語は変えない(2 文字以上の数、または年・月・時に続く数だけ)
+   2 文字以上の数と、日付・時刻の 1 文字の数(「三月三日」「九時から十時」「三分後」)を変える(Q-31 で揃えた)。
+   「一緒」「一人」「十分(じゅうぶん)」「一時的」「万一」「七五三」「十二分に」「十八番」と分数(「二十分の一」)は変えない
 """
 import re
 
@@ -28,7 +29,10 @@ MIN_DUR = 0.8
 GAP = 0.02
 _PUNCT = "、。,，.!?！？…"
 _INTERJ = {fillers.canon(x)[0] for x in ("はい", "じゃあ", "じゃ", "では", "よし", "さて", "おっけー", "オッケー", "ok", "うん", "ええ",
-                                         "おお", "わあ", "へえ", "ほう", "ほら", "あれ", "おー", "わー")}
+                                         "おお", "わあ", "へえ", "ほう", "ほら", "おー", "わー")}
+# 「あれ、取って。」の「あれ」は指示語(物を指す)なので合図に入れない(Q-31)。「はい、チーズ」「はい、ポーズ」は決まった掛け声で、
+# 「はい」を外すと意味が変わるので残す
+_CUE_SET_PHRASES = {fillers.canon(x)[0] for x in ("チーズ", "ポーズ")}
 _MEMO = re.compile(r"^(?:これ|今)?(?:撮れて(?:る|ます|いる)|回って(?:る|ます)|録画(?:開始|中|して(?:る|ます))?|録れて(?:る|ます)|"
                    r"テスト|てすと|マイクテスト)(?:か|かな|よね|よな|ね|な)?$")
 
@@ -98,20 +102,60 @@ def _drop_bare_leading_cue(ws):
         return
 
 
+LONG_SEC = 0.35          # 発話の頭の「えと」を言い淀みとみなす伸ばしの長さ(fillers の long_dur と同じ)
+PAUSE_SEC = 0.1          # 同じく、後ろの間
+
+
+def _marked_filler_spelling(text):
+    """「えっと」「ええと」「えーと」のように、促音・長音・母音の重なりで書かれた言い淀み(語の一部になることがほぼ無い形)"""
+    t = fillers.to_hira(_plain(text))
+    return bool(re.search(r"[っー〜～]", t)) or len(t) > len(fillers.canon(text)[0])
+
+
+def _filler_drops(ws):
+    """句読点の無い言い淀みのうち、字幕から外す語の番号(Q-25、Q-31 で条件を直した)。
+    - 2 文字以上の言い淀みだけを使う(文字単位の文字起こしでは「え」「ま」が語の一部のことが多いため)
+    - 判定が「削除」でも、理由が「次も言い淀み」だけで、その次の候補が「残す」なら外さない
+      (「えとうさん」の「う」は語の一部。「えと」+「う」を言い淀みの連続とみなすと「江藤」が消える)
+    - 発話の頭の「えと」は、後ろに句読点・0.1 秒以上の間・伸ばしがあるか、「えっと」「ええと」の書き方か、
+      すぐ後ろが漢字(「えと今日は」。「えと」で始まる語なら、かなのまま続く)のときだけ外す
+      (「エトセトラ」「エトワール」「えとうさん」「えとは(干支は)」は残す)"""
+    _, cands = fillers.detect(ws)
+    by_i0 = {cd["i0"]: cd for cd in cands}
+    out = set()
+    for cd in cands:
+        if len(cd["key"]) < 2:
+            continue
+        i0, i1 = cd["i0"], cd["i1"]
+        if cd["decision"] == "削除":
+            nxt = by_i0.get(i1 + 1)
+            only_chain = cd["reason"] == "次も言い淀み"
+            if not (only_chain and (nxt is None or nxt["decision"] != "削除")):
+                out.update(range(i0, i1 + 1))
+            continue
+        if cd["kind"] == "always" and i0 == 0:
+            gap = ws[i1 + 1]["s"] - ws[i1]["e"] if i1 + 1 < len(ws) else None
+            stretched = cd["e"] - cd["s"] >= LONG_SEC
+            next_kanji = i1 + 1 < len(ws) and _KANJI.match(ws[i1 + 1]["w"]) is not None
+            if (cd["text"].strip()[-1:] in _PUNCT or gap is None or gap >= PAUSE_SEC or stretched
+                    or _marked_filler_spelling(cd["text"]) or next_kanji):
+                out.update(range(i0, i1 + 1))
+    return out
+
+
 def clean_words(words):
     """発話(語のリスト)から、字幕に出さない語に drop=True を付けた新しいリストを返す。
     発話ごと出さないときは None。戻り値: (語のリスト or None, 理由)"""
     ws = [dict(w) for w in words]
-    _, cands = fillers.detect(ws)                    # 句読点の無い言い淀み(「えっと十四時…」)。2 文字以上の言い淀みだけ使う
-    for cd in cands:                                 # (文字単位の文字起こしでは「え」「ま」が語の一部のことが多いため)
-        if len(cd["key"]) >= 2 and (cd["decision"] == "削除" or (cd["kind"] == "always" and cd["i0"] == 0)):   # 発話の頭の「えっと」も外す
-            for w in ws[cd["i0"]:cd["i1"] + 1]:
-                w["drop"] = True
+    for i in _filler_drops(ws):                      # 句読点の無い言い淀み(「えっと十四時…」)
+        ws[i]["drop"] = True
     ph = phrases(ws)
     leading = True
     for i0, i1 in ph:
         text = "".join(w["w"] for w in ws[i0:i1 + 1])
-        if _is_filler(text) or (leading and _is_interjection(text) and i1 < len(ws) - 1):
+        nxt = next(("".join(w["w"] for w in ws[j0:j1 + 1]) for j0, j1 in ph if j0 == i1 + 1), "")
+        set_phrase = fillers.canon(re.sub(r"[!?！？。、…\s]+$", "", nxt))[0] in _CUE_SET_PHRASES
+        if _is_filler(text) or (leading and _is_interjection(text) and i1 < len(ws) - 1 and not set_phrase):
             for w in ws[i0:i1 + 1]:
                 w["drop"] = True
             continue
@@ -209,26 +253,59 @@ def _fmt(v):
     return f"{v // 10000}万" if v >= 10000 and v % 10000 == 0 else str(v)
 
 
+_NUMCH = "〇零一二三四五六七八九十百千万"
+# 数に見えるが数ではない言い方(じゅうにぶん・おはこ)。直前が変換した時刻(「十時十二分に」)なら数として変換する
+_IDIOMS = (re.compile(r"十二分(?=[にな])"), re.compile(r"十八番(?!目|線|ホーム|乗り場|出口|窓口)"))
+_DURATION_AFTER = ("間", "後", "前", "ほど", "くらい", "ぐらい", "以内", "以上", "まで", "から", "経", "待", "弱", "強")
+
+
+def _single_ok(v, counter, before, after):
+    """1 文字の数(一〜十)を、日付・時刻として変換するか(Q-31)。
+    - 月: 二月〜十月。「一月」は後ろに日付が続くときだけ(「ひとつき」と読む場合があるため)
+    - 時: 二時〜十時。「一時」は「一時半」「一時十分」「午後一時」のときだけ(「一時的」「一時停止」は残す)。「〜時間」はすべて
+    - 分: 後ろが「後・前・間・くらい・まで」など時間の長さを表す言葉のときだけ(「十分です(じゅうぶん)」「五分五分」「二分する」は残す)
+    - 秒: すべて
+    - 日・人・回などほかの数え方の 1 文字は漢字のまま(「一日中」「三日月」「一人」「一回」)"""
+    if counter == "月":
+        return v >= 2 or re.match(f"[{_NUMCH}]+日", after) is not None
+    if counter == "時":
+        if after.startswith("間"):
+            return True
+        if after.startswith(("代", "的", "停止", "中")):
+            return False
+        return v >= 2 or after.startswith("半") or re.match(f"[{_NUMCH}]+分", after) is not None or before.endswith(("午前", "午後"))
+    if counter == "分":
+        return after.startswith(_DURATION_AFTER)
+    return counter == "秒"
+
+
 def numerals_in(text):
-    """変換する範囲: [(始まり, 終わり, 算用数字)]。2 文字以上の数と、年・月・時に続く 1 文字の数だけ
-    (「一緒」「一人」「十分(じゅうぶん)」「一時間」はそのまま)"""
+    """変換する範囲: [(始まり, 終わり, 算用数字)]。2 文字以上の数と、日付・時刻の 1 文字の数(_single_ok)、
+    変換した年・月・時に続く 1 文字の数(「十一月一日」「十四時十分」)。分数(「二十分の一」)と _IDIOMS は変えない"""
     out, chained_until = [], -1
     for m in _NUM.finditer(text):
-        n = m.group(1)
+        n, counter = m.group(1), m.group(2)
         v = kanji_number(n)
         if v is None:
             continue
-        if len(n) == 1 and m.start() != chained_until:
+        after = text[m.end() + len(counter):]
+        chained = m.start() == chained_until
+        if counter == "分" and re.match(f"の[{_NUMCH}]", after):          # 分数(「二十分の一」「三分の二」)
+            continue
+        if not chained and any(p.match(text, m.start()) for p in _IDIOMS):
+            continue
+        if len(n) == 1 and not chained and not _single_ok(v, counter, text[:m.start()], after):
             continue
         out.append((m.start(), m.end(), _fmt(v)))
-        if m.group(2) in _CHAIN:
-            chained_until = m.end() + len(m.group(2))
+        if counter in _CHAIN:
+            chained_until = m.end() + len(counter)
     return out
 
 
 def arabic_numerals(words):
     """語のリストの漢数字(日付・時刻・数量)を算用数字にした新しいリスト。数が語をまたぐときは、最初の語に数を入れ、
-    残りの語から数の部分を除く(時刻は最初の語の始まり〜最後の語の終わり)"""
+    残りの語から数の部分を除く(時刻は最初の語の始まり〜最後の語の終わり)。
+    後ろの数から順に直し、直した後の語から切り出す(1 つの語に数が複数あっても、すべて直す。Q-31)"""
     ws = [dict(w) for w in words]
     text, starts = "", []
     for w in ws:
@@ -240,7 +317,7 @@ def arabic_numerals(words):
             continue
         i0, i1 = idx[0], idx[-1]
         for i in idx:
-            o, t = starts[i], words[i]["w"]
+            o, t = starts[i], ws[i]["w"]                 # 位置 b より前の部分は、まだ直していない元の文字のまま
             keep_l = t[:max(0, a - o)] if i == i0 else ""
             keep_r = t[max(0, b - o):] if i == i1 else ""
             ws[i]["w"] = keep_l + (rep if i == i0 else "") + keep_r

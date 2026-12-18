@@ -91,7 +91,8 @@ def test_dates_and_times_become_arabic_numerals():
 
 
 def test_words_that_only_look_like_numbers_stay():
-    for t in ("一緒に", "一人で一時間", "十分です", "万一の時", "七五三の日", "一日中", "五人で"):
+    for t in ("一緒に", "一人で", "十分です", "万一の時", "七五三の日", "一日中", "五人で", "一時的に", "一時停止", "三日月",
+              "五分五分", "二分する", "一月に"):
         assert _conv(t) == t
 
 
@@ -141,3 +142,61 @@ def test_bare_leading_hai_is_removed_only_before_a_new_phrase():
     assert _text(C.clean_words(_w("はい今日", "は")) [0]) == "はい今日は"                # 語の境目が合わなければ外さない
     assert _text(C.clean_words(_w(*"じゃあこれで")) [0]) == "これで"
     assert _text(C.clean_words(_w(*"はい。")) [0]) is None
+
+
+# ───────── Q-31: 独立 QA の指摘(ad1e9be)の回帰テスト
+
+def test_leading_eto_that_starts_a_real_word_stays():
+    """E1: 発話の頭の「えと」を、言い淀みの検出が残すと判断しても外していた(「えとうさんが来た」→「うさんが来た」)"""
+    for t in ("えとうさんが来た", "エトセトラだね", "エトワール", "えとは何"):
+        assert _text(C.clean_words(_w(*t))[0]) == t
+    assert _text(C.clean_words(_w(*"それはえとうさんが"))[0]) == "それはえとうさんが"     # 語の途中の「えと」+「う」も残す
+
+
+def test_leading_eto_filler_is_still_removed():
+    assert _text(C.clean_words(_w(*"えと、今日は"))[0]) == "今日は"                       # 句読点
+    assert _text(C.clean_words(_w(*"えっと今日は"))[0]) == "今日は"                       # 「えっと」「ええと」「えーと」の書き方
+    assert _text(C.clean_words(_w(*"ええとそうだね"))[0]) == "そうだね"
+    assert _text(C.clean_words(_w(*"えーとそうだね"))[0]) == "そうだね"
+    assert _text(C.clean_words(_w(*"えと今日は"))[0]) == "今日は"                         # すぐ後ろが漢字
+    ws = _w("え", "と") + _w(*"そうだね", t0=0.35)                                          # 後ろに 0.15 秒の間
+    assert _text(C.clean_words(ws)[0]) == "そうだね"
+    ws = [{"s": 0.0, "e": 0.1, "w": "え"}, {"s": 0.1, "e": 0.5, "w": "と"}] + _w(*"そうだね", t0=0.5)   # 「と」を伸ばす
+    assert _text(C.clean_words(ws)[0]) == "そうだね"
+
+
+def test_every_numeral_in_one_word_token_is_converted():
+    """E2: 1 つの語に数が複数あると、最後の数しか直らなかった(Whisper は語単位)"""
+    ws = C.arabic_numerals([{"s": 0.0, "e": 2.0, "w": "二千二十六年十一月一日"}])
+    assert [w["w"] for w in ws] == ["2026年11月1日"]
+    ws = C.arabic_numerals([{"s": 0.0, "e": 1.0, "w": "十四時"}, {"s": 1.0, "e": 2.0, "w": "十分から十五時三十分"}])
+    assert "".join(w["w"] for w in ws) == "14時10分から15時30分"
+
+
+def test_idioms_and_fractions_are_not_numbers():
+    """E3: 「十二分に(じゅうにぶん)」「十八番(おはこ)」「二十分の一」を変えていた"""
+    assert _conv("十二分に楽しんだ") == "十二分に楽しんだ"
+    assert _conv("私の十八番です") == "私の十八番です"
+    assert _conv("二十分の一") == "二十分の一" and _conv("三分の二") == "三分の二"
+    assert _conv("二十分の休憩") == "20分の休憩"                                           # 分数でなければ時間
+    assert _conv("十時十二分に集合") == "10時12分に集合"                                   # 時刻の続きなら数
+    assert _conv("十八番線のホーム") == "18番線のホーム"
+
+
+def test_dates_and_times_use_one_style():
+    """E4: 1 文字の数だけ漢字のまま残り、同じ文の中で書き方が混ざっていた(「三月三日」は漢字、「十二月二十五日」は数字)"""
+    assert _conv("三月三日と十二月二十五日") == "3月3日と12月25日"
+    assert _conv("三月十五日") == "3月15日"
+    assert _conv("九時から十時まで") == "9時から10時まで"
+    assert _conv("十一時から十二時まで") == "11時から12時まで"
+    assert _conv("一月一日の午後一時半") == "1月1日の午後1時半"
+    assert _conv("一時間から二時間") == "1時間から2時間"                                   # 「〜時間」は 1 でも揃える
+    assert _conv("三分後に十分くらい") == "3分後に10分くらい"                             # 時間の長さを表す言葉が続く「分」
+    assert _conv("十分です") == "十分です" and _conv("一時的に") == "一時的に"
+
+
+def test_leading_words_with_meaning_stay():
+    """E5: 頭の合図を外す規則で意味が変わっていた(「はい、チーズ！」→「チーズ！」、「あれ、取って。」→「取って。」)"""
+    assert _text(C.clean_words(_w("は", "い、", "チ", "ー", "ズ", "！"))[0]) == "はい、チーズ！"
+    assert _text(C.clean_words(_w("あ", "れ、", "取", "っ", "て。"))[0]) == "あれ、取って。"
+    assert _text(C.clean_words(_w("は", "い、", "今", "日", "は"))[0]) == "今日は"            # ほかの「はい、」は今まで通り外す

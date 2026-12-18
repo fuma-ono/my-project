@@ -181,8 +181,16 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 2. **繰り返し**(`render.dedupe_repeats`): 句読点・空白を除いて 3〜12 文字の言い回しが直後に繰り返されたら前のコピーを外す(語の境目が合うときだけ、最大 4 回)
 3. **言い淀み・合図・メモ**(`captions.clean_words`、Q-25): 句読点で区切った句が言い淀みだけなら外す。発話の頭の合図(はい・じゃあ・よし など)の句は外す。
    発話全体が合図・相づちだけ、または撮影の確認(「撮れてる？」「テスト」)なら発話ごと出さない。句読点の無い言い淀みは 2 文字以上のものだけ
+   合図の一覧(`_INTERJ`): はい・じゃあ・じゃ・では・よし・さて・おっけー・ok・うん・ええ・おお・わあ・へえ・ほう・ほら・おー・わー(「あれ」は指示語なので入れない、Q-31)。
+   後ろの句が「チーズ」「ポーズ」なら頭の「はい、」は外さない(`_CUE_SET_PHRASES`、Q-31)。
+   句読点の無い言い淀み(`_filler_drops`、Q-31): `fillers.detect` の判定が「削除」の候補を外す。ただし理由が「次も言い淀み」だけで、次の候補が「残す」なら外さない。
+   判定が「残す」でも、発話の頭の「えと」(kind always)は、後ろに句読点・0.1 秒以上の間・全体で 0.35 秒以上の伸ばしがあるか、書き方に「っ・ー・〜」か母音の重なり(ええと)があるか、すぐ後ろの語が漢字のときだけ外す
    句読点の無い発話の頭の「はい」「じゃあ」は、後ろが漢字か `OPENERS`(きょう・こちら・これ・それ・この・その・では・じゃあ・みなさん・どうも・いま・さて・ここ・まず)で始まり、語の境目が合うときだけ外す(Q-30、`_drop_bare_leading_cue`)
-4. **漢数字**(`captions.arabic_numerals`、Q-27): 2 文字以上の数、または年・月・時に続く 1 文字の数だけ算用数字に。「一緒」「十分」「一時間」「万一」「七五三」は変えない
+4. **漢数字**(`captions.arabic_numerals`、Q-27・Q-31): 後ろの数から順に、直した後の語から切り出す(1 語に数が複数あってもすべて直す)。変えるのは
+   ①2 文字以上の数 ②変換した年・月・時のすぐ後の 1 文字の数(「十一月一日」「十四時十分」) ③日付・時刻の 1 文字の数(`_single_ok`):
+   月 = 二〜十(一は後ろに「数+日」が続くとき)、時 = 後ろが「間」ならすべて・「代/的/停止/中」なら変えない・二〜十・一は後ろが「半」か「数+分」か前が「午前/午後」のとき、
+   分 = 後ろが `_DURATION_AFTER`(間・後・前・ほど・くらい・ぐらい・以内・以上・まで・から・経・待・弱・強)のとき、秒 = すべて。
+   変えないもの: 分数(「分の」+数)、②でない「十二分(に|な)」「十八番」(後ろが 目・線・ホーム・乗り場・出口・窓口 なら変える)、日・人・回など他の 1 文字(「一緒」「一人」「十分です」「一日中」「三日月」「万一」「七五三」「五分五分」「二分する」「一時的」)
 5. **表示の分け方**(`subtitles.build_events`): 文末記号(。？！?!)で文に分ける。1 行 16 文字まで(`captions.LINE_CHARS`、末尾の句読点は数えない)かつ画面の幅(幅 − 左右 6%)に収める。1 回の表示は 2 行まで
    - 表示単位(`split_units`、動的計画法): 優先順位は ①表示の回数が少ない ②読点の直後以外で分ける回数が少ない ③最も長い単位が短い
    - 2 行への分け方(`split_lines`): 両方の行が収まる候補のうち、|行1 − 行2| の文字数 −(読点の直後なら 4)が最小
@@ -195,7 +203,7 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 
 テスト: `test_subtitles_only_for_confident_sentences`、`test_last_word_past_clip_end_is_kept`、`test_dedupe_repeats_removes_stutter_but_keeps_short_words`、
 `test_fillers_and_leading_cue_are_removed_but_content_words_stay`、`test_bare_leading_hai_is_removed_only_before_a_new_phrase`、`test_memo_like_utterances_are_skipped`、`test_dates_and_times_become_arabic_numerals`、
-`test_words_that_only_look_like_numbers_stay`、`test_long_sentence_is_split_into_short_displays`、`test_line_break_does_not_split_toiu`、
+`test_words_that_only_look_like_numbers_stay`、`test_leading_eto_that_starts_a_real_word_stays`、`test_leading_eto_filler_is_still_removed`、`test_every_numeral_in_one_word_token_is_converted`、`test_idioms_and_fractions_are_not_numbers`、`test_dates_and_times_use_one_style`、`test_leading_words_with_meaning_stay`、`test_long_sentence_is_split_into_short_displays`、`test_line_break_does_not_split_toiu`、
 `test_inner_breaks_in_long_hiragana_phrases`、`test_fast_subtitle_is_extended_into_free_time`、`test_fast_subtitle_borrows_from_a_slow_neighbour`、
 `test_fast_subtitle_does_not_cross_the_cut`、`test_ac_s2_no_break_inside_numbers`、`test_ac_s5_lines_fit_screen_width`
 
@@ -205,11 +213,12 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 
 ## 10. 冒頭のタイトル(`vae/highlight/title.py`、Q-26)
 
-- 撮影日は動画のメタデータだけ(`com.apple.quicktime.creationdate` の日付部分を優先、無ければ `creation_time`(UTC)を端末の時刻に。2000 年より前は無視)。更新日時・位置情報・名前は使わない。わからなければ出さない
+- 撮影日は動画のメタデータだけ(`com.apple.quicktime.creationdate` の書いてある時差での日付を優先、無ければ `creation_time` を、時差が書いてあればその日付、UTC なら `DEFAULT_TZ`(既定 Asia/Tokyo、環境変数 `VAE_CAPTURE_TZ`)の日付に(Q-31)。2000 年より前は無視)。更新日時・位置情報・名前は使わない。わからなければ出さない
+  - 端末では: AVAsset のメタデータ `com.apple.quicktime.creationdate`(撮影地の時差つき)の日付を優先する。無い場合だけ、絶対時刻(PHAsset の `creationDate` など)を端末の現在の TimeZone で日付にする
 - 日付は**採用した区間の動画だけ**から。Vlog: 「2026.11.01 SUN」(複数日は「2026.10.02 – 10.05」)、左下(左右の余白 幅の 6%、下 高さの 20%)、文字は短辺の 7.5%、曜日は半分の大きさ、0.3 秒から 3.0 秒間、フェード 0.3/0.4 秒。
   シネマ: 「2026 . 10 . 04」、下寄りの中央(下 高さの 30%)、短辺の 5.5%、字間は文字の大きさ × 0.35、縁取りは文字の大きさ × 0.08、0.5 秒から 3.5 秒間、フェード 0.8/0.8 秒。どちらも始まりは全体の 10% まで、終わりは 60% まで。SNS は出さない
 
-テスト: `test_capture_date_from_metadata_only`、`test_plan_title_uses_only_used_clips_and_skips_sns`、`test_title_ass_fades_and_stays_in_the_opening`、`test_title_text_per_style`
+テスト: `test_capture_date_from_metadata_only`、`test_capture_date_uses_japan_time_for_utc_creation_time`、`test_capture_date_prefers_the_offset_written_by_the_camera`、`test_parse_metadata_times`、`test_plan_title_uses_only_used_clips_and_skips_sns`、`test_title_ass_fades_and_stays_in_the_opening`、`test_title_text_per_style`
 
 ## 11. CLIP に頼っている判断と、端末での扱い
 

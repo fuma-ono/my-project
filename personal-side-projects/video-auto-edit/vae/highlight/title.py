@@ -2,13 +2,14 @@
 
 使うのは撮影日だけ。場所(位置情報)・人の名前・ファイル名など、ほかの個人の情報は使わない。
 撮影日は動画のメタデータから読む。iPhone の com.apple.quicktime.creationdate(時差つき)を優先し、
-無ければ creation_time(UTC)をこの端末の時刻に直す。ファイルの更新日時は撮影日ではない(コピー・ダウンロードで変わる)ので使わず、
+無ければ creation_time(UTC)を DEFAULT_TZ(既定 Asia/Tokyo、環境変数 VAE_CAPTURE_TZ)の日付に直す。ファイルの更新日時は撮影日ではない(コピー・ダウンロードで変わる)ので使わず、
 撮影日がわからなければタイトルを出さない。
 見た目は編集スタイルごと: Vlog = 左下に日付と曜日、シネマ = 下寄りの中央に字間を空けた日付をゆっくり出す、SNS = 出さない(最初の 1 秒で掴むため)。
 """
 import datetime
 import json
 import os
+import re
 
 from .. import proc
 
@@ -25,30 +26,71 @@ LOOKS = {
 FONT = "Noto Sans CJK JP"
 
 
-def capture_date(path):
-    """撮影日(datetime.date)。わからなければ None"""
+# 時差の無い撮影時刻(creation_time は UTC)を日付にするときの時間帯。日本向けのアプリなので東京を既定にし、環境変数で変えられる。
+# サーバーの時間帯(多くは UTC)で日付にすると、日本の 0〜9 時に撮った動画が前の日になる(Q-31)
+DEFAULT_TZ = os.environ.get("VAE_CAPTURE_TZ", "Asia/Tokyo")
+
+
+def _zone(name):
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(name)
+    except Exception:                                            # 時間帯のデータが無い環境。東京は夏時間が無いので +9 時間で同じ
+        if name == "Asia/Tokyo":
+            return datetime.timezone(datetime.timedelta(hours=9))
+        raise
+
+
+def _parse(v):
+    """メタデータの時刻(「2026-11-01T05:29:29.000000Z」「2026-11-01T14:29:29+0900」)→ datetime(時差つき)。読めなければ None"""
+    v = v.strip()
+    m = re.match(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?\s*(Z|[+-]\d{2}:?\d{2})?$", v)
+    if not m:
+        return None
+    off = m.group(3)
+    try:
+        dt = datetime.datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}")
+    except ValueError:
+        return None
+    if off and off != "Z":
+        sign = 1 if off[0] == "+" else -1
+        hh, mm = int(off[1:3]), int(off[-2:])
+        return dt.replace(tzinfo=datetime.timezone(sign * datetime.timedelta(hours=hh, minutes=mm)))
+    return dt.replace(tzinfo=datetime.timezone.utc) if off == "Z" else dt   # 時差の書いてない時刻は naive のまま返す
+
+
+def capture_date(path, tz=None):
+    """撮影日(datetime.date)。わからなければ None。
+    1. com.apple.quicktime.creationdate(iPhone。撮った場所の時刻と時差) → その時刻の日付をそのまま使う
+    2. creation_time: 時差が書いてあれば(UTC 以外)その時刻の日付。UTC(Z)か時差の無い時刻なら、tz(既定 DEFAULT_TZ)の日付にする"""
     try:
         j = json.loads(proc.run_text(["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags", "-of", "json", path]))
     except Exception:
         return None
+    zone = _zone(tz or DEFAULT_TZ)
     tags = [j.get("format", {}).get("tags", {})] + [s.get("tags", {}) for s in j.get("streams", [])]
     for t in tags:                                               # 撮影した場所の時刻(時差つき)。日付の部分をそのまま使う
         v = t.get("com.apple.quicktime.creationdate")
         if v and len(v) >= 10:
+            dt = _parse(v)
+            if dt is not None and dt.year >= 2000:
+                return dt.date()
             try:
-                return datetime.date.fromisoformat(v[:10])
+                d = datetime.date.fromisoformat(v[:10])
+                if d.year >= 2000:
+                    return d
             except ValueError:
                 pass
     for t in tags:
         v = t.get("creation_time")
-        if v and len(v) >= 19:
-            try:
-                utc = datetime.datetime.strptime(v[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
-            except ValueError:
-                continue
-            if utc.year < 2000:                                  # 時計が初期値のままの機器(1970 年・1904 年)
-                continue
-            return datetime.date.fromtimestamp(utc.timestamp())   # この端末の時刻の日付
+        dt = _parse(v) if v else None
+        if dt is None or dt.year < 2000:                         # 時計が初期値のままの機器(1970 年・1904 年)
+            continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)        # MP4 の creation_time は UTC と決まっている
+        if dt.utcoffset() == datetime.timedelta(0):
+            dt = dt.astimezone(zone)
+        return dt.date()
     return None
 
 
