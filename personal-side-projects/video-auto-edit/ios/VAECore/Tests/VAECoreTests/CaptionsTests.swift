@@ -3,7 +3,9 @@ import XCTest
 
 /// Python の tests/test_captions.py・test_title.py と同じ確認(Q-25・Q-26・Q-27)
 final class CaptionsTests: XCTestCase {
-    func w(_ parts: String..., t0: Double = 0, d: Double = 0.1) -> [TranscriptWord] {
+    func w(_ parts: String..., t0: Double = 0, d: Double = 0.1) -> [TranscriptWord] { w(parts, t0: t0, d: d) }
+
+    func w(_ parts: [String], t0: Double = 0, d: Double = 0.1) -> [TranscriptWord] {
         var out: [TranscriptWord] = []
         var t = t0
         for p in parts {
@@ -32,9 +34,22 @@ final class CaptionsTests: XCTestCase {
         XCTAssertEqual(text(Captions.cleanWords(w("あ", "の、", "今", "日")).words), "今日")
         XCTAssertEqual(text(Captions.cleanWords(w("あ", "の", "動", "画")).words), "あの動画")
         XCTAssertEqual(text(Captions.cleanWords(w("は", "い、", "二", "千", "年、")).words), "二千年、")
-        XCTAssertEqual(text(Captions.cleanWords(w("は", "い", "堂", "川", "で", "す。")).words), "はい堂川です。")
+        XCTAssertEqual(text(Captions.cleanWords(w("は", "い", "堂", "川", "で", "す。")).words), "堂川です。")   // 区切りが無くても、漢字が続けば合図(Q-30)
         XCTAssertEqual(text(Captions.cleanWords(w("う", "ー", "ん、", "そ", "う", "だ", "ね。")).words), "そうだね。")
         XCTAssertEqual(text(Captions.cleanWords(w("う", "ま", "く", "い", "っ", "た")).words), "うまくいった")
+    }
+
+    /// Q-30: 音声認識は頭の「はい」に読点を付けないことが多い(「はいきょうは」「はい堂川さんです」)。Python の
+    /// test_bare_leading_hai_is_removed_only_before_a_new_phrase と同じ確認
+    func testBareLeadingHaiIsRemovedOnlyBeforeANewPhrase() {
+        func chars(_ t: String) -> [TranscriptWord] { w(Array(t).map(String.init)) }
+        XCTAssertEqual(text(Captions.cleanWords(chars("はいきょうは友達と")).words), "きょうは友達と")
+        XCTAssertEqual(text(Captions.cleanWords(chars("はい今日は")).words), "今日は")
+        XCTAssertEqual(text(Captions.cleanWords(chars("はいってきました")).words), "はいってきました")    // 動詞の「はいる」は残す
+        XCTAssertEqual(text(Captions.cleanWords(chars("はいたつです")).words), "はいたつです")
+        XCTAssertEqual(text(Captions.cleanWords(w("はい今日", "は")).words), "はい今日は")           // 語の境目が合わなければ外さない
+        XCTAssertEqual(text(Captions.cleanWords(chars("じゃあこれで")).words), "これで")
+        XCTAssertNil(Captions.cleanWords(chars("はい。")).words)
     }
 
     func testLeadingEtoWithoutPunctuationIsRemoved() {
@@ -102,6 +117,50 @@ final class CaptionsTests: XCTestCase {
         XCTAssertFalse(dpos.contains { $0 > s0 && $0 < s1 }, "\(dpos)")                 // 日付の中では区切らない
     }
 
+    /// Q-28: ひらがなの多い文字起こしの長い文節の中にも、区切りの候補を足す(Python の test_inner_breaks_in_long_hiragana_phrases と同じ確認)
+    func testInnerBreaksInLongHiraganaPhrases() {
+        let layout = SubtitleLayout(measure: SubtitleLayout.approxMeasure(fontSize: 54), maxWidth: 100_000, maxLineChars: nil)
+        func hasBreakAfter(_ t: String, _ heads: String...) -> Bool {
+            let pos = Set(layout.allowedBreaks(t).map { $0.pos })
+            let a = Array(t)
+            return heads.allSatisfy { h in
+                let hc = Array(h)
+                guard let i = (0...(a.count - hc.count)).first(where: { Array(a[$0..<($0 + hc.count)]) == hc }) else { return false }
+                return pos.contains(i + hc.count)
+            }
+        }
+        XCTAssertTrue(hasBreakAfter("ほんとにおいしくてまたきたいと思いました", "おいしくて"))                     // 「〜て」の後
+        XCTAssertTrue(hasBreakAfter("駅前の新しいカフェにいってきましたてん内はとても明るくてまどからの景色もすばらしかったですケーキも",
+                                    "いってきました", "すばらしかったです", "明るくて"))                        // 言い終わり・「〜て」の後
+        XCTAssertTrue(hasBreakAfter("えっとこれからみんなでごはんをたべにいこうとおもってます", "ごはんを", "いこうと"))
+        XCTAssertEqual(SubtitleLayout.innerBreaks("おいしくてまたきたいと"), [5])
+        XCTAssertEqual(SubtitleLayout.innerBreaks("いこうとおもってます"), [4])                         // 「おもって/ます」は分けない
+        XCTAssertEqual(SubtitleLayout.innerBreaks("いいなおしたりすこし"), [7])                          // 「〜たり」の後
+        // 補助の言葉は分けない(〜ている・〜てた・〜てて・〜でした・〜ですね)
+        for t in ["おもっていました", "まってていいですか", "たのしかったですねまた", "そこでしたけど"] {
+            let a = Array(t), br = SubtitleLayout.innerBreaks(t)
+            let cut = zip([0] + br, br + [a.count]).map { String(a[$0.0..<$0.1]) }.joined(separator: "/")
+            for x in ["て/い", "て/て", "で/し", "す/ね", "た/け"] { XCTAssertFalse(cut.contains(x), cut) }
+        }
+        // 短い文節(6 文字未満)には足さない: 幅に収まる短い文では、境目の代わりの位置だけ
+        XCTAssertEqual(layout.allowedBreaks("たべてみた").map { $0.pos }, [])
+    }
+
+    /// Q-28: 文字起こしの最後の語の終わり(11.776)が動画の長さ(11.76)を越えても、動画の終わりまで使う区間なら字幕に入れる
+    func testLastWordPastClipEndIsKept() {
+        let ws = Array("思いまし").enumerated().map { TranscriptWord(s: 10.0 + 0.3 * Double($0.offset), e: 10.3 + 0.3 * Double($0.offset),
+                                                                   w: String($0.element), p: 0.9) }
+            + [TranscriptWord(s: 11.726, e: 11.776, w: "た。", p: 0.9)]
+        let g = SubtitlePlanner.confidentGroups(ws, start: 10.0, end: 11.76, clipDuration: 11.76).groups
+        XCTAssertEqual(g.flatMap { $0 }.map { $0.w }.joined(), "思いました。")
+        // 動画の途中で終わる区間では、大きく越える語は入れない(声が途中で切れるため)
+        let g2 = SubtitlePlanner.confidentGroups(ws, start: 10.0, end: 11.5, clipDuration: 20.0).groups
+        XCTAssertEqual(g2.flatMap { $0 }.map { $0.w }.joined(), "思いまし")
+        // 0.06 秒以内の越えは入れる
+        let g3 = SubtitlePlanner.confidentGroups(ws, start: 10.0, end: 11.73, clipDuration: 20.0).groups
+        XCTAssertEqual(g3.flatMap { $0 }.map { $0.w }.joined(), "思いました。")
+    }
+
     func testSplitLinesPrefersAfterComma() {
         let layout = SubtitleLayout(measure: SubtitleLayout.approxMeasure(fontSize: 54), maxWidth: 10_000)
         let lines = layout.splitLines("今日はとても楽しかったので、また来たいと思います")
@@ -121,9 +180,73 @@ final class CaptionsTests: XCTestCase {
     }
 
     func testWordsThatOnlyLookLikeNumbersStay() {
-        for t in ["一緒に", "一人で一時間", "十分です", "万一の時", "七五三の日", "一日中", "五人で"] {
+        for t in ["一緒に", "一人で", "十分です", "万一の時", "七五三の日", "一日中", "五人で", "一時的に", "一時停止", "三日月",
+                  "五分五分", "二分する", "一月に"] {
             XCTAssertEqual(conv(t), t)
         }
+    }
+
+    // MARK: - Q-31: 独立 QA の指摘の回帰テスト(Python の tests/test_captions.py と同じ確認)
+
+    func chars(_ t: String, t0: Double = 0) -> [TranscriptWord] { w(Array(t).map(String.init), t0: t0) }
+
+    /// E1: 発話の頭の「えと」で始まる語(「えとうさん」)を欠けさせない
+    func testLeadingEtoThatStartsARealWordStays() {
+        for t in ["えとうさんが来た", "エトセトラだね", "エトワール", "えとは何"] {
+            XCTAssertEqual(text(Captions.cleanWords(chars(t)).words), t)
+        }
+        XCTAssertEqual(text(Captions.cleanWords(chars("それはえとうさんが")).words), "それはえとうさんが")   // 語の途中の「えと」+「う」も残す
+    }
+
+    func testLeadingEtoFillerIsStillRemoved() {
+        XCTAssertEqual(text(Captions.cleanWords(chars("えと、今日は")).words), "今日は")                     // 句読点
+        XCTAssertEqual(text(Captions.cleanWords(chars("えっと今日は")).words), "今日は")                     // 書き方
+        XCTAssertEqual(text(Captions.cleanWords(chars("ええとそうだね")).words), "そうだね")
+        XCTAssertEqual(text(Captions.cleanWords(chars("えーとそうだね")).words), "そうだね")
+        XCTAssertEqual(text(Captions.cleanWords(chars("えと今日は")).words), "今日は")                       // すぐ後ろが漢字
+        XCTAssertEqual(text(Captions.cleanWords(w("え", "と") + chars("そうだね", t0: 0.35)).words), "そうだね")   // 0.15 秒の間
+        let stretched = [TranscriptWord(s: 0, e: 0.1, w: "え", p: 0.9), TranscriptWord(s: 0.1, e: 0.5, w: "と", p: 0.9)]
+            + chars("そうだね", t0: 0.5)                                                                     // 「と」を伸ばす
+        XCTAssertEqual(text(Captions.cleanWords(stretched).words), "そうだね")
+    }
+
+    /// E2: 1 つの語に数が複数あっても、すべて直す
+    func testEveryNumeralInOneWordTokenIsConverted() {
+        let a = Captions.arabicNumerals([TranscriptWord(s: 0, e: 2, w: "二千二十六年十一月一日")])
+        XCTAssertEqual(a.map { $0.w }, ["2026年11月1日"])
+        let b = Captions.arabicNumerals([TranscriptWord(s: 0, e: 1, w: "十四時"), TranscriptWord(s: 1, e: 2, w: "十分から十五時三十分")])
+        XCTAssertEqual(b.map { $0.w }.joined(), "14時10分から15時30分")
+    }
+
+    /// E3: 「十二分に」「十八番」「二十分の一」は数にしない
+    func testIdiomsAndFractionsAreNotNumbers() {
+        XCTAssertEqual(conv("十二分に楽しんだ"), "十二分に楽しんだ")
+        XCTAssertEqual(conv("私の十八番です"), "私の十八番です")
+        XCTAssertEqual(conv("二十分の一"), "二十分の一")
+        XCTAssertEqual(conv("三分の二"), "三分の二")
+        XCTAssertEqual(conv("二十分の休憩"), "20分の休憩")                                    // 分数でなければ時間
+        XCTAssertEqual(conv("十時十二分に集合"), "10時12分に集合")                            // 時刻の続きなら数
+        XCTAssertEqual(conv("十八番線のホーム"), "18番線のホーム")
+    }
+
+    /// E4: 日付・時刻の書き方を揃える(1 文字の数だけ漢字で残さない)
+    func testDatesAndTimesUseOneStyle() {
+        XCTAssertEqual(conv("三月三日と十二月二十五日"), "3月3日と12月25日")
+        XCTAssertEqual(conv("三月十五日"), "3月15日")
+        XCTAssertEqual(conv("九時から十時まで"), "9時から10時まで")
+        XCTAssertEqual(conv("十一時から十二時まで"), "11時から12時まで")
+        XCTAssertEqual(conv("一月一日の午後一時半"), "1月1日の午後1時半")
+        XCTAssertEqual(conv("一時間から二時間"), "1時間から2時間")                            // 「〜時間」は 1 でも揃える
+        XCTAssertEqual(conv("三分後に十分くらい"), "3分後に10分くらい")                      // 時間の長さを表す言葉が続く「分」
+        XCTAssertEqual(conv("十分です"), "十分です")
+        XCTAssertEqual(conv("一時的に"), "一時的に")
+    }
+
+    /// E5: 「はい、チーズ！」「あれ、取って。」の頭は外さない
+    func testLeadingWordsWithMeaningStay() {
+        XCTAssertEqual(text(Captions.cleanWords(w("は", "い、", "チ", "ー", "ズ", "！")).words), "はい、チーズ！")
+        XCTAssertEqual(text(Captions.cleanWords(w("あ", "れ、", "取", "っ", "て。")).words), "あれ、取って。")
+        XCTAssertEqual(text(Captions.cleanWords(w("は", "い、", "今", "日", "は")).words), "今日は")      // ほかの「はい、」は外す
     }
 
     func testNumeralAcrossWordTokensKeepsTiming() {
@@ -181,6 +304,17 @@ final class TitleTests: XCTestCase {
         XCTAssertEqual(TitlePlanner.captureDay(quickTime: nil, utc: utc, timeZone: tokyo), TitlePlanner.Day(2026, 11, 1))
         XCTAssertNil(TitlePlanner.captureDay(quickTime: nil, utc: nil))
         XCTAssertNil(TitlePlanner.captureDay(quickTime: nil, utc: Date(timeIntervalSince1970: 0)))   // 時計が初期値の機器
+        // Q-31: UTC の creation_time は端末の時間帯の日付に(日本の 0〜9 時の撮影を前の日にしない)
+        let early = ISO8601DateFormatter().date(from: "2026-10-31T16:30:00Z")!                   // 日本時間 11/1 01:30
+        XCTAssertEqual(TitlePlanner.captureDay(quickTime: nil, utc: early, timeZone: tokyo), TitlePlanner.Day(2026, 11, 1))
+        XCTAssertEqual(TitlePlanner.captureDay(quickTime: nil, utc: early, timeZone: TimeZone(identifier: "UTC")!), TitlePlanner.Day(2026, 10, 31))
+        let late = ISO8601DateFormatter().date(from: "2026-11-01T14:59:00Z")!                    // 日本時間 23:59
+        XCTAssertEqual(TitlePlanner.captureDay(quickTime: nil, utc: late, timeZone: tokyo), TitlePlanner.Day(2026, 11, 1))
+        // iPhone の creationdate(撮った場所の時刻と時差)を優先: ロサンゼルスの 10/31 夜(東京なら 11/1 16:30)
+        let la = ISO8601DateFormatter().date(from: "2026-11-01T07:30:00Z")!
+        XCTAssertEqual(TitlePlanner.captureDay(quickTime: "2026-10-31T23:30:00-0800", utc: la, timeZone: tokyo), TitlePlanner.Day(2026, 10, 31))
+        // 時計が初期値のままの creationdate は使わず、creation_time にする
+        XCTAssertEqual(TitlePlanner.captureDay(quickTime: "1970-01-01T00:00:00+0000", utc: late, timeZone: tokyo), TitlePlanner.Day(2026, 11, 1))
     }
 
     func testTitleTextPerStyle() {

@@ -16,9 +16,17 @@ public enum SubtitlePlanner {
         public init() {}
     }
 
-    /// 区間 [start, end] の中の語を、文ごとに分け、確信度の高い文だけを返す
-    public static func confidentGroups(_ words: [TranscriptWord], start: Double, end: Double) -> (groups: [[TranscriptWord]], dropped: Int) {
-        let inside = words.filter { start <= $0.s && $0.e <= end }
+    /// 語の終わりが区間の終わりをこれ以内だけ越えても、その語を字幕に入れる(Q-28。Python の SUB_END_TOL)。
+    /// 文字起こしの最後の語の終わりは、動画の長さを少し越えることがある(「た。」が落ちて「思いまし」で切れていた)
+    public static let endTolerance = 0.06
+
+    /// 区間 [start, end] の中の語を、文ごとに分け、確信度の高い文だけを返す。
+    /// 語の始まりが区間の中で、終わりが end + 0.06 秒以内。区間が動画の終わり(clipDuration − 0.06 秒以降)まで使うなら、
+    /// 最後の語は越えていても入れる(Python の render.confident_words)
+    public static func confidentGroups(_ words: [TranscriptWord], start: Double, end: Double,
+                                       clipDuration: Double? = nil) -> (groups: [[TranscriptWord]], dropped: Int) {
+        let tol = clipDuration.map { end >= $0 - endTolerance } == true ? 1.0 : endTolerance
+        let inside = words.filter { start <= $0.s && $0.s < end && $0.e <= end + tol }
         var keep: [[TranscriptWord]] = []
         var dropped = 0
         for r in SpeechIntervals.sentenceRanges(inside) {
@@ -36,15 +44,16 @@ public enum SubtitlePlanner {
     }
 
     /// segments と starts は書き出しの設計図(RenderPlanner.Spec)のもの。words は動画ごとの文字起こし
+    /// durations は動画ごとの長さ(動画の終わりまで使う区間の最後の語を残すため。無ければ 0.06 秒の許容だけ)
     public static func events(segments: [PlanSegment], starts: [Double], words: [Int: [TranscriptWord]],
-                              layout: SubtitleLayout) -> (events: [SubtitleEvent], stats: Stats) {
+                              layout: SubtitleLayout, durations: [Int: Double] = [:]) -> (events: [SubtitleEvent], stats: Stats) {
         var stats = Stats()
         var evs: [SubtitleEvent] = []
         for (i, s) in segments.enumerated() where i < starts.count {
             guard let ws = words[s.clip], !ws.isEmpty else { continue }
             let a = starts[i], b = starts[i] + s.dur
             let segEnd = s.start + s.dur
-            let (groups, dr) = confidentGroups(ws, start: s.start, end: segEnd)
+            let (groups, dr) = confidentGroups(ws, start: s.start, end: segEnd, clipDuration: durations[s.clip])
             stats.droppedLowConfidence += dr
             for g in groups {                                       // 文ごとに別の字幕にする
                 let (cleaned, why) = Captions.cleanWords(Captions.dedupeRepeats(g))

@@ -38,7 +38,7 @@ public enum TitlePlanner {
     /// 動画のメタデータから撮影日。quickTime は iPhone の com.apple.quicktime.creationdate(時差つきの文字列)、
     /// utc は creation_time。前者を優先し、日付の部分をそのまま使う(撮った場所の日付)。後者は端末の時刻の日付にする
     public static func captureDay(quickTime: String?, utc: Date?, timeZone: TimeZone = .current) -> Day? {
-        if let q = quickTime, let d = Day(iso: q) { return d }
+        if let q = quickTime, let d = Day(iso: q), d.year >= 2000 { return d }                 // 時計が初期値のままの機器は使わない
         guard let u = utc else { return nil }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timeZone

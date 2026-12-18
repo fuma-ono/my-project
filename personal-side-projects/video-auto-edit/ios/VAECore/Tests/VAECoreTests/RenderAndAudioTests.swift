@@ -151,6 +151,78 @@ final class AudioMixTests: XCTestCase {
         XCTAssertGreaterThan(l, -30)
     }
 
+    static func noise(_ seconds: Double, amp: Float = 0.8, seed: UInt32 = 1) -> [Float] {
+        var x = [Float](repeating: 0, count: Int(seconds * 48000) * 2)
+        var s = seed
+        for i in x.indices {
+            s = s &* 1664525 &+ 1013904223
+            x[i] = (Float(s >> 8) / Float(1 << 24) - 0.5) * amp
+        }
+        return x
+    }
+
+    static func sine(_ seconds: Double, hz: Double = 440, amp: Float = 0.5) -> [Float] {
+        let n = Int(seconds * 48000)
+        var x = [Float](repeating: 0, count: n * 2)
+        for i in 0..<n {
+            let v = amp * Float(sin(2 * Double.pi * hz * Double(i) / 48000))
+            x[2 * i] = v
+            x[2 * i + 1] = v
+        }
+        return x
+    }
+
+    /// 完成した音の [t0, t1] 秒の大きさ(dBFS)
+    static func level(_ x: [Float], _ t0: Double, _ t1: Double) -> Double {
+        let a = max(0, Int(t0 * 48000)) * 2, b = min(x.count, Int(t1 * 48000) * 2)
+        return Loudness.rmsDB(x[a..<b])
+    }
+
+    /// 環境音は -34 dBFS、会話は -20 dBFS(RMS)にしてから混ぜる。全体の正規化(gainDB)を差し引くと、その大きさになる
+    func testAmbientAndSpeechLevelsBeforeNormalisation() throws {
+        for (speech, want) in [(false, AudioMix.ambientDB), (true, AudioMix.speechDB)] {
+            let seg = AudioMix.SegmentAudio(samples: Self.noise(4), timelineStart: 0, dur: 4, speech: speech)
+            let (out, info) = AudioMix.mix(segments: [seg], music: nil, total: 4, xfade: 0)
+            XCTAssertLessThan(info.peakDB, AudioMix.peakCeilDB, "リミッターが掛かると比べられない")
+            let pre = Self.level(out, 0.5, 3.5) - info.gainDB
+            XCTAssertEqual(pre, want, accuracy: 0.5, speech ? "会話" : "環境音")
+        }
+        // BGM は -22 dBFS(RMS)。終わりの 2 秒のフェードアウトの前で測る
+        let music = MusicSynth.generate(seconds: 11, mood: "bright")
+        let (mo, mi) = AudioMix.mix(segments: [], music: music.samples, total: 10, xfade: 0)
+        XCTAssertEqual(Self.level(mo, 0.5, 7.5) - mi.gainDB, AudioMix.musicRMSDB, accuracy: 1.0)
+    }
+
+    /// 章の境目のディゾルブ: 前の区間は重なりの 0.5 秒で 1→0、次の区間は 0→1 に直線で入れ替わる
+    func testDissolveAudioRamps() {
+        let d = 0.5
+        let a = AudioMix.SegmentAudio(samples: Self.sine(2.5), timelineStart: 0, dur: 2, tail: d)
+        let (ao, _) = AudioMix.mix(segments: [a], music: nil, total: 3, xfade: d)
+        let full = Self.level(ao, 1.0, 1.5)
+        XCTAssertEqual(Self.level(ao, 2.2, 2.3) - full, 20 * log10(0.5), accuracy: 1.0, "重なりの真ん中で半分")
+        XCTAssertLessThan(Self.level(ao, 2.45, 2.5) - full, -18, "重なりの終わりでほぼ 0")
+        XCTAssertLessThan(Self.level(ao, 2.55, 3.0), -100, "重なりの後は音が無い")
+        let b = AudioMix.SegmentAudio(samples: Self.sine(2.0), timelineStart: 2.0, dur: 2, dissolveIn: true)
+        let (bo, _) = AudioMix.mix(segments: [b], music: nil, total: 4, xfade: d)
+        let bfull = Self.level(bo, 3.0, 3.5)
+        XCTAssertLessThan(Self.level(bo, 2.0, 2.05) - bfull, -18, "入ってくる区間の頭はほぼ 0")
+        XCTAssertEqual(Self.level(bo, 2.2, 2.3) - bfull, 20 * log10(0.5), accuracy: 1.0)
+        XCTAssertEqual(Self.level(bo, 2.6, 2.9) - bfull, 0, accuracy: 0.5, "重なりの後は元の大きさ")
+    }
+
+    /// 環境音どうしのカット(J/L カット): 前後に 0.25 秒ずつはみ出し、カットの時刻でちょうど半分になる
+    func testJLCutAudioRamps() {
+        let pre = RenderPlanner.ambientOverlapSec, post = RenderPlanner.ambientOverlapSec
+        let seg = AudioMix.SegmentAudio(samples: Self.sine(pre + 2 + post), timelineStart: 1.0, pre: pre, dur: 2, post: post)
+        let (o, _) = AudioMix.mix(segments: [seg], music: nil, total: 4, xfade: 0)
+        let full = Self.level(o, 1.7, 2.3)
+        XCTAssertLessThan(Self.level(o, 0.0, 0.7), -100, "はみ出しより前は音が無い")
+        XCTAssertEqual(Self.level(o, 0.95, 1.05) - full, 20 * log10(0.5), accuracy: 1.0, "カットの時刻で半分(J カット)")
+        XCTAssertLessThan(Self.level(o, 0.75, 0.78) - full, -18, "はみ出しの頭はほぼ 0")
+        XCTAssertEqual(Self.level(o, 2.95, 3.05) - full, 20 * log10(0.5), accuracy: 1.0, "次のカットの時刻で半分(L カット)")
+        XCTAssertLessThan(Self.level(o, 3.3, 4.0), -100, "はみ出しより後は音が無い")
+    }
+
     func testSilentInputsDoNotCrash() {
         let seg = AudioMix.SegmentAudio(samples: [Float](repeating: 0, count: 48000 * 2), timelineStart: 0, dur: 1)
         let (out, info) = AudioMix.mix(segments: [seg], music: nil, total: 1, xfade: 0)

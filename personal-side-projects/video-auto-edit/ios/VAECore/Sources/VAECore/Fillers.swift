@@ -105,6 +105,7 @@ public enum Fillers {
             if h.kind == .always && h.key.count == 1 {
                 // 1 文字(え・あ・う・ま・ん)は語の一部のこともある(「う」「ま」「く」= うまく)
                 ok = punctAfter || gapOK || h.long || dur >= longDur
+                if nxtFiller && !ok { reasons.removeAll { $0 == "次も言い淀み" } }   // 1 文字では「次も言い淀み」を理由に使わない
             } else if h.kind == .always {
                 ok = punctAfter || gapOK || nxtFiller || h.long
             } else {

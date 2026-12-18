@@ -104,6 +104,51 @@ public struct SubtitleLayout {
         return out
     }
 
+    static func isHiraOrLong(_ c: Character) -> Bool { isHiragana(c) || c == "ー" }        // Python の HIRA = [ぁ-ゖー]
+
+    static func isKataKanji(_ c: Character) -> Bool {                                     // Python の KATA_KANJI = [ァ-ヺ一-龯々]
+        guard let u = c.unicodeScalars.first?.value else { return false }
+        return (0x30A1...0x30FA).contains(u) || (0x4E00...0x9FAF).contains(u) || u == 0x3005
+    }
+
+    /// これ以上の文字数の文節には、中にも区切りの候補を足す(Q-28)
+    public static let longPhrase = 6
+    static let politeEnd = ["ました", "でした", "ません", "ます", "です"]
+    /// 丁寧・過去の言い終わりの後に続いても、まだ同じ文節のひらがな(ですね・ましたけど・ますか・ですので …)
+    static let politeCont: Set<Character> = Set("かねよけがしのでとなら")
+    /// 「て・で」の後に続いても、まだ同じ文節のひらがな(ている・てる・ておく・てあげる・ても・ては・てほしい・てみる・てた …)
+    static let teCont: Set<Character> = Set("いるおあくきもはほみたしすさゃにながかねよやのばんてで")
+
+    /// 長い文節(ひらがなの多い文字起こし:「おいしくてまたきたいと」)の中の区切りの候補(文節の先頭からの位置)。
+    /// 分けた両側が 2 文字以上になる位置だけ(Python の subtitles.inner_breaks、Q-28)
+    /// 1. です・ます・ました・でした・ません の後  2. ひらがなの「〜て・〜で」の後(補助の言葉が続かない所)
+    /// 3. 「〜たり・〜だり」の後  4. 引用の「と」の後に「おも・思」  5. 「を」の後
+    public static func innerBreaks(_ ph: [Character]) -> [Int] {
+        guard ph.count >= 4 else { return [] }
+        var out: [Int] = []
+        for p in 2..<(ph.count - 1) {
+            let a = String(ph[0..<p]), nxt = ph[p], prev = ph[p - 1]
+            let two = TextUtil.sub(ph, p, p + 2)
+            var ok = false
+            if politeEnd.contains(where: { a.hasSuffix($0) }) && (isKataKanji(nxt) || (isHiraOrLong(nxt) && !politeCont.contains(nxt))) {
+                ok = true
+            } else if (prev == "て" || prev == "で") && isHiraOrLong(ph[p - 2]) && isHiraOrLong(nxt) && !teCont.contains(nxt)
+                        && !["ます", "まし", "ませ"].contains(two) {         // 「おもって/ます」(=ています)は分けない
+                ok = true
+            } else if (a.hasSuffix("たり") || a.hasSuffix("だり")) && isHiraOrLong(nxt) {
+                ok = true
+            } else if prev == "と" && (two == "おも" || nxt == "思") {
+                ok = true
+            } else if prev == "を" {
+                ok = true
+            }
+            if ok { out.append(p) }
+        }
+        return out
+    }
+
+    public static func innerBreaks(_ s: String) -> [Int] { innerBreaks(Array(s)) }
+
     static func protectedSpans(_ text: String) -> [Range<Int>] {
         TextUtil.matches(protect, in: text).map { $0.range }.filter { $0.count > 1 }
     }
@@ -114,7 +159,14 @@ public struct SubtitleLayout {
         let spans = Self.protectedSpans(text)
         func inside(_ p: Int) -> Bool { spans.contains { $0.lowerBound < p && p < $0.upperBound } }
         var out: [(Int, Bool)] = []
-        for p0 in Self.phraseBoundaries(a) {
+        // 文節の境目の代わり + 長い文節の中の候補(Q-28。境目の代わりはひらがなだけの長い並びを区切らないので、各文節に当てる)
+        let bounds = Self.phraseBoundaries(a)
+        var cands: [Int] = []
+        for (x, y) in zip([0] + bounds, bounds + [a.count]) {
+            if y - x >= Self.longPhrase { cands += Self.innerBreaks(Array(a[x..<y])).map { x + $0 } }
+            if y < a.count { cands.append(y) }
+        }
+        for p0 in cands {
             var p = p0
             if p > 1, a[p - 1] == "と", ["いう", "いっ", "言う", "言っ"].contains(TextUtil.sub(a, p, p + 2)) {
                 p -= 1                                               // 「かどうかと/いう」→「かどうか/という」

@@ -21,6 +21,11 @@ enum TextUtil {
         return m.range.location == 0 && m.range.length == ns.length
     }
 
+    /// s の先頭で re が一致するか(re は ^ で始める)
+    static func fullMatchPrefix(_ re: NSRegularExpression, _ s: String) -> Bool {
+        re.firstMatch(in: s, options: [.anchored], range: NSRange(s.startIndex..<s.endIndex, in: s)) != nil
+    }
+
     /// a[from..<to](範囲の外は切り詰める)
     static func sub(_ a: [Character], _ from: Int, _ to: Int) -> String {
         let lo = min(max(0, from), a.count), hi = min(max(lo, to), a.count)
@@ -39,7 +44,9 @@ public enum Captions {
     public static let gap = 0.02
     static let punct: Set<Character> = Set("、。,，.!?！？…")
     static let interjections: Set<String> = Set(["はい", "じゃあ", "じゃ", "では", "よし", "さて", "おっけー", "オッケー", "ok", "うん",
-                                                 "ええ", "おお", "わあ", "へえ", "ほう", "ほら", "あれ", "おー", "わー"].map { Fillers.canon($0).key })
+                                                 "ええ", "おお", "わあ", "へえ", "ほう", "ほら", "おー", "わー"].map { Fillers.canon($0).key })
+    /// 「あれ、取って。」の「あれ」は指示語なので合図に入れない(Q-31)。「はい、チーズ」「はい、ポーズ」は決まった掛け声なので「はい」を残す
+    static let cueSetPhrases: Set<String> = Set(["チーズ", "ポーズ"].map { Fillers.canon($0).key })
     static let memo = try! NSRegularExpression(pattern:
         "^(?:これ|今)?(?:撮れて(?:る|ます|いる)|回って(?:る|ます)|録画(?:開始|中|して(?:る|ます))?|録れて(?:る|ます)|"
         + "テスト|てすと|マイクテスト)(?:か|かな|よね|よな|ね|な)?$")
@@ -95,23 +102,98 @@ public enum Captions {
         return !t.isEmpty && (TextUtil.fullMatch(memo, t) || (parts.count > 1 && parts.allSatisfy { TextUtil.fullMatch(memo, plain($0)) }))
     }
 
+    /// 句読点の無い、発話の頭の合図(Q-30)。音声認識は「はい、」の読点を付けないことが多い(「はい堂川さんです」「はいきょうは」)。
+    /// 後ろが漢字か、話の始まりによく使う言葉のときだけ合図とみなす(「はいる」「はいたつ」は残す)
+    static let bareCues = ["はい", "じゃあ"]
+    static let openers = ["きょう", "こちら", "これ", "それ", "この", "その", "では", "じゃあ", "みなさん", "どうも", "いま", "さて", "ここ", "まず"]
+
+    static func isKanji(_ c: Character) -> Bool {
+        guard let u = c.unicodeScalars.first?.value else { return false }
+        return (0x4E00...0x9FAF).contains(u) || u == 0x3005           // 一-龯 と 々(Python の [一-龯々])
+    }
+
+    /// 発話の頭の、句読点の無い「はい」「じゃあ」に drop を付ける(語の境目が合うときだけ。Python の _drop_bare_leading_cue)
+    static func dropBareLeadingCue(_ ws: inout [TranscriptWord]) {
+        let idx = ws.indices.filter { !ws[$0].drop }
+        let text = idx.map { ws[$0].w }.joined()
+        for cue in bareCues {
+            guard text.hasPrefix(cue) else { continue }
+            let after = String(text.dropFirst(cue.count))
+            guard plain(after).count >= 2, let first = after.first, !punct.contains(first) else { continue }
+            guard isKanji(first) || openers.contains(where: { after.hasPrefix($0) }) else { continue }
+            var n = 0
+            var k: [Int] = []
+            for i in idx {                                             // 「はい」をちょうど覆う語だけを外す(「はい今日」のようにまたがるなら外さない)
+                if n >= cue.count { break }
+                n += ws[i].w.count
+                k.append(i)
+            }
+            if n == cue.count {
+                for i in k { ws[i].drop = true }
+            }
+            return
+        }
+    }
+
+    /// 発話の頭の「えと」を言い淀みとみなす伸ばしの長さ(Fillers の longDur と同じ)と、後ろの間(Q-31)
+    static let longSec = 0.35
+    static let pauseSec = 0.1
+
+    /// 「えっと」「ええと」「えーと」のように、促音・長音・母音の重なりで書かれた言い淀み(語の一部になることがほぼ無い形)
+    static func markedFillerSpelling(_ text: String) -> Bool {
+        let t = Fillers.toHira(plain(text))
+        return t.contains { "っー〜～".contains($0) } || t.count > Fillers.canon(text).key.count
+    }
+
+    /// 句読点の無い言い淀みのうち、字幕から外す語の番号(Q-25、Q-31 で条件を直した。Python の _filler_drops)。
+    /// - 2 文字以上の言い淀みだけを使う(文字単位の文字起こしでは「え」「ま」が語の一部のことが多いため)
+    /// - 判定が削除でも、理由が「次も言い淀み」だけで、その次の候補が残すなら外さない(「えとうさん」の「う」は語の一部)
+    /// - 発話の頭の「えと」は、後ろに句読点・0.1 秒以上の間・伸ばしがあるか、「えっと」「ええと」の書き方か、
+    ///   すぐ後ろが漢字のときだけ外す(「エトセトラ」「エトワール」「えとうさん」「えとは(干支は)」は残す)
+    static func fillerDrops(_ ws: [TranscriptWord]) -> Set<Int> {
+        let (_, cands) = Fillers.detect(ws)
+        let byI0 = Dictionary(cands.map { ($0.i0, $0) }, uniquingKeysWith: { a, _ in a })
+        var out = Set<Int>()
+        for cd in cands where cd.key.count >= 2 {
+            let i0 = cd.i0, i1 = cd.i1
+            if cd.drop {
+                let onlyChain = cd.reason == "次も言い淀み"
+                let nxtDrops = byI0[i1 + 1]?.drop ?? false
+                if !(onlyChain && !nxtDrops) { out.formUnion(i0...i1) }
+                continue
+            }
+            if cd.kind == .always && i0 == 0 {
+                let gap: Double? = i1 + 1 < ws.count ? ws[i1 + 1].s - ws[i1].e : nil
+                let stretched = ws[i1].e - ws[i0].s >= longSec
+                let nextKanji = i1 + 1 < ws.count && (ws[i1 + 1].w.first.map(isKanji) ?? false)
+                let punctEnd = cd.text.trimmingCharacters(in: .whitespacesAndNewlines).last.map { punct.contains($0) } ?? true
+                if punctEnd || gap == nil || (gap ?? 0) >= pauseSec || stretched || markedFillerSpelling(cd.text) || nextKanji {
+                    out.formUnion(i0...i1)
+                }
+            }
+        }
+        return out
+    }
+
     /// 発話の語から、字幕に出さない語に drop を付ける。発話ごと出さないときは (nil, 理由)
     public static func cleanWords(_ words: [TranscriptWord]) -> (words: [TranscriptWord]?, reason: String?) {
         var ws = words
-        let (_, cands) = Fillers.detect(ws)
-        for cd in cands where cd.key.count >= 2 && (cd.drop || (cd.kind == .always && cd.i0 == 0)) {
-            for k in cd.i0...cd.i1 { ws[k].drop = true }              // 句読点の無い言い淀み(2 文字以上)。発話の頭の「えっと」も外す
-        }
+        for k in fillerDrops(ws) { ws[k].drop = true }                // 句読点の無い言い淀み(「えっと十四時…」)
         let ph = phrases(ws)
         var leading = true
         for r in ph {
             let text = ws[r].map { $0.w }.joined()
-            if isFiller(text) || (leading && isInterjection(text) && r.upperBound < ws.count - 1) {
+            let nxt = ph.first { $0.lowerBound == r.upperBound + 1 }.map { ws[$0].map { $0.w }.joined() } ?? ""
+            var bare = nxt                                             // 次の句の終わりの記号を除く(「チーズ！」→「チーズ」)
+            while let c = bare.last, "!?！？。、…".contains(c) || c.isWhitespace { bare.removeLast() }
+            let setPhrase = cueSetPhrases.contains(Fillers.canon(bare).key)
+            if isFiller(text) || (leading && isInterjection(text) && r.upperBound < ws.count - 1 && !setPhrase) {
                 for k in r { ws[k].drop = true }
                 continue
             }
             leading = false
         }
+        dropBareLeadingCue(&ws)
         let rest = ws.filter { !$0.drop }.map { $0.w }.joined()
         if plain(rest).isEmpty { return (nil, "言い淀みだけ") }
         let live = ph.filter { r in ws[r].contains { !$0.drop } }
@@ -177,6 +259,37 @@ public enum Captions {
     static let counters = ["年", "月", "日", "時", "分", "秒", "歳", "才", "円", "回", "個", "本", "枚", "人", "件", "度", "階", "番", "号", "点",
                            "週", "ヶ月", "か月", "カ月", "キロ", "メートル", "センチ", "パーセント"]
     static let chain: Set<String> = ["年", "月", "時"]
+    static let numCharSet: Set<Character> = Set("〇零一二三四五六七八九十百千万")
+    /// 数に見えるが数ではない言い方(じゅうにぶん・おはこ)。直前が変換した時刻(「十時十二分に」)なら数として変換する(Q-31)
+    static let idioms = [try! NSRegularExpression(pattern: "^十二分(?=[にな])"),
+                         try! NSRegularExpression(pattern: "^十八番(?!目|線|ホーム|乗り場|出口|窓口)")]
+    static let durationAfter = ["間", "後", "前", "ほど", "くらい", "ぐらい", "以内", "以上", "まで", "から", "経", "待", "弱", "強"]
+
+    /// 数字の並び(漢数字 1 文字以上)の後に s が続くか(「十五日」の「十五」+「日」)
+    static func startsWithNumber(_ s: String, then suffix: String) -> Bool {
+        let a = Array(s)
+        var j = 0
+        while j < a.count && numCharSet.contains(a[j]) { j += 1 }
+        return j > 0 && String(a[j...]).hasPrefix(suffix)
+    }
+
+    /// 1 文字の数(一〜十)を、日付・時刻として変換するか(Q-31。Python の _single_ok)
+    /// - 月: 二月〜十月。「一月」は後ろに日付が続くときだけ  - 時: 二時〜十時。「一時」は「一時半」「一時十分」「午後一時」のときだけ。「〜時間」はすべて
+    /// - 分: 後ろが「後・前・間・くらい・まで」など時間の長さを表す言葉のときだけ  - 秒: すべて  - ほかの数え方は漢字のまま
+    static func singleOK(_ v: Int, counter: String, before: String, after: String) -> Bool {
+        switch counter {
+        case "月":
+            return v >= 2 || startsWithNumber(after, then: "日")
+        case "時":
+            if after.hasPrefix("間") { return true }
+            if ["代", "的", "停止", "中"].contains(where: { after.hasPrefix($0) }) { return false }
+            return v >= 2 || after.hasPrefix("半") || startsWithNumber(after, then: "分") || before.hasSuffix("午前") || before.hasSuffix("午後")
+        case "分":
+            return durationAfter.contains { after.hasPrefix($0) }
+        default:
+            return counter == "秒"
+        }
+    }
 
     /// 漢数字の値。数として読めなければ nil(「万一」「七五三」など)
     public static func kanjiNumber(_ s: String) -> Int? {
@@ -212,29 +325,35 @@ public enum Captions {
 
     static func fmt(_ v: Int) -> String { v >= 10000 && v % 10000 == 0 ? "\(v / 10000)万" : String(v) }
 
-    /// 変換する範囲: [(始まり, 終わり, 算用数字)](文字の位置)。2 文字以上の数と、年・月・時に続く 1 文字の数だけ
+    /// 変換する範囲: [(始まり, 終わり, 算用数字)](文字の位置)。2 文字以上の数と、日付・時刻の 1 文字の数(singleOK)、
+    /// 変換した年・月・時に続く 1 文字の数(「十一月一日」「十四時十分」)。分数(「二十分の一」)と idioms は変えない(Q-31)
     public static func numeralsIn(_ text: String) -> [(Int, Int, String)] {
         let a = Array(text)
-        let numChars: Set<Character> = Set("〇零一二三四五六七八九十百千万")
         var out: [(Int, Int, String)] = []
         var chainedUntil = -1
         var i = 0
         while i < a.count {
-            guard numChars.contains(a[i]) else {
+            guard numCharSet.contains(a[i]) else {
                 i += 1
                 continue
             }
             var j = i
-            while j < a.count && numChars.contains(a[j]) { j += 1 }
+            while j < a.count && numCharSet.contains(a[j]) { j += 1 }
+            defer { i = j }
             let rest = String(a[j...])
-            if let counter = counters.first(where: { rest.hasPrefix($0) }) {   // 数の後に単位が続くときだけ
-                let n = String(a[i..<j])
-                if let v = kanjiNumber(n), !(n.count == 1 && i != chainedUntil) {
-                    out.append((i, j, fmt(v)))
-                    if chain.contains(counter) { chainedUntil = j + counter.count }
-                }
+            guard let counter = counters.first(where: { rest.hasPrefix($0) }) else { continue }   // 数の後に単位が続くときだけ
+            let n = String(a[i..<j])
+            guard let v = kanjiNumber(n) else { continue }
+            let after = String(rest.dropFirst(counter.count))
+            let chained = i == chainedUntil
+            if counter == "分" && after.hasPrefix("の"), let c = after.dropFirst().first, numCharSet.contains(c) { continue }   // 分数
+            if !chained {
+                let tail = String(a[i...])
+                if idioms.contains(where: { TextUtil.fullMatchPrefix($0, tail) }) { continue }
             }
-            i = j
+            if n.count == 1 && !chained && !singleOK(v, counter: counter, before: String(a[..<i]), after: after) { continue }
+            out.append((i, j, fmt(v)))
+            if chain.contains(counter) { chainedUntil = j + counter.count }
         }
         return out
     }
