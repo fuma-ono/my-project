@@ -121,6 +121,12 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(VAECompositor.orientation(for: .identity), .up)
         XCTAssertEqual(VAECompositor.orientation(for: SyntheticVideo.portraitTransform(bufferHeight: 180)), .right)
         XCTAssertEqual(VAECompositor.orientation(for: CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0)), .down)
+        XCTAssertEqual(VAECompositor.orientation(for: CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0)), .left)
+        // 反転(m5): 左右・上下・斜めの軸
+        XCTAssertEqual(VAECompositor.orientation(for: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 320, ty: 0)), .upMirrored)
+        XCTAssertEqual(VAECompositor.orientation(for: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 180)), .downMirrored)
+        XCTAssertEqual(VAECompositor.orientation(for: CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0)), .leftMirrored)
+        XCTAssertEqual(VAECompositor.orientation(for: CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: 180, ty: 320)), .rightMirrored)
     }
 
     func testCategoryMapping() {

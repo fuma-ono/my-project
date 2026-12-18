@@ -18,6 +18,13 @@ on:
 permissions:
   contents: read
 
+# 道具の版を固定する(版が変わってビルドやテストの結果が変わらないように。上げるときはここを変える)
+env:
+  XCODE_VERSION: "26.3"
+  XCODEGEN_VERSION: "2.49.1"
+  # xcodegen.zip の SHA-256(空なら確かめずに表示だけ。最初の CI で表示された値をここに書く)
+  XCODEGEN_SHA256: ""
+
 concurrency:
   group: video-auto-edit-ios-${{ github.ref }}
   cancel-in-progress: true
@@ -32,10 +39,10 @@ jobs:
         working-directory: personal-side-projects/video-auto-edit/ios/VAECore
     steps:
       - uses: actions/checkout@v4
-      - name: Select latest stable Xcode
+      - name: Select Xcode (pinned)
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: ${{ env.XCODE_VERSION }}
       - name: Versions
         run: xcodebuild -version && swift --version
       - name: Unit tests (VAECore, no UIKit/AVFoundation)
@@ -54,18 +61,37 @@ jobs:
   app:
     name: App (xcodebuild build test, iOS Simulator)
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 100
     defaults:
       run:
         working-directory: personal-side-projects/video-auto-edit/ios
     steps:
       - uses: actions/checkout@v4
-      - name: Select latest stable Xcode
+      - name: Select Xcode (pinned)
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
-      - name: Install XcodeGen
-        run: brew install xcodegen && xcodegen --version
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - name: Versions
+        run: xcodebuild -version && swift --version
+      - name: Install XcodeGen (pinned release)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          # 公式のリリース(GitHub)の決まった版を使う。取れなかったときだけ Homebrew にし、どちらでも版が違えば止める
+          if curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"; then
+            echo "xcodegen.zip sha256: $(shasum -a 256 xcodegen.zip | cut -d' ' -f1)"
+            if [ -n "${XCODEGEN_SHA256}" ]; then echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -; fi
+            unzip -q xcodegen.zip
+            XG="$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen -perm -u+x | head -n 1)"
+            test -n "$XG"
+            echo "$(dirname "$XG")" >> "$GITHUB_PATH"
+          else
+            echo "::warning::XcodeGen ${XCODEGEN_VERSION} のリリースを取れなかったので Homebrew で入れる"
+            brew install xcodegen
+            XG="$(command -v xcodegen)"
+          fi
+          "$XG" --version
+          "$XG" --version | grep -q "${XCODEGEN_VERSION}"
       - name: Generate Xcode project
         run: xcodegen generate
       - name: Pick an iPhone simulator
@@ -105,6 +131,24 @@ jobs:
             -maximum-test-execution-time-allowance 600 \
             CODE_SIGNING_ALLOWED=NO \
             build test 2>&1 | tee build-logs/xcodebuild.log
+      - name: Device build (generic iOS, no signing)
+        if: success() || failure()
+        run: |
+          mkdir -p build-logs
+          status=0
+          xcodebuild \
+            -project AIVideoEdit.xcodeproj \
+            -scheme AIVideoEdit \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedDataDevice \
+            CODE_SIGNING_ALLOWED=NO \
+            build > build-logs/xcodebuild-device.log 2>&1 || status=$?
+          grep -E "error:|\*\* BUILD " build-logs/xcodebuild-device.log | sort | uniq | head -n 60 || true
+          exit $status
+      - name: Concurrency warnings (strict concurrency = complete)
+        if: success() || failure()
+        run: |
+          grep -hE "(App|AppTests)/.*\.swift:[0-9]+:[0-9]+: warning:" build-logs/xcodebuild.log | sed -E 's#^.*/ios/##' | sort | uniq -c | sort -rn | head -n 80 || true
       - name: Test summary
         if: always()
         run: |

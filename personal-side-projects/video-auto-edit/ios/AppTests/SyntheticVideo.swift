@@ -22,6 +22,8 @@ enum SyntheticVideo {
         case black
         /// 左半分が赤・右半分が青(縦持ちの回転の確認用。縦に表示すると上が赤・下が青になる)
         case leftRedRightBlue
+        /// 横の真ん中(30〜70%)が緑、外側が赤紫(SNS の切り抜きの確認用。真ん中を縦いっぱいに切り抜けば全面が緑)
+        case centerBand
     }
 
     /// 縦持ちで撮った動画の回転(iPhone と同じ。画素は横長で、表示で 90° 回す)
@@ -178,6 +180,9 @@ enum SyntheticVideo {
                 case .leftRedRightBlue:
                     (r, g, b) = x < w / 2 ? (230, 60, 60) : (60, 60, 230)
                     if x % 16 == 0 || y % 16 == 0 { (r, g, b) = (r * 2 / 3, g * 2 / 3, b * 2 / 3) }
+                case .centerBand:
+                    (r, g, b) = x >= w * 3 / 10 && x < w * 7 / 10 ? (50, 200, 70) : (210, 50, 200)
+                    if x % 16 == 0 || y % 16 == 0 { (r, g, b) = (r * 2 / 3, g * 2 / 3, b * 2 / 3) }
                 }
                 if case .scene = pattern, x >= box.x && x < box.x + box.size && y >= box.y && y < box.y + box.size {
                     (r, g, b) = (245, 245, 245)                                                      // 動く白い四角
@@ -187,6 +192,94 @@ enum SyntheticVideo {
                 p[i + 1] = UInt8(clamping: g)
                 p[i + 2] = UInt8(clamping: r)
                 p[i + 3] = 255
+            }
+        }
+    }
+}
+
+/// 10 bit の HLG(HDR)の HEVC 動画。iPhone で HDR 撮影した動画の代わり(左半分が赤・右半分が青)。
+/// シミュレーターで HEVC の 10 bit を書けないときは false を返す(そのときは実機だけで確かめる)
+enum HLGVideo {
+    static func write(to url: URL, width: Int, height: Int, seconds: Double, fps: Int = 30) async throws -> Bool {
+        try? FileManager.default.removeItem(at: url)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let settings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.hevc, AVVideoWidthKey: width, AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [AVVideoProfileLevelKey: "HEVC_Main10_AutoLevel"],
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_2020,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_2100_HLG,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_2020,
+            ],
+        ]
+        guard writer.canApply(outputSettings: settings, forMediaType: .video) else { return false }
+        let vin = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        vin.expectsMediaDataInRealTime = false
+        let fmt = kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: vin, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: fmt,
+            kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
+        ])
+        guard writer.canAdd(vin) else { return false }
+        writer.add(vin)
+        guard writer.startWriting() else { return false }
+        writer.startSession(atSourceTime: .zero)
+        let frames = Int(seconds * Double(fps))
+        for f in 0..<frames {
+            while !vin.isReadyForMoreMediaData {
+                if writer.status != .writing { return false }
+                try await Task.sleep(nanoseconds: 2_000_000)
+            }
+            guard let pool = adaptor.pixelBufferPool else { return false }
+            var pbOut: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pbOut)
+            guard let pb = pbOut else { return false }
+            fill(pb, frame: f)
+            CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_2020, .shouldPropagate)
+            CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_2100_HLG, .shouldPropagate)
+            CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, .shouldPropagate)
+            guard adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps))) else { return false }
+        }
+        vin.markAsFinished()
+        await writer.finishWriting()
+        return writer.status == .completed
+    }
+
+    /// BT.2020 の Y'CbCr(10 bit、狭い範囲)。値は 16 bit の上位 10 bit に入れる
+    static func yuv(_ r: Double, _ g: Double, _ b: Double) -> (y: UInt16, cb: UInt16, cr: UInt16) {
+        let y = 0.2627 * r + 0.6780 * g + 0.0593 * b
+        let cb = (b - y) / 1.8814, cr = (r - y) / 1.4746
+        func q(_ v: Double) -> UInt16 { UInt16(max(0, min(1023, v.rounded()))) << 6 }
+        return (q(64 + 876 * y), q(512 + 896 * cb), q(512 + 896 * cr))
+    }
+
+    static func fill(_ pb: CVPixelBuffer, frame: Int) {
+        CVPixelBufferLockBaseAddress(pb, [])
+        defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+        let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
+        let red = yuv(0.75, 0.25, 0.25), blue = yuv(0.25, 0.25, 0.75), line = yuv(0.45, 0.45, 0.45)
+        let box = (x: (frame * 3) % max(1, w / 2), y: h / 3, size: h / 4)
+        if let yb = CVPixelBufferGetBaseAddressOfPlane(pb, 0) {
+            let bpr = CVPixelBufferGetBytesPerRowOfPlane(pb, 0)
+            for y in 0..<h {
+                let row = (yb + y * bpr).assumingMemoryBound(to: UInt16.self)
+                for x in 0..<w {
+                    var v = x < w / 2 ? red.y : blue.y
+                    if x % 16 == 0 || y % 16 == 0 { v = line.y }                       // 格子(鮮明さ)
+                    if x >= box.x && x < box.x + box.size && y >= box.y && y < box.y + box.size { v = line.y }   // 動く四角
+                    row[x] = v
+                }
+            }
+        }
+        if let cb = CVPixelBufferGetBaseAddressOfPlane(pb, 1) {
+            let bpr = CVPixelBufferGetBytesPerRowOfPlane(pb, 1)
+            for y in 0..<(h / 2) {
+                let row = (cb + y * bpr).assumingMemoryBound(to: UInt16.self)
+                for x in 0..<(w / 2) {
+                    let c = 2 * x < w / 2 ? red : blue
+                    row[2 * x] = c.cb
+                    row[2 * x + 1] = c.cr
+                }
             }
         }
     }

@@ -13,6 +13,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # Swift 6 と同じ並行処理の検査(Swift 5 のモードなので警告として出る。本当の競合は直す)
+    SWIFT_STRICT_CONCURRENCY: complete
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
