@@ -83,6 +83,11 @@ final class Milestone3Tests: XCTestCase {
     }
 
     func twoClips(audio: Bool = true, seconds: Double = 5) async throws -> [EditPipeline.Input] {
+        try await Self.makeTwoClips(in: dir, audio: audio, seconds: seconds)
+    }
+
+    /// 画面のモデルのテスト(@MainActor)からも self を渡さずに呼べるように static
+    static func makeTwoClips(in dir: URL, audio: Bool = true, seconds: Double = 5) async throws -> [EditPipeline.Input] {
         let a = dir.appendingPathComponent("a.mov"), b = dir.appendingPathComponent("b.mov")
         try await SyntheticVideo.write(to: a, width: 320, height: 180, seconds: seconds, pattern: .scene(seed: 0), toneHz: audio ? 440 : nil)
         try await SyntheticVideo.write(to: b, width: 320, height: 180, seconds: seconds, pattern: .scene(seed: 1), toneHz: audio ? 330 : nil)
@@ -272,7 +277,7 @@ final class Milestone3Tests: XCTestCase {
     /// 写真から選んだときと同じ道(写した動画 → 編集 → 写したものを消す)。処理中は画面を自動でロックしない
     @MainActor
     func testEditorModelRunsCopiedFilesAndCleansUp() async throws {
-        let inputs = try await twoClips()
+        let inputs = try await Milestone3Tests.makeTwoClips(in: dir)
         PickedMovie.clearCopies()
         let copies = try inputs.map { try PickedMovie.copyIn($0.url).url }
         XCTAssertTrue(copies.allSatisfy { $0.path.hasPrefix(PickedMovie.copiesDir.path) && FileManager.default.fileExists(atPath: $0.path) })
@@ -296,7 +301,7 @@ final class Milestone3Tests: XCTestCase {
     /// 利用者の中止・裏に回ったときは赤いエラーではなく「止めた」として知らせ、やり直せる。止めた後の進み具合の知らせは捨てる
     @MainActor
     func testEditorModelCancelAndBackgroundAreStopsNotErrors() async throws {
-        let inputs = try await twoClips(seconds: 6)
+        let inputs = try await Milestone3Tests.makeTwoClips(in: dir, seconds: 6)
         func copies() throws -> [URL] { try inputs.map { try PickedMovie.copyIn($0.url).url } }
         let model = EditorModel()
         model.renderShortSide = 360
@@ -478,24 +483,32 @@ final class Milestone3Tests: XCTestCase {
         var text = VideoRenderer.TextOptions()
         text.words = [0: words]
         let sources = [0: land, 1: port]
-        var secs: [Bool: Double] = [:]
-        var outs: [Bool: URL] = [:]
-        for optimized in [false, true] {
-            let r = VideoRenderer()
-            r.optimizedCompositing = optimized
-            let out = dir.appendingPathComponent(optimized ? "fast.mp4" : "legacy.mp4")
-            let t0 = Date()
-            let res = try await r.render(spec: spec, plan: plan, clips: [ca, cb], sources: sources, output: out, workDir: dir, text: text)
-            secs[optimized] = Date().timeIntervalSince(t0)
-            outs[optimized] = out
-            XCTAssertGreaterThan(res.duration, 1)
+        // 前の形・速い形(文字と色)・速い形 + 縮小したぼかし を、順番の影響を避けるため交互に 2 回ずつ書き出し、短い方の時間で比べる
+        let variants: [(name: String, optimized: Bool, fastBlur: Bool)] = [("legacy", false, false), ("optimized", true, false),
+                                                                           ("optimized+fastBlur", true, true)]
+        var secs = [Double](repeating: .infinity, count: variants.count)
+        var outs: [URL] = []
+        for round in 0..<2 {
+            for (k, v) in variants.enumerated() {
+                let r = VideoRenderer()
+                r.optimizedCompositing = v.optimized
+                r.fastBlur = v.fastBlur
+                let out = dir.appendingPathComponent("\(v.name)-\(round).mp4")
+                let t0 = Date()
+                let res = try await r.render(spec: spec, plan: plan, clips: [ca, cb], sources: sources, output: out, workDir: dir, text: text)
+                secs[k] = min(secs[k], Date().timeIntervalSince(t0))
+                if round == 0 { outs.append(out) }
+                XCTAssertGreaterThan(res.duration, 1)
+            }
         }
         let total = spec.total
         var diffs: [Double] = []
-        for f in [0.2, 0.5, 0.8] { diffs.append(try await frameDiff(outs[false]!, outs[true]!, at: total * f)) }
-        let legacy = secs[false]!, fast = secs[true]!
-        print(String(format: "VAE-TEST export speed: legacy %.1f s, optimized %.1f s (x%.2f), %.1f s of video, %ldx%ld, segments %ld, frame diff %@",
-                     legacy, fast, legacy / max(0.01, fast), total, spec.width, spec.height, spec.segments.count,
+        for k in 1..<variants.count {
+            for f in [0.2, 0.5, 0.8] { diffs.append(try await frameDiff(outs[0], outs[k], at: total * f)) }
+        }
+        let report = variants.indices.map { String(format: "%@ %.1f s", variants[$0].name, secs[$0]) }.joined(separator: ", ")
+        print(String(format: "VAE-TEST export speed (best of 2): %@; %.1f s of video, %ldx%ld, segments %ld, frame diff vs legacy %@",
+                     report, total, spec.width, spec.height, spec.segments.count,
                      diffs.map { String(format: "%.2f", $0) }.joined(separator: "/")))
         for d in diffs { XCTAssertLessThan(d, 8, "速い形の見た目が前と違いすぎる") }
     }

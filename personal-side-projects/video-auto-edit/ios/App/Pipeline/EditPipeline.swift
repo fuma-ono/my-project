@@ -117,7 +117,7 @@ final class EditPipeline {
                       speechRecognizedClips: analyzer.speechRecognizedClips, featuresUsed: analyzer.featuresUsed, skipped: skipped)
     }
 
-    /// 書き出しの合成を速い形にする(文字の無いコマは文字を重ねない・ぼかしは縮小して行う・色の調整は 1 回)。テストで前と比べるときだけ false
+    /// 書き出しの合成を速い形にする(文字の無いコマは文字を重ねない・色の調整は 1 回)。テストで前と比べるときだけ false
     var optimizedCompositing = true
 
     static func skippedWarning(_ names: [String]) -> String {

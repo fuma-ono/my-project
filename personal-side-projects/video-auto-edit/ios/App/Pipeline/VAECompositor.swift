@@ -48,14 +48,18 @@ final class VAEInstruction: NSObject, AVVideoCompositionInstructionProtocol, @un
     let overlays: OverlaySet
     /// この範囲に出る文字だけ(速い形。文字の無い範囲では空なので、コマごとの文字の処理をしない)
     let activeOverlays: [TextOverlay]
-    /// 速い形で合成する(ぼかしは縮小して行い、色の調整は重ねた後に 1 回)。false は前の形(速さを比べるテスト用)
+    /// 速い形で合成する(文字はこの範囲に出るものだけ、色の調整は重ねた後に 1 回)。false は前の形(速さを比べるテスト用)
     let optimized: Bool
+    /// 余白のぼかしを 1/4 に縮めた画で行う(CI のシミュレーターでは速くならなかったので既定は使わない。比べるテスト用)
+    let fastBlur: Bool
 
-    init(timeRange: CMTimeRange, layers: [LayerSpec], overlays: OverlaySet = OverlaySet([]), optimized: Bool = true) {
+    init(timeRange: CMTimeRange, layers: [LayerSpec], overlays: OverlaySet = OverlaySet([]), optimized: Bool = true,
+         fastBlur: Bool = false) {
         self.timeRange = timeRange
         self.layers = layers
         self.overlays = overlays
         self.optimized = optimized
+        self.fastBlur = fastBlur
         let a = timeRange.start.seconds, b = timeRange.end.seconds
         self.activeOverlays = overlays.items.filter { $0.end > a && $0.start < b }
         let ids = Array(Set(layers.map { $0.trackID })).sorted()
@@ -129,7 +133,8 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         var image = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
         for layer in inst.layers {
             guard let src = request.sourceFrame(byTrackID: layer.trackID) else { continue }
-            image = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size, optimized: inst.optimized)
+            image = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size, optimized: inst.optimized,
+                                    fastBlur: inst.fastBlur)
                 .composited(over: image)
         }
         if inst.optimized {
@@ -175,7 +180,8 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
 
     static func clamp01(_ x: Double) -> Double { min(1, max(0, x)) }
 
-    static func layerImage(_ layer: LayerSpec, source: CIImage, t: Double, canvas: CGSize, optimized: Bool = true) -> CIImage {
+    static func layerImage(_ layer: LayerSpec, source: CIImage, t: Double, canvas: CGSize, optimized: Bool = true,
+                           fastBlur: Bool = false) -> CIImage {
         var img = source.oriented(layer.orientation)
         img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
         let iw = img.extent.width, ih = img.extent.height
@@ -197,7 +203,7 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         } else {                                                          // 向きが違う: 全体を見せて、余白はぼかした同じ映像
             let sigma = Double(min(cw, ch)) / 1080 * 24
             var bg: CIImage
-            if optimized {
+            if fastBlur {
                 // ぼかしは 1/4 に縮めた画で行い、元の大きさに戻す(ぼかした後は細かさが残らないので見た目は同じ。計算は約 1/16)
                 let k: CGFloat = 0.25
                 bg = img.transformed(by: CGAffineTransform(scaleX: fill * k, y: fill * k)

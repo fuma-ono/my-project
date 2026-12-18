@@ -75,7 +75,9 @@ enum SyntheticVideo {
         group.enter()
         let videoDone = Locked(false)
         let next = Locked(0)                 // 次に書く映像のフレーム
+        let parts = VideoWriterParts(writer: writer, input: vin, adaptor: adaptor)
         vin.requestMediaDataWhenReady(on: DispatchQueue(label: "synthetic.video")) {
+            let (writer, vin, adaptor) = (parts.writer, parts.input, parts.adaptor)
             guard !videoDone.value else { return }
             while vin.isReadyForMoreMediaData {
                 var err: Error?
@@ -108,7 +110,9 @@ enum SyntheticVideo {
             group.enter()
             let audioDone = Locked(false)
             let pos = Locked(0)              // 次に書く音のサンプル位置
+            let audioParts = WriterParts(writer: writer, input: ain)
             ain.requestMediaDataWhenReady(on: DispatchQueue(label: "synthetic.audio")) {
+                let (writer, ain) = (audioParts.writer, audioParts.input)
                 guard !audioDone.value else { return }
                 while ain.isReadyForMoreMediaData {
                     let audioPos = pos.value

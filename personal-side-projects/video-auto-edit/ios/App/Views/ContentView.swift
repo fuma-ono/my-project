@@ -94,12 +94,13 @@ struct ContentView: View {
     }
 
     private var pickSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        // ボタンの文字は先に作る(PhotosPicker の label の閉包は Sendable なので、その中で model を読まない)
+        let pickLabel = model.pickerItems.isEmpty ? "動画を選ぶ" : "\(model.pickerItems.count) 本の動画を選択中"
+        return VStack(alignment: .leading, spacing: 8) {
             Text("1. 動画を選ぶ").font(.headline).accessibilityAddTraits(.isHeader)
             // 写真の読み取りの許可は求めない(PhotosPicker は許可不要)。.current: 動画を変換せずに受け取る(画質・HDR・撮影日時を保つ)
             PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos, preferredItemEncoding: .current) {
-                Label(model.pickerItems.isEmpty ? "動画を選ぶ" : "\(model.pickerItems.count) 本の動画を選択中",
-                      systemImage: "photo.on.rectangle.angled")
+                Label(pickLabel, systemImage: "photo.on.rectangle.angled")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)

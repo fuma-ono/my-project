@@ -3,6 +3,21 @@ import CoreGraphics
 import CoreMedia
 import Foundation
 
+/// AVFoundation の書き込みの部品(Sendable ではない)を、requestMediaDataWhenReady の閉包に渡すための入れ物。
+/// 安全な理由: 各入力(と adaptor)は、その入力に渡した直列のキューの中だけで使う。writer は両方のキューから status・error を
+/// 読むだけ(AVAssetWriter の決まった使い方)。finishWriting / cancelWriting は、両方のキューが終わった(DispatchGroup)後に 1 か所で呼ぶ
+struct WriterParts: @unchecked Sendable {
+    let writer: AVAssetWriter
+    let input: AVAssetWriterInput
+}
+
+/// 映像の入力と、その入力の画素の入れ物(adaptor)。WriterParts と同じ決まりで使う
+struct VideoWriterParts: @unchecked Sendable {
+    let writer: AVAssetWriter
+    let input: AVAssetWriterInput
+    let adaptor: AVAssetWriterInputPixelBufferAdaptor
+}
+
 /// 映像と音をコードで描いて、動画ファイルに書く(サンプル動画・テスト用。第三者の素材は使わない)
 enum MovieWriter {
     final class Box<T>: @unchecked Sendable {
@@ -65,7 +80,9 @@ enum MovieWriter {
         group.enter()
         let videoDone = Box(false)
         let next = Box(0)
+        let parts = VideoWriterParts(writer: writer, input: vin, adaptor: adaptor)
         vin.requestMediaDataWhenReady(on: DispatchQueue(label: "moviewriter.video")) {
+            let (writer, vin, adaptor) = (parts.writer, parts.input, parts.adaptor)
             guard !videoDone.value else { return }
             while vin.isReadyForMoreMediaData {
                 let f = next.value
@@ -99,7 +116,9 @@ enum MovieWriter {
             let audioDone = Box(false)
             let pos = Box(0)
             let chunk = 4410
+            let audioParts = WriterParts(writer: writer, input: ain)
             ain.requestMediaDataWhenReady(on: DispatchQueue(label: "moviewriter.audio")) {
+                let (writer, ain) = (audioParts.writer, audioParts.input)
                 guard !audioDone.value else { return }
                 while ain.isReadyForMoreMediaData {
                     let p = pos.value
