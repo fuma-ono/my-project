@@ -1,0 +1,225 @@
+# 編集エンジンの移植仕様(Python 参照実装 → iOS / Swift)
+
+最終更新: 2026-12-18(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-28 時点)
+
+Swift 版(`ios/VAECore`)が Python 版と同じ編集の判断をするための仕様。**数値は Python 版の定数そのもの**で、
+変えるときは Python 側で評価(7 セット)してから両方を変える。各項目に Python の関数と、振る舞いを固定している
+テスト(`personal-side-projects/video-auto-edit/tests/`)を書いた。Swift のテストは同じ入力・同じ期待値で作ると、ずれに気づける。
+
+- 時刻はすべて秒。解析のフレームは **2 fps**(`analyze.FPS`)。フレーム i の時刻は i / 2
+- 「区間」= 完成動画の 1 カット(元の動画の start〜end)。EDL の項目名は Python と同じ(`clip, start, end, dur, score, cat, speech, chapter, faces, ken_burns, exposure_gamma, crop_x, dissolve_out, reason`)
+- 端末で使えないもの(CLIP・BudouX・ReazonSpeech)は、§9 に代わりの扱いを書いた
+
+---
+
+## 1. 解析(`vae/highlight/analyze.py`)
+
+| 項目 | 定義 | 定数 |
+|---|---|---|
+| フレーム | 短辺 360 px に縮小(`SHORT`)、2 fps | `FPS=2.0` |
+| 鮮明さ `sharp` | 灰色画像のラプラシアン(3×3、CV_64F)の分散 | — |
+| 明るさ `bright` | 灰色画像の平均(0〜255) | — |
+| 動き `motion` | 前のフレームとの灰色画像の差の絶対値の平均(最初のフレームは 0) | — |
+| 顔 `faces` / `face_area` | YuNet(score 0.7、NMS 0.3、top 50)の数と、顔の面積の合計 ÷ 画像の面積 | — |
+| 音 `loud` | 0.5 秒ごとの RMS の dBFS(16 kHz モノラル、下限 1e-6) | — |
+| 場面の種類 `cat` | CLIP の文(`CATEGORIES`、種類ごとに最大の類似度)を 100 倍して softmax | — |
+| `appeal` | `APPEAL` 文との類似度の最大 − `NEGATIVE` 文との類似度の最大 | — |
+| `ground_margin` | `GROUND` 文の類似度の最大 − 場面の種類の文の類似度の最大。`ground = margin > 0` | Q-16/17 |
+| `text_margin` | `TEXTCARD` 文で同じ | Q-18 |
+
+**場面(shots)** `shots_from_embeddings`: 隣のフレームとの意味の距離(1 − cos)> 0.18、または(motion > 45 かつ sharp < 150)で区切る。
+直前の区切りから 2 フレーム未満なら区切らない。
+テスト: `test_sharp_fast_motion_stays_one_shot_but_blurry_whip_pan_splits`
+
+**元の動画の切り替わり(cuts)** `detect_cuts` + `hard_cuts`: ffmpeg の scene > 0.1 の時刻(0.2 秒〜長さ−0.2 秒)。
+0.5 秒未満の間隔で続くものをひと続きにし、2 回以下なら最初の時刻を残す。3 回以上(速い動き)は、その範囲で隣のフレームの
+cos 類似度の最小が 0.8 未満なら、その位置に最も近い時刻だけを残す(なければ捨てる)。
+テスト: `test_camera_swing_is_not_mistaken_for_cuts_but_real_cuts_are_kept`、`test_a_real_cut_inside_fast_motion_is_kept`
+
+## 2. 使えない映像(`planner.frame_unusable`、Owner 承認 Q-03・C-01)
+
+フレームが使えない = 次のどれか:
+- bright < 35 または bright > 230
+- sharp < 5
+- motion > 40 かつ sharp < 150(ぶれた振り回し。**鮮明なら速い動きでも使える**)
+- ground かつ sharp < 150(ぼやけた床・ポケットの中。Q-16)
+
+動画ごと: 使えるフレームの割合 < 0.3 なら動画ごと除外(`CLIP_USABLE_MIN`)。全部が除外になるときは、使える割合が最大
+(同じなら明るさが 118 に近い → 平均点が高い)の 1 本だけで作り、知らせ「映像がとても暗い・ぶれている動画だけでした。いちばん見られる動画で作りました」を出す。
+区間ごと: 区間の中の使えないフレームが 5 割を超える候補は使わない(`SEG_UNUSABLE_MAX`)。
+テスト: `test_black_or_shaky_clip_is_dropped_but_others_kept`、`test_when_every_clip_is_unusable_the_best_one_is_used_with_a_warning`、
+`test_blurry_footage_of_the_floor_is_unusable_but_sharp_ground_is_kept`、`test_sharp_fast_action_is_not_excluded_but_blurry_shaking_is`
+
+## 3. フレームの点(`planner.frame_scores`)
+
+**全部の動画のフレームをまとめて** z スコアにする(動画どうしを比べるため)。z(x) = (x − 平均) / (標準偏差 + 1e-6)。
+
+```
+q = 0.6 * z(log1p(sharp))
+if bright < 35 or bright > 230:  q -= 1.5
+if motion > 28:  q -= min(2.0, (motion - 28) / 10) * (0.2 if sharp >= 150 else 1.0)
+interest = 0.9 * z(appeal) + 0.6 * CAT_WEIGHT[top]          # top = 確率が最大の種類。表に無ければ 0.6
+         + Σ boost[k] * cat[k]                              # スタイルの加点(シネマ)
+if faces > 0:  interest += 0.4 + min(0.6, face_area * 12) + face_boost
+if loud - median(その動画の loud) > 8:  interest += 0.3
+interest -= 1.5 * clip((ground_margin - 0.0) / 0.08, 0, 1)   # 地面ばかり(Q-17)
+interest -= 1.5 * clip((text_margin - 0.06) / 0.06, 0, 1)    # 題字・ロゴ(Q-18)
+score = q + interest
+```
+
+`CAT_WEIGHT`: scenery 1.0, night 1.0, sports 1.0, event 0.95, food 0.9, people 0.9, water 0.9, animal 0.9, nature 0.8, city 0.75, transport 0.55, indoor 0.5。
+テスト: `test_blurry_shaking_still_scores_lower_than_sharp_action`、`test_sharp_footage_of_only_the_ground_is_not_treated_as_a_highlight`、
+`test_a_title_card_is_not_treated_as_a_highlight`、`test_sports_and_event_are_scene_categories_weighted_as_highlights`
+
+## 4. 候補の区間(`planner.candidates`)
+
+1. 場面(shots)を、さらに cuts で区切る(`shot_pieces`)
+2. 各ピースで、長さ n フレーム(2 秒〜`cand_max` 秒、既定 5 秒)の移動平均の最大 + 0.15 × 長さ(秒)が最大になる窓を選ぶ(`LEN_BONUS`)。
+   選んだ窓の前後の残りが最大長以上なら、残りからも候補を作る(Q-09)
+3. 窓に掛かる発話(VAD)を丸ごと含める(含めた長さが 9 秒以下のとき)
+4. `trim_to_shot`: cuts をまたぐなら最も長い側だけ。端から 0.2 秒以内の cut は外へ寄せる。cut から 0.12 秒離す(`CUT_MARGIN`)
+5. `natural_edges`: 場面の先頭・末尾まで 1.5 秒以内なら先頭・末尾まで使う。話を含むなら前に 0.5 秒、後に 0.4 秒(場面の内側で)
+6. `sentence_edges`: 端が文字起こしの文(0.5 秒以上の文)の途中(文の端から 0.2 秒より内側)なら、外へ広げて文を丸ごと(前後 0.15 秒)。
+   広げると 12 秒を超える・場面の外に出るなら、内側へ縮めてその文を外す(2 秒未満になるならそのまま)
+7. 2 秒未満になったら場面の内側で手前に伸ばす。それでも短ければ捨てる
+8. 話の無い止まった画(motion の平均 < 0.5)は中央の 2 秒だけ(`STILL_MAX_SEC`、Q-08)。動いている区間の端の止まった部分は 1 秒まで残す(`STILL_EDGE_SEC`、Q-13)
+9. 候補の score = 区間のフレームの点の平均。emb = CLIP の平均(正規化)
+
+テスト: `test_long_shot_gives_several_candidates`、`test_candidates_do_not_cross_source_cuts_and_short_pieces_are_dropped`、
+`test_sentence_edges_extend_a_cut_sentence_to_its_ends`、`test_sentence_edges_drop_the_sentence_when_the_shot_ends_inside_it`、
+`test_a_still_image_without_talk_is_kept_short`、`test_frozen_tail_of_moving_footage_is_not_used`、`test_natural_edges_start_at_shot_start_and_leave_lead_in`
+
+## 5. 構成(`planner.plan`)
+
+順番どおりに行う。
+
+1. 使えない動画・区間を外す(§2)
+2. score < −0.8 の候補を外す。ただし**各動画の最良の候補**は、欠陥(motion > 40 かつ sharp < 150、または sharp < 5)が無ければ残す
+3. 重複: score の高い順に、emb の cos > 0.93(会話どうしは除く)なら低い方を捨てる。同じ動画で時間が短い方の 3 割を超えて重なるものも捨てる
+4. スタイルの `max_cut`(SNS 3 秒)を超える会話なしの区間は、点の最も高い部分を残して縮める(`_trim_to_best`)
+5. 目標の長さ = clip(a + b × 残った候補の合計秒, 下限, 上限)(スタイルの `target`。§6)
+6. **すべての使える動画から 1 区間**(その動画の最良)。その区間の score < 0.3(`WEAK_REP`)で会話なしなら `weak_sec`(既定 3 秒)に縮める(Q-15)
+7. 目標に達するまで MMR で足す: 0.75 × score − 0.25 × 3 × (選んだ区間との cos の最大)。足すのは score ≥ `fill_min`(既定 0.0)のもの。
+   ただし合計が 8 秒未満のうちは下限なし。合計が目標の 0.85 以上なら、足した後に 1.15 倍を超えるものは足さない
+8. 4b(Q-12/C-03): 残りの候補を score の高い順に(score < `fill_min` になったら終わり)、区間数が上限(手順 10 の式)未満で、選んだ区間との cos ≤ 0.93 なら、
+   足すと目標 × 1.1 − 0.05 秒を超える分だけ、それより 0.1 以上 score の低い会話なしの区間(2 秒より長いもの)を score の低い順に 2 秒まで縮めて場所を空け、足す。
+   縮められる量が足りなければ足さない。縮めずに入るものはここでは足さない(手順 7 で扱い済み)
+9. 同じ動画の重なる・0.35 秒以内(会話どうしは 1.0 秒以内)の区間をつなぐ(`merge_adjacent`)
+10. 区間数の上限 = max(動画の数, int(目標 / `sec_per_cut`))(既定 3 秒)。超えたら代表以外の低い順に落とす。合計 > 目標 × 1.25 でも落とす
+11. 合計 > 目標 × 1.1: まず score < 0.3 の会話なしの区間を 2 秒まで縮め、まだ長ければ会話なしの区間を同じ比率で縮める(最短 2 秒、中央を残す)
+12. 順番: 撮影日時 → 動画 → 開始時刻。最後の 1/4 に景色・夜景・水辺・自然があれば最後に回す。最初の 1/4 で score が最大の区間(会話なし)を先頭に
+13. 章: 撮影日時が 20 分(1200 秒)を超えて離れたら新しい章
+14. 拍への合わせ込み(`snap_to_beats`): 会話なしは 2 拍の倍数(最短 2 秒以上になる偶数拍)、会話ありは切り上げの拍数。場面(cuts の間)に収め、
+    文の途中に掛かるなら端を寄せ直し、だめなら拍より文を優先
+15. 雰囲気: 顔がある・motion > 8 の区間が 4 割超 → bright、景色・夜景が半分超 → emotional、他は calm
+
+テスト: `test_every_clip_contributes_and_chronological_order`、`test_a_clip_with_little_to_show_is_kept_short`、
+`test_a_weak_scene_is_shortened_to_make_room_for_a_better_one`、`test_filling_does_not_overshoot_the_target`、`test_segment_count_is_limited`、
+`test_total_length_stays_near_target`、`test_cuts_snap_to_beats_and_speech_is_not_cut`、`test_beat_snap_stays_inside_the_shot`、
+`test_beat_snap_does_not_push_an_edge_into_the_next_sentence`、`test_weak_pieces_are_not_used_just_to_fill_the_target_length`、`test_duplicate_takes_are_merged`
+
+## 6. スタイル(`vae/highlight/styles.py`、Q-22/Q-23)
+
+| | Vlog(既定) | SNS | シネマ |
+|---|---|---|---|
+| 目標の長さ (a, b, 下限, 上限) | (10, 0.3, 15, 75) | (8, 0.15, 15, 30) | (15, 0.4, 30, 90) |
+| 1 区間の平均の目安 `sec_per_cut` | 3.0 | 2.0 | 4.5 |
+| 会話なしの区間の上限 `max_cut` | なし | 3.0 | なし |
+| 候補の最大長 `cand_max` | 5.0 | 5.0 | 8.0 |
+| 足す区間の点の下限 `fill_min` | 0.0 | 1.0 | 0.0 |
+| 見どころの少ない代表の長さ `weak_sec` | 3.0 | 2.0 | 3.0 |
+| 加点 | なし | 顔 +0.2 | 景色・夜景 +0.5、水辺・自然 +0.4 |
+| BGM の雰囲気 | 素材から | bright | emotional |
+| ディゾルブ | 章の境目、0.5 秒 | なし | 動画が変わる所すべて、0.8 秒 |
+| 向き | 採用した区間の長さで多い向き | 縦 1080×1920 | 多い向き |
+| 向きの違う素材 | 全体を見せて余白をぼかす | 切り抜いて全面(§7) | ぼかす |
+| タイトル | 左下に日付と曜日 | 出さない | 下寄りの中央に字間を空けた日付 |
+
+BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
+テスト: `test_edit_style_changes_length_tempo_and_joins`、`test_music_beat_grid`
+
+## 7. 映像の書き出し(`vae/highlight/render.py`)
+
+- 出力: 30 fps、短辺 1080。向きは §6
+- 露出(`exposure_gamma`、Q-05): 区間の bright の平均 m が 8 以上 80 未満なら gamma = ln(m/255) / ln(105/255) を 1.0〜1.8 に収める
+- カットの明るさの段差(`match_gammas`、Q-11): 区間の (平均, 最初のフレーム, 最後のフレーム) の明るさ(露出補正後)で、
+  次の区間の始まり − この区間の終わりの差が 35 を超えたら、差の 0.3 ずつ両側を寄せる(1 区間 ±20 まで、平均が 40〜225 の区間だけ、
+  ずらしが 1 未満なら何もしない)。gamma = ln(m/255) / ln((m+ずらし)/255) を露出の gamma に掛ける
+- 色: 彩度 ×1.08、コントラスト ×1.03(全区間)
+- フェード: 最初の区間 0.6 秒のフェードイン、最後の区間 1.2 秒のフェードアウト
+- ディゾルブ(`dissolve_after`、Q-21): §6 の規則で、どちらの区間もディゾルブの長さの 2 倍以上のときだけ。前の区間をディゾルブの長さだけ長く書き出して
+  次の区間の頭に重ねる(**完成の長さ・字幕の時刻は変わらない**)。元の動画が足りなければ最後のコマを伸ばす。元の音も同じ長さで重ねて入れ替える
+- Ken Burns(`wants_ken_burns`、Q-19): 区間が 1.5 秒以上で、motion < 1.0 のフレームが 4 割以上なら、区間の終わりまでに中央へ 6% 寄る(直線)
+- 切り抜き(`crop_center`、Q-23、SNS だけ): 素材が出力より横長(幅×出力の高さ > 高さ×出力の幅×1.05)で、縦いっぱいにする拡大が 2 倍以下のとき。
+  区間から等間隔に 5 コマで顔を探し、顔が無ければ中央。顔の左右の広がりが切り抜く幅を超えるなら切り抜かない(ぼかし)。
+  窓の左端 = min(max(顔の中心(面積の重み) − 窓/2, 顔の右端 − 窓), 顔の左端) を 0〜(1 − 窓) に収め、`crop_x` = 左端 / (1 − 窓)
+- ぼかし(既定): 全面に拡大して中央を切り抜き、ぼかし(boxblur 24)・明るさ −0.08 の背景に、全体を縮めて重ねる
+
+テスト: `test_exposure_gamma_lifts_only_dark_segments`、`test_match_gammas_softens_only_large_brightness_steps`、
+`test_scenes_shot_far_apart_are_joined_with_a_short_dissolve`、`test_still_picture_slowly_zooms_in_and_moving_footage_does_not`、
+`test_a_shot_that_stops_partway_also_slowly_zooms`、`test_sns_crop_follows_the_face_and_falls_back_when_it_cannot`
+
+## 8. 音(`render.render` の後半)
+
+- 元の音: 区間ごとに RMS を測り、会話の区間は −20 dB、それ以外は −34 dB にそろえる(増やすのは 10 倍 = +20 dB まで。RMS が −70 dB 以下なら無音として 0)。端は 20 ミリ秒で上げ下げ。ディゾルブ・J/L の重なりは直線で入れ替える
+- J/L カット(`ambient_overlaps`、Q-24): 会話なし・ディゾルブなしのカットで、両方の動画に音があり元の動画に余裕があれば、前の音を 0.25 秒後まで残し、次の音を 0.25 秒前から始めて重ねる
+- BGM: RMS −22 dB にそろえる。会話の区間では 12 dB 下げる(0.3 秒の移動平均でなめらかに)。終わりは min(2 秒, 全体/4) でフェードアウト
+- 全体の音量(`normalize_loudness`、Q-20): 統合ラウドネス(BS.1770)を測り −16 LUFS へ(±12 dB まで)。−69 LUFS 以下(無音)は触らない
+- ピーク(`limit_peaks`): −3 dBFS。2 ミリ秒ごとのブロックのピークから必要な下げ幅を求め、6 ミリ秒先まで先読み、戻しは時定数 0.15 秒
+- 書き出し: AAC 192 kbps。書き出し後の True Peak が −1.2 dBTP を超えたら、(−1.2 − 0.3 − TP) dB 下げて音だけ付け直す(`_keep_true_peak`)
+
+テスト: `test_finished_audio_is_brought_to_the_target_loudness`、`test_loud_peaks_are_held_below_the_ceiling_before_export`、
+`test_finished_video_never_exceeds_the_true_peak_limit`、`test_ambient_sound_overlaps_across_cuts_but_speech_is_left_alone`
+
+## 9. 字幕(Q-25 / Q-27 / Q-28)
+
+字幕は**区間ごと**に作り、カットをまたがない。順番:
+
+1. **出す語**(`render.confident_words`): 区間の中の語。語の始まりが区間の中で、終わりが区間の終わり + 0.06 秒以内(`SUB_END_TOL`)。
+   区間が動画の終わり(長さ − 0.06 秒以降)まで使うなら、最後の語は越えていても入れる(Q-28)。
+   語は重なりが最大の文(文字起こしの segment)に 1 回だけ入れる。文ごとに、確信度の平均 ≥ 0.70・最小 ≥ 0.10・長さ ≥ 0.70 秒の文だけ出す
+2. **繰り返し**(`render.dedupe_repeats`): 句読点・空白を除いて 3〜12 文字の言い回しが直後に繰り返されたら前のコピーを外す(語の境目が合うときだけ、最大 4 回)
+3. **言い淀み・合図・メモ**(`captions.clean_words`、Q-25): 句読点で区切った句が言い淀みだけなら外す。発話の頭の合図(はい・じゃあ・よし など)の句は外す。
+   発話全体が合図・相づちだけ、または撮影の確認(「撮れてる？」「テスト」)なら発話ごと出さない。句読点の無い言い淀みは 2 文字以上のものだけ
+4. **漢数字**(`captions.arabic_numerals`、Q-27): 2 文字以上の数、または年・月・時に続く 1 文字の数だけ算用数字に。「一緒」「十分」「一時間」「万一」「七五三」は変えない
+5. **表示の分け方**(`subtitles.build_events`): 文末記号(。？！?!)で文に分ける。1 行 16 文字まで(`captions.LINE_CHARS`、末尾の句読点は数えない)かつ画面の幅(幅 − 左右 6%)に収める。1 回の表示は 2 行まで
+   - 表示単位(`split_units`、動的計画法): 優先順位は ①表示の回数が少ない ②読点の直後以外で分ける回数が少ない ③最も長い単位が短い
+   - 2 行への分け方(`split_lines`): 両方の行が収まる候補のうち、|行1 − 行2| の文字数 −(読点の直後なら 4)が最小
+   - 改行の候補(`allowed_breaks`): BudouX の文節の境目。数字・日付・時刻・英単語の内側では分けない(`PROTECT`)。「と/いう」は「/という」に寄せる。
+     **6 文字以上の文節の中**には `inner_breaks` の候補を足す(Q-28): ①です・ます・ました・でした・ません の後(後ろが か・ね・よ・け・が・し・の・で・と・な・ら なら分けない)
+     ②ひらがなの前に続く「て・で」の後で、後ろがひらがなで `TE_CONT`(いるおあくきもはほみたしすさゃにながかねよやのばんてで)以外、かつ「ます・まし・ませ」でない
+     ③「たり・だり」の後(後ろがひらがな) ④「と」の後に「おも」「思」 ⑤「を」の後。どれも分けた両側が 2 文字以上
+   - 0.8 秒未満の表示は、同じ文の隣と 2 行に収まれば 1 つにまとめる。表示の終わりは語の終わり + 0.15 秒(最低 0.3 秒)、次の表示との空きが 0.3 秒未満なら次まで延ばす。まだ短ければ後ろ → 前の空きを使う。それでも短い表示は、隣の文の表示と合わせて 2 行以内なら同じ表示に並べる
+6. **読む速さ**(`captions.fit_reading_speed`、Q-25): 必要な長さ = max(0.8 秒, 文字数 / 8)。足りなければ ①後ろの空き ②声の 0.3 秒前まで早める ③同じ区間の次の表示を声の 0.3 秒後まで遅らせて譲ってもらう ④前の表示を早く消す、の順。区間の外には延ばさない。2 回まわす。言葉は削らない
+
+テスト: `test_subtitles_only_for_confident_sentences`、`test_last_word_past_clip_end_is_kept`、`test_dedupe_repeats_removes_stutter_but_keeps_short_words`、
+`test_fillers_and_leading_cue_are_removed_but_content_words_stay`、`test_memo_like_utterances_are_skipped`、`test_dates_and_times_become_arabic_numerals`、
+`test_words_that_only_look_like_numbers_stay`、`test_long_sentence_is_split_into_short_displays`、`test_line_break_does_not_split_toiu`、
+`test_inner_breaks_in_long_hiragana_phrases`、`test_fast_subtitle_is_extended_into_free_time`、`test_fast_subtitle_borrows_from_a_slow_neighbour`、
+`test_fast_subtitle_does_not_cross_the_cut`、`test_ac_s2_no_break_inside_numbers`、`test_ac_s5_lines_fit_screen_width`
+
+**端末での注意**: BudouX が無い場合、Swift 版(`SubtitleLayout`)は文字の種類の切り替わり(ひらがな → 漢字・カタカナ・英数字)を文節の境目の代わりにしている。
+この代わりでは、ひらがなだけの長い並び(「おいしくてまたきたいと」)に候補がまったく無いので、**`inner_breaks` の規則は、文字の種類で作った各文節(6 文字以上)にもそのまま当てる**。
+文末の補い(`transcribe.sentence_mark`): 発話(VAD の区切り)の終わりが `SENT_FINAL`(ます・です・ました・でした・ません・ましょう・でしょう・た・だ・ね・よ・か・わ・ぞ)なら「。」、それ以外は「、」。端末の音声認識が句読点を出さないときに使う
+
+## 10. 冒頭のタイトル(`vae/highlight/title.py`、Q-26)
+
+- 撮影日は動画のメタデータだけ(`com.apple.quicktime.creationdate` の日付部分を優先、無ければ `creation_time`(UTC)を端末の時刻に。2000 年より前は無視)。更新日時・位置情報・名前は使わない。わからなければ出さない
+- 日付は**採用した区間の動画だけ**から。Vlog: 「2026.11.01 SUN」(複数日は「2026.10.02 – 10.05」)、左下(左右の余白 幅の 6%、下 高さの 20%)、文字は短辺の 7.5%、曜日は半分の大きさ、0.3 秒から 3.0 秒間、フェード 0.3/0.4 秒。
+  シネマ: 「2026 . 10 . 04」、下寄りの中央(下 高さの 30%)、短辺の 5.5%、字間は文字の大きさ × 0.35、縁取りは文字の大きさ × 0.08、0.5 秒から 3.5 秒間、フェード 0.8/0.8 秒。どちらも始まりは全体の 10% まで、終わりは 60% まで。SNS は出さない
+
+テスト: `test_capture_date_from_metadata_only`、`test_plan_title_uses_only_used_clips_and_skips_sns`、`test_title_ass_fades_and_stays_in_the_opening`、`test_title_text_per_style`
+
+## 11. CLIP に頼っている判断と、端末での扱い
+
+| 判断 | Python | 端末で CLIP が無いとき |
+|---|---|---|
+| 場面の区切り(意味の距離 > 0.18) | CLIP | 代わりの特徴(色の縮小画像など)では距離の分布が違うので、**しきい値はその特徴で校正し直す**。0.18 をそのまま使わない |
+| 速い動きの中の本当の切り替わり(cos < 0.8) | CLIP | 同上 |
+| 重複(cos > 0.93)・MMR の似ている度合い | CLIP | 同上 |
+| 場面の種類・CAT_WEIGHT | CLIP の文 | Vision の分類のキーワードを種類に当てはめる(iOS 版の方式)。重みの表は同じ |
+| appeal | CLIP | iOS 18 の美しさのスコアを z スコアにして使う(0.9 の重みは同じ) |
+| 地面・題字の減点(Q-17/18)、ぼやけた床(Q-16) | CLIP | 無ければ減点 0・判定なし。**地面ばかりの鮮明な映像が高く評価される**(Q-17 の前の状態)ことを知っておく |
+
+点の z スコアは素材の中での相対値なので、特徴を置き換えても §3 の式の形と係数はそのまま使える。絶対値で比べている所(§2 の明るさ・鮮明さ・動き、§5 の score < −0.8・0.3・`fill_min`)は、
+sharp と motion の定義(§1、短辺 360 px・2 fps)を同じにすれば同じ値になる。縮小の方法(補間)が違うとラプラシアンの分散が変わるので、Python の値と合成動画で突き合わせる
