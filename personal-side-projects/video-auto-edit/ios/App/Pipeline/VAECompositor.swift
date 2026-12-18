@@ -22,6 +22,14 @@ struct LayerSpec: @unchecked Sendable {
     var fadeOut: Double
 }
 
+/// 合成の取り消しの世代(別々のスレッドから触る)
+final class GenerationCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var v = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return v }
+    func increment() { lock.lock(); v += 1; lock.unlock() }
+}
+
 /// 重ねる文字の一覧(変更しない)
 final class OverlaySet: @unchecked Sendable {
     let items: [TextOverlay]
@@ -38,11 +46,18 @@ final class VAEInstruction: NSObject, AVVideoCompositionInstructionProtocol, @un
     let layers: [LayerSpec]
     /// 映像の上に重ねる文字(字幕・タイトル)。すべての範囲で同じものを共有する
     let overlays: OverlaySet
+    /// この範囲に出る文字だけ(速い形。文字の無い範囲では空なので、コマごとの文字の処理をしない)
+    let activeOverlays: [TextOverlay]
+    /// 速い形で合成する(ぼかしは縮小して行い、色の調整は重ねた後に 1 回)。false は前の形(速さを比べるテスト用)
+    let optimized: Bool
 
-    init(timeRange: CMTimeRange, layers: [LayerSpec], overlays: OverlaySet = OverlaySet([])) {
+    init(timeRange: CMTimeRange, layers: [LayerSpec], overlays: OverlaySet = OverlaySet([]), optimized: Bool = true) {
         self.timeRange = timeRange
         self.layers = layers
         self.overlays = overlays
+        self.optimized = optimized
+        let a = timeRange.start.seconds, b = timeRange.end.seconds
+        self.activeOverlays = overlays.items.filter { $0.end > a && $0.start < b }
         let ids = Array(Set(layers.map { $0.trackID })).sorted()
         self.requiredSourceTrackIDs = ids.isEmpty ? nil : ids.map { NSNumber(value: $0) }
         super.init()
@@ -53,7 +68,10 @@ final class VAEInstruction: NSObject, AVVideoCompositionInstructionProtocol, @un
 /// 彩度とコントラストの軽い調整)を、同じ考え方で 1 コマずつ行う
 final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     private let queue = DispatchQueue(label: "vae.compositor", qos: .userInitiated)
-    private static let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    /// 書き出しは SDR の ITU-R BT.709(VideoRenderer が合成の色の情報も 709 にする)
+    static let colorSpace = CGColorSpace(name: CGColorSpace.itur_709)!
+    /// 取り消し(cancelAllPendingVideoCompositionRequests)で増やす。古い世代の、まだ始まっていない依頼は描かずに終える
+    private let generation = GenerationCounter()
     private let context: CIContext = {
         // GPU(Metal)が無い環境(CI の仮想マシンのシミュレーターなど)では CPU で描く
         if MTLCreateSystemDefaultDevice() != nil {
@@ -70,10 +88,21 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
     }
 
+    /// HDR(HLG・Dolby Vision・PQ)の動画は、AVFoundation に SDR(BT.709)へ変換してから渡してもらう。
+    /// 8 bit の BGRA で受け取り、SDR の H.264 で書き出すため(HDR のまま受けると色が白っぽく・暗くずれる)
+    var supportsHDRSourceFrames: Bool { false }
+    /// 広色域(Display P3)も 709 に変換して受け取る
+    var supportsWideColorSourceFrames: Bool { false }
+
     func renderContextChanged(_ newRenderContext: AVVideoCompositionRenderContext) {}
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
+        let gen = generation.value
         queue.async { [self] in
+            if gen != generation.value {                                   // 取り消された依頼は描かない
+                request.finishCancelledRequest()
+                return
+            }
             autoreleasepool {
                 do {
                     request.finish(withComposedVideoFrame: try compose(request))
@@ -84,7 +113,10 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         }
     }
 
-    func cancelAllPendingVideoCompositionRequests() {}
+    /// 書き出しの取り消し・シーク: まだ描いていない依頼は、描かずに取り消しとして終える
+    func cancelAllPendingVideoCompositionRequests() {
+        generation.increment()
+    }
 
     private func compose(_ request: AVAsynchronousVideoCompositionRequest) throws -> CVPixelBuffer {
         guard let inst = request.videoCompositionInstruction as? VAEInstruction,
@@ -97,9 +129,16 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         var image = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
         for layer in inst.layers {
             guard let src = request.sourceFrame(byTrackID: layer.trackID) else { continue }
-            image = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size).composited(over: image)
+            image = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size, optimized: inst.optimized)
+                .composited(over: image)
         }
-        for o in inst.overlays.items {                                   // 字幕・タイトル
+        if inst.optimized {
+            // 彩度とコントラストの軽い調整は、重ねた後に 1 回(ディゾルブで 2 回しない。結果はほぼ同じ)
+            image = image.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.08, kCIInputContrastKey: 1.03])
+                .cropped(to: canvas)
+        }
+        // 字幕・タイトル。速い形では、この範囲に出る文字だけを見る(文字の無い範囲では何もしない)
+        for o in inst.optimized ? inst.activeOverlays : inst.overlays.items {
             let a = o.alpha(at: t)
             guard a > 0.001 else { continue }
             var img = o.image
@@ -109,21 +148,34 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
             image = img.composited(over: image).cropped(to: canvas)
         }
         context.render(image, to: out, bounds: canvas, colorSpace: Self.colorSpace)
+        Self.tag709(out)
         return out
     }
 
-    /// 動画の回転の情報(preferredTransform)から、画像の向き
+    /// 書き出す画素に BT.709 の色の情報を付ける(エンコーダーが 709 として扱うように)
+    static func tag709(_ pb: CVPixelBuffer) {
+        CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+    }
+
+    /// 動画の回転の情報(preferredTransform)から、画像の向き。左右・上下の反転(前面カメラの鏡像・編集アプリの反転)も扱う
     static func orientation(for t: CGAffineTransform) -> CGImagePropertyOrientation {
         func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 1e-3 }
-        if near(t.a, 0) && near(t.b, 1) && near(t.c, -1) && near(t.d, 0) { return .right }      // 縦持ちで撮った動画
-        if near(t.a, 0) && near(t.b, -1) && near(t.c, 1) && near(t.d, 0) { return .left }
-        if near(t.a, -1) && near(t.b, 0) && near(t.c, 0) && near(t.d, -1) { return .down }
+        func m(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) -> Bool { near(t.a, a) && near(t.b, b) && near(t.c, c) && near(t.d, d) }
+        if m(0, 1, -1, 0) { return .right }          // 縦持ちで撮った動画(90° 右に回す)
+        if m(0, -1, 1, 0) { return .left }
+        if m(-1, 0, 0, -1) { return .down }
+        if m(-1, 0, 0, 1) { return .upMirrored }     // 左右の反転
+        if m(1, 0, 0, -1) { return .downMirrored }   // 上下の反転
+        if m(0, 1, 1, 0) { return .leftMirrored }    // 左上と右下を結ぶ線での反転(縦持ち + 左右の反転)
+        if m(0, -1, -1, 0) { return .rightMirrored }
         return .up
     }
 
     static func clamp01(_ x: Double) -> Double { min(1, max(0, x)) }
 
-    static func layerImage(_ layer: LayerSpec, source: CIImage, t: Double, canvas: CGSize) -> CIImage {
+    static func layerImage(_ layer: LayerSpec, source: CIImage, t: Double, canvas: CGSize, optimized: Bool = true) -> CIImage {
         var img = source.oriented(layer.orientation)
         img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
         let iw = img.extent.width, ih = img.extent.height
@@ -143,10 +195,20 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         } else if (fill - fit) / fit < 0.01 {                             // 向きが同じ: そのまま全面
             placed = scaled(fill)
         } else {                                                          // 向きが違う: 全体を見せて、余白はぼかした同じ映像
-            let bg = scaled(fill).clampedToExtent()
-                .applyingGaussianBlur(sigma: Double(min(cw, ch)) / 1080 * 24)
-                .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.08])
-                .cropped(to: rect)
+            let sigma = Double(min(cw, ch)) / 1080 * 24
+            var bg: CIImage
+            if optimized {
+                // ぼかしは 1/4 に縮めた画で行い、元の大きさに戻す(ぼかした後は細かさが残らないので見た目は同じ。計算は約 1/16)
+                let k: CGFloat = 0.25
+                bg = img.transformed(by: CGAffineTransform(scaleX: fill * k, y: fill * k)
+                        .concatenating(CGAffineTransform(translationX: (cw * k - iw * fill * k) / 2, y: (ch * k - ih * fill * k) / 2)))
+                    .clampedToExtent()
+                    .applyingGaussianBlur(sigma: sigma * Double(k))
+                    .transformed(by: CGAffineTransform(scaleX: 1 / k, y: 1 / k))
+            } else {
+                bg = scaled(fill).clampedToExtent().applyingGaussianBlur(sigma: sigma)
+            }
+            bg = bg.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.08]).cropped(to: rect)
             placed = scaled(fit).composited(over: bg)
         }
         if layer.kenBurns {                                               // 止まった画は、区間の終わりまでに 6% ゆっくり寄る
@@ -157,8 +219,10 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                 .concatenating(CGAffineTransform(translationX: cw / 2, y: ch / 2)))
         }
         placed = placed.cropped(to: rect)
-            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.08, kCIInputContrastKey: 1.03])
-            .cropped(to: rect)
+        if !optimized {                                                   // 速い形では、重ねた後に 1 回だけ調整する
+            placed = placed.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.08, kCIInputContrastKey: 1.03])
+                .cropped(to: rect)
+        }
         var a = 1.0
         if layer.fadeIn > 0 { a *= clamp01((t - layer.start) / layer.fadeIn) }                       // 最初のフェードイン
         if layer.fadeOut > 0 { a *= clamp01((layer.start + layer.dur - t) / layer.fadeOut) }         // 最後のフェードアウト

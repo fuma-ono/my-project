@@ -21,7 +21,16 @@ final class VideoRenderer {
         var subtitleStats = SubtitlePlanner.Stats()
         /// 冒頭のタイトル(出さなければ nil)
         var title: String?
+        /// 元の動画が短かった区間を縮めた・外したときの、直した計画(直していなければ nil)
+        var plan: EditPlan?
+        /// 外した区間の数
+        var droppedSegments = 0
     }
+
+    /// 合成を速い形にする(VAEInstruction.optimized)
+    var optimizedCompositing = true
+    /// これより短くしか使えない区間は外す
+    static let minSegmentSec = 0.3
 
     /// 焼き込む文字の設定
     struct TextOptions {
@@ -35,7 +44,7 @@ final class VideoRenderer {
 
     /// 時間の範囲ごとの描き方(instructions)を作る。区間 i は [start, start + dur + tail] に出る
     static func instructions(starts: [CMTime], durs: [CMTime], tails: [CMTime], layers: [LayerSpec], total: CMTime,
-                             overlays: OverlaySet = OverlaySet([])) -> [VAEInstruction] {
+                             overlays: OverlaySet = OverlaySet([]), optimized: Bool = true) -> [VAEInstruction] {
         var bounds: [CMTime] = [.zero, total]
         for i in starts.indices {
             bounds.append(starts[i])
@@ -51,15 +60,85 @@ final class VideoRenderer {
                 CMTimeCompare(starts[i], a) <= 0 && CMTimeCompare(starts[i] + durs[i] + tails[i], b) >= 0
             }
             out.append(VAEInstruction(timeRange: CMTimeRange(start: a, end: b), layers: active.sorted(by: >).map { layers[$0] },
-                                      overlays: overlays))
+                                      overlays: overlays, optimized: optimized))
         }
         return out
     }
 
-    func render(spec: RenderPlanner.Spec, plan: EditPlan, clips: [ClipAnalysis], sources: [Int: URL], output: URL, workDir: URL,
+    /// 区間の元の動画(読めなければ nil)
+    struct Source {
+        var asset: AVURLAsset
+        var track: AVAssetTrack
+        var transform: CGAffineTransform
+        var range: CMTimeRange
+    }
+
+    static func loadSource(_ url: URL?) async -> Source? {
+        guard let url else { return nil }
+        let a = AVURLAsset(url: url)
+        guard let vt = try? await a.loadTracks(withMediaType: .video).first,
+              let tr = try? await vt.load(.preferredTransform, .timeRange) else { return nil }
+        return Source(asset: a, track: vt, transform: tr.0, range: tr.1)
+    }
+
+    /// 元の動画が見つからない・読めない区間は外し、元の動画が思ったより短い区間は縮める(書き出し全体は止めない)。
+    /// 何か直したら、直した計画で設計図を作り直す。ディゾルブの重なりが足りない境目は、ふつうのカットにする
+    static func fitToSources(spec: RenderPlanner.Spec, plan: EditPlan, clips: [ClipAnalysis],
+                             sources: [Int: Source]) -> (spec: RenderPlanner.Spec, plan: EditPlan, dropped: Int, changed: Bool) {
+        var keep: [PlanSegment] = []
+        var dropped = 0, changed = false
+        for s in spec.segments {
+            guard let src = sources[s.clip] else {
+                dropped += 1
+                changed = true
+                continue
+            }
+            let avail = src.range.end.seconds - s.start
+            guard avail.isFinite, avail >= minSegmentSec else {
+                dropped += 1
+                changed = true
+                continue
+            }
+            var x = s
+            if avail + 1e-3 < s.dur {
+                x.dur = ((avail - 0.01) * 1000).rounded(.down) / 1000
+                x.end = x.start + x.dur
+                changed = true
+            }
+            keep.append(x)
+        }
+        var spec = spec, plan = plan
+        if changed && !keep.isEmpty {
+            plan.segments = keep
+            plan.totalSec = ((keep.reduce(0) { $0 + $1.dur }) * 100).rounded() / 100
+            spec = RenderPlanner.makeSpec(plan: &plan, clips: clips, short: min(spec.width, spec.height))
+        } else if keep.isEmpty {
+            spec.segments = []
+        }
+        for i in spec.segments.indices where spec.tails[i] > 0 {
+            let s = spec.segments[i]
+            let end = sources[s.clip]?.range.end.seconds ?? 0
+            if s.start + s.dur + spec.tails[i] > end + 1e-3 {
+                spec.tails[i] = 0                                          // 続きが足りない: ディゾルブをやめる
+                spec.segments[i].dissolveOut = false
+                if i < plan.segments.count { plan.segments[i].dissolveOut = false }
+                changed = true
+            }
+        }
+        return (spec, plan, dropped, changed)
+    }
+
+    func render(spec spec0: RenderPlanner.Spec, plan plan0: EditPlan, clips: [ClipAnalysis], sources: [Int: URL], output: URL, workDir: URL,
                 text: TextOptions = TextOptions(),
                 progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Result {
         let by = Dictionary(clips.map { ($0.idx, $0) }, uniquingKeysWith: { a, _ in a })
+        var loaded: [Int: Source] = [:]
+        for clip in Set(spec0.segments.map { $0.clip }) {
+            try Task.checkCancellation()
+            if let src = await Self.loadSource(sources[clip]) { loaded[clip] = src }
+        }
+        let fitted = Self.fitToSources(spec: spec0, plan: plan0, clips: clips, sources: loaded)
+        let spec = fitted.spec, plan = fitted.plan
         let segs = spec.segments
         guard !segs.isEmpty else { throw VAEError.noUsableScenes }
         let comp = AVMutableComposition()
@@ -67,12 +146,8 @@ final class VideoRenderer {
               let trackB = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
             throw VAEError.renderFailed("映像トラックを作れません")
         }
-        var assets: [Int: AVURLAsset] = [:]
         func asset(_ clip: Int) throws -> AVURLAsset {
-            if let a = assets[clip] { return a }
-            guard let url = sources[clip] else { throw VAEError.renderFailed("元の動画が見つかりません") }
-            let a = AVURLAsset(url: url)
-            assets[clip] = a
+            guard let a = loaded[clip]?.asset else { throw VAEError.renderFailed("元の動画が見つかりません") }
             return a
         }
 
@@ -89,15 +164,14 @@ final class VideoRenderer {
         var layers: [LayerSpec] = []
         for (i, s) in segs.enumerated() {
             try Task.checkCancellation()
-            let a = try asset(s.clip)
-            guard let vt = try await a.loadTracks(withMediaType: .video).first else { throw VAEError.noVideoTrack(s.name) }
-            let (transform, range) = try await vt.load(.preferredTransform, .timeRange)
+            guard let src = loaded[s.clip] else { throw VAEError.renderFailed("元の動画が見つかりません") }
+            let vt = src.track, transform = src.transform, range = src.range
             let dst = i % 2 == 0 ? trackA : trackB
             let srcStart = Self.time(s.start)
             var len = durs[i] + tails[i]
             let avail = range.end - srcStart
-            if CMTimeCompare(avail, len) < 0 { len = avail }                  // 元の動画の終わりを越えない
-            guard CMTimeCompare(len, .zero) > 0 else { continue }
+            if CMTimeCompare(avail, len) < 0 { len = avail }                  // 元の動画の終わりを越えない(fitToSources で縮めてある)
+            guard CMTimeCompare(len, .zero) > 0 else { throw VAEError.renderFailed("区間 \(i + 1) の元の動画が足りません") }
             do {
                 try dst.insertTimeRange(CMTimeRange(start: srcStart, duration: len), of: vt, at: starts[i])
             } catch {
@@ -148,7 +222,9 @@ final class VideoRenderer {
         if text.subtitles && !text.words.isEmpty {
             let fs = max(36, Double(Int(Double(min(spec.width, spec.height)) * 0.05)))
             let layout = SubtitleLayout.forCanvas(width: spec.width, fontSize: fs, measure: TextRenderer.measure(fontSize: fs))
-            let (evs, stats) = SubtitlePlanner.events(segments: segs, starts: spec.starts, words: text.words, layout: layout)
+            let durations = Dictionary(clips.map { ($0.idx, $0.duration) }, uniquingKeysWith: { a, _ in a })
+            let (evs, stats) = SubtitlePlanner.events(segments: segs, starts: spec.starts, words: text.words, layout: layout,
+                                                      durations: durations)
             subStats = stats
             subCount = evs.count
             overlays += TextRenderer.subtitleOverlays(evs, width: spec.width, height: spec.height, fontSize: fs)
@@ -162,10 +238,15 @@ final class VideoRenderer {
         vc.customVideoCompositorClass = VAECompositor.self
         vc.renderSize = CGSize(width: spec.width, height: spec.height)
         vc.frameDuration = CMTime(value: 1, timescale: 30)
+        // 書き出しは SDR の BT.709(HDR・広色域の素材も 709 に変換して合成する。VAECompositor.supportsHDRSourceFrames = false)
+        vc.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+        vc.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+        vc.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
         vc.instructions = Self.instructions(starts: starts, durs: durs, tails: tails, layers: layers, total: total,
-                                           overlays: OverlaySet(overlays))
+                                           overlays: OverlaySet(overlays), optimized: optimizedCompositing)
 
         // 書き出し
+        try Task.checkCancellation()
         try? FileManager.default.removeItem(at: output)
         guard let session = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetHighestQuality) else {
             throw VAEError.exportFailed("書き出しの準備に失敗")
@@ -192,11 +273,21 @@ final class VideoRenderer {
         case .completed:
             progress(1.0)
             return Result(url: output, duration: total.seconds, width: spec.width, height: spec.height, audio: info,
-                          subtitleCount: subCount, subtitleStats: subStats, title: text.title.map { ($0.main + " " + $0.sub).trimmingCharacters(in: .whitespaces) })
+                          subtitleCount: subCount, subtitleStats: subStats,
+                          title: text.title.map { ($0.main + " " + $0.sub).trimmingCharacters(in: .whitespaces) },
+                          plan: fitted.changed ? plan : nil, droppedSegments: fitted.dropped)
         case .cancelled:
+            try? FileManager.default.removeItem(at: output)
+            if Task.isCancelled { throw CancellationError() }
             throw VAEError.cancelled
         default:
-            throw VAEError.exportFailed(session.error?.localizedDescription ?? "不明なエラー")
+            try? FileManager.default.removeItem(at: output)
+            if let e = session.error {
+                let mapped = VAEError.from(e)
+                if mapped is VAEError { throw mapped }                     // 中断・空き容量はわかる言葉で
+                throw VAEError.exportFailed(e.localizedDescription)
+            }
+            throw VAEError.exportFailed("不明なエラー")
         }
     }
 }
