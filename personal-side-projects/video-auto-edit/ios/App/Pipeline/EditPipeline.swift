@@ -101,7 +101,7 @@ final class EditPipeline {
         for c in clips where !c.words.isEmpty { text.words[c.idx] = c.words }
         text.title = options.title ? TitlePlanner.plan(clips: clips, segments: plan.segments, style: style.id) : nil
         let renderer = VideoRenderer()
-        renderer.optimizedCompositing = optimizedCompositing
+        renderer.tweaks = tweaks
         let result = try await renderer.render(spec: spec, plan: plan, clips: clips, sources: sources, output: output,
                                                workDir: workDir, text: text) { p in
             progress(0.62 + 0.38 * p, p < 0.15 ? "音楽と音を整えています" : "動画を書き出しています")
@@ -117,8 +117,8 @@ final class EditPipeline {
                       speechRecognizedClips: analyzer.speechRecognizedClips, featuresUsed: analyzer.featuresUsed, skipped: skipped)
     }
 
-    /// 書き出しの合成を速い形にする(文字の無いコマは文字を重ねない・色の調整は 1 回)。テストで前と比べるときだけ false
-    var optimizedCompositing = true
+    /// 書き出しの合成の速さの工夫(VideoRenderer.tweaks)
+    var tweaks: CompositingTweaks = .standard
 
     static func skippedWarning(_ names: [String]) -> String {
         "読み込めなかった・短すぎる動画(\(names.joined(separator: "、")))は使っていません"

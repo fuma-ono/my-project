@@ -34,10 +34,8 @@ final class VideoRenderer {
         var droppedSegments = 0
     }
 
-    /// 合成を速い形にする(VAEInstruction.optimized)
-    var optimizedCompositing = true
-    /// 余白のぼかしを縮小して行う(VAEInstruction.fastBlur。既定は使わない)
-    var fastBlur = false
+    /// 合成の速さの工夫(VAEInstruction.tweaks)
+    var tweaks: CompositingTweaks = .standard
     /// これより短くしか使えない区間は外す
     static let minSegmentSec = 0.3
 
@@ -53,8 +51,7 @@ final class VideoRenderer {
 
     /// 時間の範囲ごとの描き方(instructions)を作る。区間 i は [start, start + dur + tail] に出る
     static func instructions(starts: [CMTime], durs: [CMTime], tails: [CMTime], layers: [LayerSpec], total: CMTime,
-                             overlays: OverlaySet = OverlaySet([]), optimized: Bool = true,
-                             fastBlur: Bool = false) -> [VAEInstruction] {
+                             overlays: OverlaySet = OverlaySet([]), tweaks: CompositingTweaks = .standard) -> [VAEInstruction] {
         var bounds: [CMTime] = [.zero, total]
         for i in starts.indices {
             bounds.append(starts[i])
@@ -70,7 +67,7 @@ final class VideoRenderer {
                 CMTimeCompare(starts[i], a) <= 0 && CMTimeCompare(starts[i] + durs[i] + tails[i], b) >= 0
             }
             out.append(VAEInstruction(timeRange: CMTimeRange(start: a, end: b), layers: active.sorted(by: >).map { layers[$0] },
-                                      overlays: overlays, optimized: optimized, fastBlur: fastBlur))
+                                      overlays: overlays, tweaks: tweaks))
         }
         return out
     }
@@ -253,8 +250,7 @@ final class VideoRenderer {
         vc.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
         vc.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
         vc.instructions = Self.instructions(starts: starts, durs: durs, tails: tails, layers: layers, total: total,
-                                           overlays: OverlaySet(overlays), optimized: optimizedCompositing,
-                                           fastBlur: fastBlur)
+                                           overlays: OverlaySet(overlays), tweaks: tweaks)
 
         // 書き出し
         try Task.checkCancellation()

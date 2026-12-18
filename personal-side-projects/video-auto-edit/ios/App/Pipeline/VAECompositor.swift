@@ -22,6 +22,19 @@ struct LayerSpec: @unchecked Sendable {
     var fadeOut: Double
 }
 
+/// 合成の速さの工夫(どれを使うかを書き出しごとに選ぶ。速さを比べるテストで切り替える)
+struct CompositingTweaks: OptionSet, Sendable {
+    let rawValue: Int
+    /// その範囲に出る文字だけを見る(文字の無い範囲では、コマごとの文字の処理をしない)。結果は同じ
+    static let skipIdleText = CompositingTweaks(rawValue: 1)
+    /// 彩度・コントラストの調整を、各層ではなく重ねた後に 1 回(ディゾルブの間だけ見た目がわずかに違う)
+    static let singleColorPass = CompositingTweaks(rawValue: 2)
+    /// 余白のぼかしを 1/4 に縮めた画で行う
+    static let fastBlur = CompositingTweaks(rawValue: 4)
+    /// 既定: 結果の変わらない skipIdleText だけ。ほかの 2 つは CI のシミュレーターで速くならなかった(IOS_APP.md の測定)
+    static let standard: CompositingTweaks = [.skipIdleText]
+}
+
 /// 合成の取り消しの世代(別々のスレッドから触る)
 final class GenerationCounter: @unchecked Sendable {
     private let lock = NSLock()
@@ -48,18 +61,14 @@ final class VAEInstruction: NSObject, AVVideoCompositionInstructionProtocol, @un
     let overlays: OverlaySet
     /// この範囲に出る文字だけ(速い形。文字の無い範囲では空なので、コマごとの文字の処理をしない)
     let activeOverlays: [TextOverlay]
-    /// 速い形で合成する(文字はこの範囲に出るものだけ、色の調整は重ねた後に 1 回)。false は前の形(速さを比べるテスト用)
-    let optimized: Bool
-    /// 余白のぼかしを 1/4 に縮めた画で行う(CI のシミュレーターでは速くならなかったので既定は使わない。比べるテスト用)
-    let fastBlur: Bool
+    /// 合成の速さの工夫
+    let tweaks: CompositingTweaks
 
-    init(timeRange: CMTimeRange, layers: [LayerSpec], overlays: OverlaySet = OverlaySet([]), optimized: Bool = true,
-         fastBlur: Bool = false) {
+    init(timeRange: CMTimeRange, layers: [LayerSpec], overlays: OverlaySet = OverlaySet([]), tweaks: CompositingTweaks = .standard) {
         self.timeRange = timeRange
         self.layers = layers
         self.overlays = overlays
-        self.optimized = optimized
-        self.fastBlur = fastBlur
+        self.tweaks = tweaks
         let a = timeRange.start.seconds, b = timeRange.end.seconds
         self.activeOverlays = overlays.items.filter { $0.end > a && $0.start < b }
         let ids = Array(Set(layers.map { $0.trackID })).sorted()
@@ -133,17 +142,16 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         var image = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
         for layer in inst.layers {
             guard let src = request.sourceFrame(byTrackID: layer.trackID) else { continue }
-            image = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size, optimized: inst.optimized,
-                                    fastBlur: inst.fastBlur)
+            image = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size, tweaks: inst.tweaks)
                 .composited(over: image)
         }
-        if inst.optimized {
+        if inst.tweaks.contains(.singleColorPass) {
             // 彩度とコントラストの軽い調整は、重ねた後に 1 回(ディゾルブで 2 回しない。結果はほぼ同じ)
             image = image.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.08, kCIInputContrastKey: 1.03])
                 .cropped(to: canvas)
         }
         // 字幕・タイトル。速い形では、この範囲に出る文字だけを見る(文字の無い範囲では何もしない)
-        for o in inst.optimized ? inst.activeOverlays : inst.overlays.items {
+        for o in inst.tweaks.contains(.skipIdleText) ? inst.activeOverlays : inst.overlays.items {
             let a = o.alpha(at: t)
             guard a > 0.001 else { continue }
             var img = o.image
@@ -180,8 +188,8 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
 
     static func clamp01(_ x: Double) -> Double { min(1, max(0, x)) }
 
-    static func layerImage(_ layer: LayerSpec, source: CIImage, t: Double, canvas: CGSize, optimized: Bool = true,
-                           fastBlur: Bool = false) -> CIImage {
+    static func layerImage(_ layer: LayerSpec, source: CIImage, t: Double, canvas: CGSize,
+                           tweaks: CompositingTweaks = .standard) -> CIImage {
         var img = source.oriented(layer.orientation)
         img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
         let iw = img.extent.width, ih = img.extent.height
@@ -203,7 +211,7 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         } else {                                                          // 向きが違う: 全体を見せて、余白はぼかした同じ映像
             let sigma = Double(min(cw, ch)) / 1080 * 24
             var bg: CIImage
-            if fastBlur {
+            if tweaks.contains(.fastBlur) {
                 // ぼかしは 1/4 に縮めた画で行い、元の大きさに戻す(ぼかした後は細かさが残らないので見た目は同じ。計算は約 1/16)
                 let k: CGFloat = 0.25
                 bg = img.transformed(by: CGAffineTransform(scaleX: fill * k, y: fill * k)
@@ -225,7 +233,7 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                 .concatenating(CGAffineTransform(translationX: cw / 2, y: ch / 2)))
         }
         placed = placed.cropped(to: rect)
-        if !optimized {                                                   // 速い形では、重ねた後に 1 回だけ調整する
+        if !tweaks.contains(.singleColorPass) {                          // singleColorPass では、重ねた後に 1 回だけ調整する
             placed = placed.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.08, kCIInputContrastKey: 1.03])
                 .cropped(to: rect)
         }

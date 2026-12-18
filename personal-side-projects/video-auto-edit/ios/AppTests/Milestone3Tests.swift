@@ -459,7 +459,7 @@ final class Milestone3Tests: XCTestCase {
 
     // MARK: - 書き出しの速さ
 
-    /// 速い形の合成(文字の無いコマは文字を見ない・ぼかしは縮小して・色の調整は 1 回)は、前の形と見た目がほぼ同じで、速さを CI のログに出す
+    /// 合成の速さの工夫(文字の無い範囲を飛ばす・色の調整は 1 回・ぼかしは縮小して)は、見た目がほぼ同じで、速さを CI のログに出す
     func testOptimizedCompositingMatchesLegacyAndReportsSpeed() async throws {
         executionTimeAllowance = 600
         // 横の動画と縦の動画(向きが違う方は、余白をぼかした同じ映像で埋める = ぼかしの処理が入る)
@@ -483,16 +483,15 @@ final class Milestone3Tests: XCTestCase {
         var text = VideoRenderer.TextOptions()
         text.words = [0: words]
         let sources = [0: land, 1: port]
-        // 前の形・速い形(文字と色)・速い形 + 縮小したぼかし を、順番の影響を避けるため交互に 2 回ずつ書き出し、短い方の時間で比べる
-        let variants: [(name: String, optimized: Bool, fastBlur: Bool)] = [("legacy", false, false), ("optimized", true, false),
-                                                                           ("optimized+fastBlur", true, true)]
+        // 工夫なし・既定(文字の無い範囲を飛ばす)・すべての工夫 を、順番の影響を避けるため交互に 2 回ずつ書き出し、短い方の時間で比べる
+        let variants: [(name: String, tweaks: CompositingTweaks)] = [("none", []), ("standard", .standard),
+                                                                      ("all", [.skipIdleText, .singleColorPass, .fastBlur])]
         var secs = [Double](repeating: .infinity, count: variants.count)
         var outs: [URL] = []
         for round in 0..<2 {
             for (k, v) in variants.enumerated() {
                 let r = VideoRenderer()
-                r.optimizedCompositing = v.optimized
-                r.fastBlur = v.fastBlur
+                r.tweaks = v.tweaks
                 let out = dir.appendingPathComponent("\(v.name)-\(round).mp4")
                 let t0 = Date()
                 let res = try await r.render(spec: spec, plan: plan, clips: [ca, cb], sources: sources, output: out, workDir: dir, text: text)
@@ -507,7 +506,7 @@ final class Milestone3Tests: XCTestCase {
             for f in [0.2, 0.5, 0.8] { diffs.append(try await frameDiff(outs[0], outs[k], at: total * f)) }
         }
         let report = variants.indices.map { String(format: "%@ %.1f s", variants[$0].name, secs[$0]) }.joined(separator: ", ")
-        print(String(format: "VAE-TEST export speed (best of 2): %@; %.1f s of video, %ldx%ld, segments %ld, frame diff vs legacy %@",
+        print(String(format: "VAE-TEST export speed (best of 2): %@; %.1f s of video, %ldx%ld, segments %ld, frame diff vs none %@",
                      report, total, spec.width, spec.height, spec.segments.count,
                      diffs.map { String(format: "%.2f", $0) }.joined(separator: "/")))
         for d in diffs { XCTAssertLessThan(d, 8, "速い形の見た目が前と違いすぎる") }

@@ -22,8 +22,8 @@ permissions:
 env:
   XCODE_VERSION: "26.3"
   XCODEGEN_VERSION: "2.49.1"
-  # xcodegen.zip の SHA-256(空なら確かめずに表示だけ。最初の CI で表示された値をここに書く)
-  XCODEGEN_SHA256: ""
+  # xcodegen.zip(公式リリース)の SHA-256。版を上げるときは空にして、CI のログに出た値をここに書く
+  XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
 
 concurrency:
   group: video-auto-edit-ios-${{ github.ref }}
