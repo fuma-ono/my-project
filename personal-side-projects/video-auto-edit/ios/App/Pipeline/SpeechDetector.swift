@@ -111,13 +111,15 @@ final class SpeechDetector {
             let req = try SNClassifySoundRequest(classifierIdentifier: .version1)
             // 窓の長さの既定は約 3 秒で、会話の前後の無音まで会話に含めてしまう(CI で確認)。1 秒に近い長さにする
             let want = CMTime(seconds: 1.0, preferredTimescale: 1000)
-            let limit = req.windowDurationConstraint
-            switch limit.type {
-            case .range:
-                req.windowDuration = CMTimeClampToRange(want, range: limit.durationRange)
-            case .enumerated:
-                let ds = limit.enumeratedDurations.map { $0.timeValue }.filter { $0.isValid && $0.seconds > 0 }
-                if let best = ds.min(by: { abs($0.seconds - 1.0) < abs($1.seconds - 1.0) }) { req.windowDuration = best }
+            switch req.windowDurationConstraint {
+            case .durationRange(let range):
+                req.windowDuration = CMTimeClampToRange(want, range: range)
+            case .enumeratedDurations(let all):
+                var best: CMTime?
+                for d in all where d.isValid && d.seconds > 0 {
+                    if best == nil || abs(d.seconds - 1.0) < abs(best!.seconds - 1.0) { best = d }
+                }
+                if let best { req.windowDuration = best }
             @unknown default:
                 break
             }
