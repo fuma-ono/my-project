@@ -100,12 +100,15 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -resultBundlePath build/AIVideoEdit.xcresult \
             -derivedDataPath build/DerivedData \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 240 \
+            -maximum-test-execution-time-allowance 600 \
             CODE_SIGNING_ALLOWED=NO \
             build test 2>&1 | tee build-logs/xcodebuild.log
       - name: Test summary
         if: always()
         run: |
-          grep -E "Test Suite '.*' (passed|failed)|Executed [0-9]+ tests?|error:|\*\* (BUILD|TEST) " build-logs/xcodebuild.log | tail -n 60 || true
+          grep -E "Test Suite '.*' (passed|failed)|Test Case '.*' (passed|failed|skipped)|VAE-TEST|Executed [0-9]+ tests?|error:|\*\* (BUILD|TEST) " build-logs/xcodebuild.log | tail -n 120 || true
       - name: Upload xcresult and logs
         if: failure()
         uses: actions/upload-artifact@v4

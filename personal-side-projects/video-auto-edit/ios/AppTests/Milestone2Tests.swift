@@ -129,11 +129,14 @@ final class Milestone2Tests: XCTestCase {
         try await MovieWriter.write(to: a, width: 480, height: 270, seconds: 4, fps: 15) { ctx, _, t in
             SampleVideoMaker.draw(.park, ctx, w: 480, h: 270, t: t)
         }
+        print("VAE-TEST featureprint: wrote clip a")
         try await MovieWriter.write(to: b, width: 480, height: 270, seconds: 4, fps: 15) { ctx, _, t in
             SampleVideoMaker.draw(.nightCity, ctx, w: 480, h: 270, t: t)
         }
+        print("VAE-TEST featureprint: wrote 2 clips")
         let analyzer = VideoAnalyzer()
         let ca = try await analyzer.analyze(url: a, idx: 0, name: "a", fallbackCreated: 0)
+        print("VAE-TEST featureprint: analyzed clip a (\(ca.frames.count) frames)")
         let cb = try await analyzer.analyze(url: b, idx: 1, name: "b", fallbackCreated: 1)
         guard analyzer.featuresUsed, !ca.features.isEmpty, !cb.features.isEmpty else {
             throw XCTSkip("このシミュレーターでは VNGenerateImageFeaturePrintRequest が使えない(色の特徴で代用する)")

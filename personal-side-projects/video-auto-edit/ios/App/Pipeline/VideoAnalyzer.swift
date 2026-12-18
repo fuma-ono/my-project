@@ -114,8 +114,6 @@ final class VideoAnalyzer {
 
         let n = max(1, Int(ceil(dur * fps - 1e-6)))
         let times = (0..<n).map { i in CMTime(seconds: min(Double(i) / fps, max(0, dur - 0.05)), preferredTimescale: 600) }
-        var indexOf: [Int64: Int] = [:]
-        for (i, t) in times.enumerated() { indexOf[Int64((t.seconds * 1000).rounded())] = i }
 
         var frames: [FrameStats] = []
         var emb: [[Double]] = []
@@ -129,17 +127,11 @@ final class VideoAnalyzer {
 
         // まとめて取り出したフレームを、順番どおりに処理する(Vision は数枚ずつ並行に)
         func process(_ batch: [(Int, CGImage?)]) async throws {
-            let visions: [Int: VisionOut] = await withTaskGroup(of: (Int, VisionOut).self) { g in
-                for (i, cg) in batch {
-                    guard let cg else { continue }
-                    g.addTask {
-                        let v = await Self.vision(cg, index: i, semantics: semantics, flags: flags)
-                        return (i, v)
-                    }
-                }
-                var out: [Int: VisionOut] = [:]
-                for await pair in g { out[pair.0] = pair.1 }
-                return out
+            let items = batch.compactMap { b in b.1.map { (b.0, $0) } }
+            var visions = await Self.visionBatch(items, semantics: semantics, flags: flags)
+            // iOS 18 の美しさの評価(async の API)は、1 秒に 1 回、順番に
+            for (i, cg) in items where i % 2 == 0 && semantics && flags.isOn("aesthetics") {
+                visions[i, default: VisionOut()].appeal = await Self.aesthetics(cg, flags: flags)
             }
             for (i, cg0) in batch {
                 try Task.checkCancellation()
@@ -171,29 +163,18 @@ final class VideoAnalyzer {
             }
         }
 
-        var pending: [Int: CGImage?] = [:]
-        var next = 0
+        // コマは 1 枚ずつ取り出し(images(for:) の非同期の列は、CI のシミュレーターで終わらないことがあったため使わない)、
+        // Vision の処理だけを数枚まとめて並行に行う
         var batch: [(Int, CGImage?)] = []
-        for await r in gen.images(for: times) {
+        batch.reserveCapacity(max(1, parallel))
+        for (i, t) in times.enumerated() {
             try Task.checkCancellation()
-            switch r {
-            case .success(requestedTime: let req, image: let img, actualTime: _):
-                if let i = indexOf[Int64((req.seconds * 1000).rounded())] { pending[i] = .some(img) }
-            case .failure(requestedTime: let req, error: _):
-                if let i = indexOf[Int64((req.seconds * 1000).rounded())] { pending[i] = .some(nil) }
-            }
-            while let entry = pending.removeValue(forKey: next) {
-                batch.append((next, entry))
-                next += 1
-            }
+            let cg = try? await gen.image(at: t).image
+            batch.append((i, cg))
             if batch.count >= max(1, parallel) {
                 try await process(batch)
-                batch.removeAll()
+                batch.removeAll(keepingCapacity: true)
             }
-        }
-        while next < n {                                                 // 返ってこなかったコマ
-            batch.append((next, pending.removeValue(forKey: next) ?? nil))
-            next += 1
         }
         if !batch.isEmpty { try await process(batch) }
         if frames.isEmpty { throw VAEError.unreadableVideo(name) }
@@ -233,14 +214,36 @@ final class VideoAnalyzer {
 
     // MARK: - Vision
 
-    static func vision(_ cg: CGImage, index i: Int, semantics: Bool, flags: Flags) async -> VisionOut {
+    /// Vision の同期の処理(顔・分類・特徴量)は、Swift の並行処理のスレッドではなく専用のキューで行う。
+    /// 同期の perform で並行処理のスレッドをふさぐと、スレッドの少ない端末(CI の仮想マシンなど)で止まることがあるため
+    static let visionQueue = DispatchQueue(label: "vae.vision", qos: .userInitiated)
+
+    final class Results: @unchecked Sendable {
+        private let lock = NSLock()
+        private var v: [Int: VisionOut] = [:]
+        func set(_ i: Int, _ x: VisionOut) { lock.lock(); v[i] = x; lock.unlock() }
+        var value: [Int: VisionOut] { lock.lock(); defer { lock.unlock() }; return v }
+    }
+
+    static func visionBatch(_ items: [(Int, CGImage)], semantics: Bool, flags: Flags) async -> [Int: VisionOut] {
+        guard !items.isEmpty else { return [:] }
+        return await withCheckedContinuation { (c: CheckedContinuation<[Int: VisionOut], Never>) in
+            visionQueue.async {
+                let out = Results()
+                DispatchQueue.concurrentPerform(iterations: items.count) { k in
+                    let (i, cg) = items[k]
+                    out.set(i, vision(cg, index: i, semantics: semantics, flags: flags))
+                }
+                c.resume(returning: out.value)
+            }
+        }
+    }
+
+    static func vision(_ cg: CGImage, index i: Int, semantics: Bool, flags: Flags) -> VisionOut {
         var v = VisionOut()
         v.faces = detectFaces(cg)
         if semantics && flags.isOn("classify") { v.cat = classify(cg, flags: flags) }
-        if i % 2 == 0 {                                                   // 1 秒に 1 回(重いので)
-            if semantics && flags.isOn("aesthetics") { v.appeal = await aesthetics(cg, flags: flags) }
-            if flags.isOn("featurePrint") { v.feature = featurePrint(cg, flags: flags) }
-        }
+        if i % 2 == 0 && flags.isOn("featurePrint") { v.feature = featurePrint(cg, flags: flags) }   // 1 秒に 1 回(重いので)
         return v
     }
 
