@@ -122,9 +122,9 @@ enum TextRenderer {
         guard let cg = image(lines: [title.main], font: font, outline: outline, kern: kern, shadow: halo(outline),
                              align: look.align == .lowerLeft ? .left : .center, extra: extra) else { return nil }
         // 影の分だけ画像の余白が広い。文字の位置は前と同じ(左の余白・下からの高さ)にそろえる
-        let extra = halo(outline) * 2 - outline
-        let x = look.align == .lowerLeft ? Double(width) * look.marginL - outline * 2 - extra : (Double(width) - Double(cg.width)) / 2
-        let y = Double(height) * look.marginV - extra
+        let shift = halo(outline) * 2 - outline
+        let x = look.align == .lowerLeft ? Double(width) * look.marginL - outline * 2 - shift : (Double(width) - Double(cg.width)) / 2
+        let y = Double(height) * look.marginV - shift
         let (s0, s1) = TitlePlanner.span(style: title.style, total: total)
         let ci = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: CGFloat(max(0, x)), y: CGFloat(y)))
         return TextOverlay(image: ci, start: s0, end: s1, fadeIn: look.fadeIn, fadeOut: look.fadeOut)
