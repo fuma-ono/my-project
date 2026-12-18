@@ -2,6 +2,17 @@ import AVFoundation
 import CoreMedia
 import Foundation
 
+/// 別々のキューから触る値の入れ物
+final class Locked<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var v: T
+    init(_ v: T) { self.v = v }
+    var value: T {
+        get { lock.lock(); defer { lock.unlock() }; return v }
+        set { lock.lock(); v = newValue; lock.unlock() }
+    }
+}
+
 /// テストの中で作る合成の動画(実際の動画・音声ファイルはリポジトリに入れない)
 enum SyntheticVideo {
     enum Pattern {
@@ -51,48 +62,77 @@ enum SyntheticVideo {
         guard writer.startWriting() else { throw writer.error ?? NSError(domain: "SyntheticVideo", code: 1) }
         writer.startSession(atSourceTime: .zero)
 
+        // 映像と音を別々のキューで、書き込み側の準備ができたときに渡す(Apple の推奨のやり方。
+        // 1 つのループで両方を待つと、片方の入力が相手を待って止まることがある)
         let frames = Int(seconds * Double(fps))
         let totalAudio = Int(seconds * sr)
-        var audioPos = 0
         let chunk = 4410
-        func waitReady(_ input: AVAssetWriterInput) async throws {
-            var waited = 0
-            while !input.isReadyForMoreMediaData {
-                try await Task.sleep(nanoseconds: 2_000_000)
-                waited += 1
-                if waited > 5000 { throw NSError(domain: "SyntheticVideo", code: 2, userInfo: [NSLocalizedDescriptionKey: "writer stalled"]) }
+        let group = DispatchGroup()
+        let failure = Locked<Error?>(nil)
+
+        group.enter()
+        let videoDone = Locked(false)
+        let next = Locked(0)                 // 次に書く映像のフレーム
+        vin.requestMediaDataWhenReady(on: DispatchQueue(label: "synthetic.video")) {
+            guard !videoDone.value else { return }
+            while vin.isReadyForMoreMediaData {
+                var err: Error?
+                let f = next.value
+                if f < frames, writer.status == .writing {
+                    if let pool = adaptor.pixelBufferPool {
+                        var pbOut: CVPixelBuffer?
+                        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pbOut)
+                        if let pb = pbOut {
+                            draw(pb, frame: f, pattern: pattern)
+                            if adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps))) {
+                                next.value = f + 1
+                                continue
+                            }
+                            err = writer.error ?? NSError(domain: "SyntheticVideo", code: 6)
+                        } else { err = NSError(domain: "SyntheticVideo", code: 4) }
+                    } else { err = NSError(domain: "SyntheticVideo", code: 3) }
+                } else if writer.status != .writing {
+                    err = writer.error ?? NSError(domain: "SyntheticVideo", code: 7)
+                }
+                if let err { failure.value = err }
+                videoDone.value = true
+                vin.markAsFinished()
+                group.leave()
+                return
             }
         }
-        for f in 0..<frames {
-            try await waitReady(vin)
-            guard let pool = adaptor.pixelBufferPool else { throw NSError(domain: "SyntheticVideo", code: 3) }
-            var pbOut: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pbOut)
-            guard let pb = pbOut else { throw NSError(domain: "SyntheticVideo", code: 4) }
-            draw(pb, frame: f, pattern: pattern)
-            adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps)))
-            // 音は映像より 0.5 秒先まで書く(2 つの入力が互いに待たないように)
-            if let ain, let fmt, let hz = toneHz {
-                let until = min(totalAudio, Int((Double(f + 1) / Double(fps) + 0.5) * sr))
-                while audioPos < until {
-                    try await waitReady(ain)
-                    let n = min(chunk, totalAudio - audioPos)
-                    let samples = (0..<n).map { Float(0.3 * sin(2 * Double.pi * hz * Double(audioPos + $0) / sr)) }
-                    if let sb = makeAudioBuffer(samples, start: audioPos, sampleRate: sr, format: fmt) { ain.append(sb) }
-                    audioPos += n
+
+        if let ain, let fmt, let hz = toneHz {
+            group.enter()
+            let audioDone = Locked(false)
+            let pos = Locked(0)              // 次に書く音のサンプル位置
+            ain.requestMediaDataWhenReady(on: DispatchQueue(label: "synthetic.audio")) {
+                guard !audioDone.value else { return }
+                while ain.isReadyForMoreMediaData {
+                    let audioPos = pos.value
+                    if audioPos < totalAudio, writer.status == .writing {
+                        let n = min(chunk, totalAudio - audioPos)
+                        let samples = (0..<n).map { Float(0.3 * sin(2 * Double.pi * hz * Double(audioPos + $0) / sr)) }
+                        if let sb = makeAudioBuffer(samples, start: audioPos, sampleRate: sr, format: fmt), ain.append(sb) {
+                            pos.value = audioPos + n
+                            continue
+                        }
+                        failure.value = writer.error ?? NSError(domain: "SyntheticVideo", code: 8)
+                    }
+                    audioDone.value = true
+                    ain.markAsFinished()
+                    group.leave()
+                    return
                 }
             }
         }
-        vin.markAsFinished()
-        if let ain {
-            while audioPos < totalAudio, let fmt, let hz = toneHz {
-                try await waitReady(ain)
-                let n = min(chunk, totalAudio - audioPos)
-                let samples = (0..<n).map { Float(0.3 * sin(2 * Double.pi * hz * Double(audioPos + $0) / sr)) }
-                if let sb = makeAudioBuffer(samples, start: audioPos, sampleRate: sr, format: fmt) { ain.append(sb) }
-                audioPos += n
-            }
-            ain.markAsFinished()
+
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            group.notify(queue: .global()) { c.resume() }
+        }
+        if let err = failure.value {
+            writer.cancelWriting()
+            throw err
         }
         await writer.finishWriting()
         if writer.status != .completed { throw writer.error ?? NSError(domain: "SyntheticVideo", code: 5) }
