@@ -31,7 +31,8 @@ final class PipelineTests: XCTestCase {
     func videoInfo(_ url: URL) async throws -> (duration: Double, size: CGSize, codec: FourCharCode, hasAudio: Bool) {
         let asset = AVURLAsset(url: url)
         let d = try await asset.load(.duration).seconds
-        let vt = try XCTUnwrap(try await asset.loadTracks(withMediaType: .video).first)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let vt = try XCTUnwrap(tracks.first)
         let (size, descs) = try await vt.load(.naturalSize, .formatDescriptions)
         let codec = descs.first.map { CMFormatDescriptionGetMediaSubType($0) } ?? 0
         let audio = !(try await asset.loadTracks(withMediaType: .audio)).isEmpty

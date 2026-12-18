@@ -108,7 +108,7 @@ final class LoudnessTests: XCTestCase {
     }
 
     func testNormalizeAndGainLimit() throws {
-        let n = AudioMix.normalize(sine(pow(10, -30.0 / 20)))
+        let n = AudioMix.normalize(sine(pow(10, -26.0 / 20)))   // -26 LUFS → +10 dB で -16 LUFS(上げ幅の上限 12 dB 以内)
         XCTAssertEqual(try XCTUnwrap(Loudness.integrated(n.samples)), -16, accuracy: 0.3)
         let quiet = AudioMix.normalize(sine(pow(10, -40.0 / 20)))
         XCTAssertEqual(quiet.gainDB, 12, accuracy: 1e-9)          // ほぼ無音の動画を大きく持ち上げない
