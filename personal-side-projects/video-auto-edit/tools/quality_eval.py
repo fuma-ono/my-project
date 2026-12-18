@@ -193,7 +193,7 @@ def run(a):
     ev = os.path.join(a.out, "evidence")
     os.makedirs(ev, exist_ok=True)
     cfg = {"set": a.set, "kind": s["kind"], "model": a.model, "subtitles": a.subtitles, "target_sec": a.target, "short": a.short, "mood": None, "style": a.style,
-           "music_seed": 1, "llm": "off(外部 API は使わない)", "git": git_info(), "versions": versions(), "external_send": s.get("external_send"),
+           "title": getattr(a, "title", "on"), "music_seed": 1, "llm": "off(外部 API は使わない)", "git": git_info(), "versions": versions(), "external_send": s.get("external_send"),
            "files": [{"name": n, "bytes": os.path.getsize(p), "sha256_first64MB": sha256(p, 64 << 20)} for n, p in files]}
     t = {}
     t0 = time.time()
@@ -214,7 +214,7 @@ def run(a):
     work = tempfile.mkdtemp(prefix="vae_qe_")
     try:
         info = hr.render(clips, edl, out_mp4, work, music_track=track, short=a.short, subtitles_on=a.subtitles != "none",
-                         subtitle_style=None if a.subtitles == "none" else a.subtitles)
+                         subtitle_style=None if a.subtitles == "none" else a.subtitles, title_on=getattr(a, "title", "on") == "on")
     finally:
         import shutil
         shutil.rmtree(work, ignore_errors=True)
@@ -241,7 +241,7 @@ def run(a):
          "same_clip_overlap": q.same_clip_overlap(edl), "cuts": cs, "straddle": q.straddled_source_cuts(clips, edl), "speech_cuts": q.speech_cuts(clips, edl),
          "audio": {k: L[k] for k in ("integrated_lufs", "lra", "true_peak_dbtp")} | {"speech_prominence": q.speech_prominence(L["m_series"], tl)},
          "subtitles": sub, "subtitle_sentences_dropped_low_confidence": info.get("subtitle_sentences_dropped_low_confidence"),
-         "subtitle_utterances_skipped": info.get("subtitle_utterances_skipped"), "subtitle_events_too_fast": info.get("subtitle_events_too_fast"), "cer": cer,
+         "subtitle_utterances_skipped": info.get("subtitle_utterances_skipped"), "subtitle_events_too_fast": info.get("subtitle_events_too_fast"), "title": info.get("title"), "cer": cer,
          "clip_usability": usability, "clips_used": sorted({clips[sg["clip"]]["name"] for sg in edl["segments"]}),
          "finish": {**bf, "dark_share": round(float((g10.mean(axis=(1, 2)) < 35).mean()), 3), "luma_jump_share": lj["share_over_thr"] or 0.0,
                     "luma_jumps": lj["jumps"], "short_side": min(info["size"])}}
@@ -388,6 +388,7 @@ def main(argv=None):
     s2.add_argument("--target", type=float)
     s2.add_argument("--short", type=int, default=1080)
     s2.add_argument("--style", default="vlog", choices=["vlog", "sns", "cinema"], help="目的別の編集スタイル(vae/highlight/styles.py)")
+    s2.add_argument("--title", default="on", choices=["on", "off"], help="冒頭のタイトル(撮影日。vae/highlight/title.py)")
     s2.add_argument("--cache", default=os.path.join(tempfile.gettempdir(), "vae_eval_cache"))
     s2.add_argument("--no-cache", action="store_true", help="解析のキャッシュを使わない(解析の再現性を確かめるとき)")
     s2.add_argument("--synth-dir")

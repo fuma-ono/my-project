@@ -5,7 +5,7 @@ import os
 import numpy as np
 
 from .. import proc, subtitles
-from . import captions, music, styles
+from . import captions, music, styles, title as titles
 
 FPS = 30
 LUFS_MUSIC = -16.0           # 完成動画の音の大きさの目標(統合ラウドネス)。SNS・動画サービスの目安に合わせる
@@ -395,7 +395,7 @@ def ambient_overlaps(segs, xf, by, d=AMBIENT_OVERLAP_SEC):
     return pre, post
 
 
-def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=1080, subtitle_style=DEFAULT_SUB_STYLE):
+def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=1080, subtitle_style=DEFAULT_SUB_STYLE, title_on=True):
     """戻り値: dict(書き出しの情報)"""
     os.makedirs(work, exist_ok=True)
     by = {c["idx"]: c for c in clips}
@@ -508,15 +508,19 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
             with open(ass, "w", encoding="utf-8") as f:
                 f.write(subtitles.to_ass([dict(s=e["s"], e=e["e"], lines=e["lines"]) for e in evs], w, h, st_fs, 4,
                                          int(w * 0.06), int(h * 0.08), style=subtitle_style))
-    vf = ["-vf", "ass=subs.ass"] if ass else []
+    # 冒頭のタイトル(撮影日だけ。スタイルごとの見た目。撮影日がわからなければ出さない)
+    tt = titles.plan_title(clips, segs, edl.get("style")) if title_on else None
+    tass, tspan = titles.write(tt, w, h, total, work) if tt else (None, None)
+    filt = ([f"ass={os.path.basename(ass)}"] if ass else []) + ([f"ass={tass}"] if tass else [])
+    vf = ["-vf", ",".join(filt)] if filt else []
     tmp = os.path.abspath(out) + ".part.mp4"
     proc.run(["ffmpeg", "-y", "-v", "error", "-i", os.path.abspath(video), "-f", "f32le", "-ar", str(sr), "-ac", "2",
               "-i", os.path.abspath(wav), *vf, "-af", "alimiter=limit=0.75:level=false",
               "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-              "-movflags", "+faststart", "-shortest", tmp], timeout=1200, mem_limit_mb=3000, cwd=work if ass else None)
+              "-movflags", "+faststart", "-shortest", tmp], timeout=1200, mem_limit_mb=3000, cwd=work if filt else None)
     tp_fix = _keep_true_peak(tmp, wav, sr)
     os.replace(tmp, out)
     return {"size": [w, h], "duration": round(total, 3), "segments": len(segs), "subtitles": bool(ass), "loudness": norm, "true_peak_fix_db": tp_fix,
             "subtitle_sentences_dropped_low_confidence": sub_dropped, "subtitle_utterances_skipped": sub_skipped,
-            "subtitle_events_too_fast": sub_fast,
+            "subtitle_events_too_fast": sub_fast, "title": dict(tt, span=tspan) if tt else None,
             "subtitle_events": [(round(e["s"], 2), round(e["e"], 2), "/".join(e["lines"])) for e in (evs if subtitles_on else [])]}
