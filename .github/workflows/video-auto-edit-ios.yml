@@ -1,0 +1,118 @@
+name: video-auto-edit-ios
+
+# 動画自動編集AI(VAE)の iOS アプリ専用。iOS アプリのファイルが変わったときだけ動く(他事業の CI には影響しない)。
+# 署名・秘密情報・TestFlight は使わない(CODE_SIGNING_ALLOWED=NO でシミュレーター向けにビルドしてテストするだけ)
+on:
+  pull_request:
+    paths:
+      - "personal-side-projects/video-auto-edit/ios/**"
+      - ".github/workflows/video-auto-edit-ios.yml"
+  push:
+    branches:
+      - "claude/video-autoedit-**"
+    paths:
+      - "personal-side-projects/video-auto-edit/ios/**"
+      - ".github/workflows/video-auto-edit-ios.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-auto-edit-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: VAECore (swift test)
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: personal-side-projects/video-auto-edit/ios/VAECore
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Versions
+        run: xcodebuild -version && swift --version
+      - name: Unit tests (VAECore, no UIKit/AVFoundation)
+        run: |
+          set -o pipefail
+          mkdir -p ../build-logs
+          swift test 2>&1 | tee ../build-logs/swift-test.log
+      - name: Upload log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vaecore-swift-test-log
+          path: personal-side-projects/video-auto-edit/ios/build-logs/
+          retention-days: 7
+
+  app:
+    name: App (xcodebuild build test, iOS Simulator)
+    runs-on: macos-15
+    timeout-minutes: 60
+    if: ${{ hashFiles('personal-side-projects/video-auto-edit/ios/project.yml') != '' }}
+    defaults:
+      run:
+        working-directory: personal-side-projects/video-auto-edit/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Install XcodeGen
+        run: brew install xcodegen && xcodegen --version
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          xcrun simctl list runtimes
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          best = None
+          for rt, devs in d.items():
+              if "iOS" not in rt:
+                  continue
+              ver = tuple(int(x) for x in rt.rsplit("iOS-", 1)[-1].split("-") if x.isdigit())
+              for dev in devs:
+                  if dev.get("isAvailable") and dev["name"].startswith("iPhone"):
+                      if best is None or ver > best[0]:
+                          best = (ver, dev["udid"], dev["name"])
+          print(best[1] if best else "")
+          ')
+          test -n "$UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices | grep "$UDID"
+      - name: Build and test (iOS Simulator, no signing)
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          xcodebuild \
+            -project AIVideoEdit.xcodeproj \
+            -scheme AIVideoEdit \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath build/AIVideoEdit.xcresult \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build test 2>&1 | tee build-logs/xcodebuild.log
+      - name: Test summary
+        if: always()
+        run: |
+          grep -E "Test Suite '.*' (passed|failed)|Executed [0-9]+ tests?|error:|\*\* (BUILD|TEST) " build-logs/xcodebuild.log | tail -n 60 || true
+      - name: Upload xcresult and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aivideoedit-xcresult
+          path: |
+            personal-side-projects/video-auto-edit/ios/build/AIVideoEdit.xcresult
+            personal-side-projects/video-auto-edit/ios/build-logs/
+          retention-days: 7
