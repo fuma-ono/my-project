@@ -78,6 +78,11 @@ public enum TitlePlanner {
         public var style: String
         public var main: String
         public var sub: String
+        public init(style: String, main: String, sub: String) {
+            self.style = style
+            self.main = main
+            self.sub = sub
+        }
     }
 
     static func two(_ x: Int) -> String { String(format: "%02d", x) }

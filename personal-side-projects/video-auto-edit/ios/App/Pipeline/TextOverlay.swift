@@ -24,18 +24,26 @@ struct TextOverlay: @unchecked Sendable {
 
 /// 文字を画像にする(UIKit。日本語はシステムのフォント = ヒラギノ角ゴシック)
 enum TextRenderer {
-    /// 字幕の見た目(Python の字幕の「clean」: 太めのゴシック、白、細い黒の縁取りと影)
+    /// 字幕の見た目(Python の字幕の「clean」: 太めのゴシック、白、黒の縁取りとやわらかい影)。
+    /// 明るい場面でも暗い場面でも読めるように: 縁取りは角を丸く(とがった飛び出しを作らない)、
+    /// 縁取りの外にぼかした暗い影を敷いて、細かい模様の上でも文字の形を浮かせる。字体はシステムのフォントだけ
     static func subtitleFont(_ size: Double) -> UIFont { UIFont.systemFont(ofSize: CGFloat(size), weight: .bold) }
     static let outlineMult = 0.075
+    /// 影のぼかしの大きさ(縁取りの太さに対する倍率)と濃さ
+    static let haloMult = 1.2
+    static let haloAlpha = 0.6
+
+    static func subtitleOutline(_ fontSize: Double) -> Double { max(2, (fontSize * outlineMult).rounded()) }
+    static func halo(_ outline: Double) -> Double { max(2, (outline * haloMult).rounded()) }
 
     /// 字幕の文字の幅(画素)。行分けで、画面の幅に収まるかを測る
     static func measure(fontSize: Double) -> (String) -> Double {
         let font = subtitleFont(fontSize)
-        let outline = max(2, (fontSize * outlineMult).rounded())
+        let outline = subtitleOutline(fontSize)
         return { s in Double(NSAttributedString(string: s, attributes: [.font: font]).size().width) * 1.04 + 2 * outline }
     }
 
-    /// 縁取りつきの文字を描いた画像。lines は行のリスト(中央ぞろえ)
+    /// 縁取りつきの文字を描いた画像。lines は行のリスト(中央ぞろえ)。shadow は影のぼかしの大きさ(画素)
     static func image(lines: [String], font: UIFont, outline: Double, kern: Double = 0, shadow: Double = 2,
                       align: NSTextAlignment = .center, extra: [(String, UIFont)] = []) -> CGImage? {
         let para = NSMutableParagraphStyle()
@@ -48,7 +56,7 @@ enum TextRenderer {
         }
         let bounds = text.boundingRect(with: CGSize(width: 10_000, height: 10_000), options: [.usesLineFragmentOrigin, .usesFontLeading],
                                        context: nil)
-        let pad = CGFloat(outline * 2 + shadow + 2)
+        let pad = CGFloat(outline * 2 + shadow * 2 + 2)
         let size = CGSize(width: ceil(bounds.width + 2 * pad), height: ceil(bounds.height + 2 * pad))
         guard size.width > 0, size.height > 0 else { return nil }
         let fmt = UIGraphicsImageRendererFormat()
@@ -56,6 +64,9 @@ enum TextRenderer {
         fmt.opaque = false
         let img = UIGraphicsImageRenderer(size: size, format: fmt).image { ctx in
             let rect = CGRect(x: pad, y: pad, width: bounds.width, height: bounds.height)
+            // 縁取りの角を丸くする(既定の「とがった角」だと、A・V・ツなどの角から縁取りが長く飛び出す)
+            ctx.cgContext.setLineJoin(.round)
+            ctx.cgContext.setLineCap(.round)
             // 縁取り(影つき)→ 白い文字 の順に描く
             let stroke = NSMutableAttributedString(attributedString: text)
             let full = NSRange(location: 0, length: stroke.length)
@@ -63,10 +74,11 @@ enum TextRenderer {
             stroke.addAttribute(.strokeColor, value: UIColor(white: 0.06, alpha: 1), range: full)
             stroke.addAttribute(.strokeWidth, value: outline * 2 / Double(font.pointSize) * 100, range: full)
             if shadow > 0 {
+                // 縁取りの周りに、少し下へずらしたぼかしの影(明るく細かい背景の上でも、文字のまとまりが見える)
                 let sh = NSShadow()
-                sh.shadowOffset = CGSize(width: shadow, height: shadow)
+                sh.shadowOffset = CGSize(width: 0, height: shadow * 0.35)
                 sh.shadowBlurRadius = CGFloat(shadow)
-                sh.shadowColor = UIColor(white: 0, alpha: 0.5)
+                sh.shadowColor = UIColor(white: 0, alpha: haloAlpha)
                 stroke.addAttribute(.shadow, value: sh, range: full)
             }
             stroke.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
@@ -81,12 +93,13 @@ enum TextRenderer {
     /// 字幕の表示 → 重ねる文字。画面の下の中央(下から高さの 8%)
     static func subtitleOverlays(_ events: [SubtitleEvent], width: Int, height: Int, fontSize: Double) -> [TextOverlay] {
         let font = subtitleFont(fontSize)
-        let outline = max(2, (fontSize * outlineMult).rounded())
+        let outline = subtitleOutline(fontSize)
+        let blur = halo(outline)
         var out: [TextOverlay] = []
         for e in events {
-            guard let cg = image(lines: e.lines, font: font, outline: outline) else { continue }
+            guard let cg = image(lines: e.lines, font: font, outline: outline, shadow: blur) else { continue }
             let x = (Double(width) - Double(cg.width)) / 2
-            let y = Double(height) * 0.08 - outline * 2 - 4
+            let y = Double(height) * 0.08 - outline * 2 - blur * 2 - 2
             let ci = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: CGFloat(x), y: CGFloat(max(0, y))))
             out.append(TextOverlay(image: ci, start: e.s, end: e.e, fadeIn: 0.08, fadeOut: 0.08))
         }
@@ -106,10 +119,12 @@ enum TextRenderer {
             extra.append(("  " + title.sub, UIFont.systemFont(ofSize: CGFloat(max(12, (fs * look.subSize).rounded(.down))),
                                                               weight: look.bold ? .bold : .regular)))
         }
-        guard let cg = image(lines: [title.main], font: font, outline: outline, kern: kern, shadow: max(1, outline),
+        guard let cg = image(lines: [title.main], font: font, outline: outline, kern: kern, shadow: halo(outline),
                              align: look.align == .lowerLeft ? .left : .center, extra: extra) else { return nil }
-        let x = look.align == .lowerLeft ? Double(width) * look.marginL - outline * 2 : (Double(width) - Double(cg.width)) / 2
-        let y = Double(height) * look.marginV
+        // 影の分だけ画像の余白が広い。文字の位置は前と同じ(左の余白・下からの高さ)にそろえる
+        let extra = halo(outline) * 2 - outline
+        let x = look.align == .lowerLeft ? Double(width) * look.marginL - outline * 2 - extra : (Double(width) - Double(cg.width)) / 2
+        let y = Double(height) * look.marginV - extra
         let (s0, s1) = TitlePlanner.span(style: title.style, total: total)
         let ci = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: CGFloat(max(0, x)), y: CGFloat(y)))
         return TextOverlay(image: ci, start: s0, end: s1, fadeIn: look.fadeIn, fadeOut: look.fadeOut)

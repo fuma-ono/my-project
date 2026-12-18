@@ -43,7 +43,7 @@ final class Milestone4Tests: XCTestCase {
     }
 
     /// 会話の入った 1 本の動画から、字幕つきで書き出す(音声認識の代わりに、決まった語を渡す)
-    func makeTalkOutput() async throws -> EditPipeline.Output {
+    static func makeTalkOutput(in dir: URL) async throws -> EditPipeline.Output {
         let url = dir.appendingPathComponent("talk.mov")
         try await MovieWriter.write(to: url, width: 640, height: 360, seconds: 9, fps: 15, creationDate: "2026-11-01T14:29:29+0900",
                                     audio: { i in Float(0.2 * sin(2 * Double.pi * 220 * Double(i) / 44100)) },
@@ -73,7 +73,7 @@ final class Milestone4Tests: XCTestCase {
     /// 場面・長さは変わらない(解析・場面の選び直しをしない)
     @MainActor
     func testEditedSubtitlesAreRerenderedWithoutReanalysis() async throws {
-        let first = try await makeTalkOutput()
+        let first = try await Self.makeTalkOutput(in: dir)
         let subs = first.subtitles
         XCTAssertGreaterThanOrEqual(subs.count, 2, "字幕が 2 つ以上できるはず: \(subs.map { $0.lines })")
         let model = EditorModel()
@@ -123,7 +123,7 @@ final class Milestone4Tests: XCTestCase {
     /// 字幕の書き出し直しを止めても、前の動画はそのまま残る(赤いエラーにしない)
     @MainActor
     func testCancellingSubtitleRerenderKeepsPreviousVideo() async throws {
-        let first = try await makeTalkOutput()
+        let first = try await Self.makeTalkOutput(in: dir)
         let model = EditorModel()
         model.present(first)
         var edits = try XCTUnwrap(model.subtitleEdits)
