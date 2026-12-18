@@ -13,8 +13,6 @@ final class VideoAnalyzer {
     var fps = analysisFPS
     /// 場面の種類・見どころの判定を使うか(シミュレーターでは使えないことがある。失敗したら自動で止める)
     var useSemantics = true
-    private var classifyAvailable = true
-    private var aestheticsAvailable = true
     /// 使えた判定(画面とテストで確かめる)
     private(set) var semanticsUsed: Set<String> = []
 
@@ -48,6 +46,38 @@ final class VideoAnalyzer {
         return sum > 0 ? cat.mapValues { $0 / sum } : [:]
     }
 
+    /// 会話の検出・文字起こし(nil なら行わない)。workDir は一時ファイルの置き場
+    var speechDetector: SpeechDetector?
+    var workDir: URL = FileManager.default.temporaryDirectory
+    /// 同時に Vision で調べるフレームの数(端末の速さとメモリの釣り合い)
+    var parallel = 3
+    /// 会話の検出の結果(画面とテストで確かめる)
+    private(set) var speechNotes: [String] = []
+    private(set) var speechRecognizedClips = 0
+    private(set) var speechClassifiedClips = 0
+    /// Vision の特徴量を使えたか
+    private(set) var featuresUsed = false
+
+    /// 端末で使えなかった判定を覚えておく(別々のタスクから触る)
+    final class Flags: @unchecked Sendable {
+        private let lock = NSLock()
+        private var off: Set<String> = []
+        private var used: Set<String> = []
+        func isOn(_ k: String) -> Bool { lock.lock(); defer { lock.unlock() }; return !off.contains(k) }
+        func disable(_ k: String) { lock.lock(); off.insert(k); lock.unlock() }
+        func markUsed(_ k: String) { lock.lock(); used.insert(k); lock.unlock() }
+        var usedSet: Set<String> { lock.lock(); defer { lock.unlock() }; return used }
+    }
+    private let flags = Flags()
+
+    /// 1 フレームの Vision の結果
+    struct VisionOut: Sendable {
+        var faces: [FaceBox] = []
+        var cat: [String: Double] = [:]
+        var appeal: (Double, Double)?
+        var feature: [Double]?
+    }
+
     func analyze(url: URL, idx: Int, name: String, fallbackCreated: Double,
                  progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> ClipAnalysis {
         let asset = AVURLAsset(url: url)
@@ -66,10 +96,13 @@ final class VideoAnalyzer {
         let hasAudio = !(try await asset.loadTracks(withMediaType: .audio)).isEmpty
         var created = fallbackCreated
         var createdSource = "order"
+        var utc: Date?
         if let item = try? await asset.load(.creationDate), let date = try? await item.load(.dateValue) {
             created = date.timeIntervalSince1970
             createdSource = "metadata"
+            utc = date
         }
+        let captureDate = TitlePlanner.captureDay(quickTime: await Self.quickTimeCreationDate(asset), utc: utc)?.iso
 
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
@@ -80,63 +113,138 @@ final class VideoAnalyzer {
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 20)
 
         let n = max(1, Int(ceil(dur * fps - 1e-6)))
+        let times = (0..<n).map { i in CMTime(seconds: min(Double(i) / fps, max(0, dur - 0.05)), preferredTimescale: 600) }
+        var indexOf: [Int64: Int] = [:]
+        for (i, t) in times.enumerated() { indexOf[Int64((t.seconds * 1000).rounded())] = i }
+
         var frames: [FrameStats] = []
         var emb: [[Double]] = []
+        var feats: [[Double]] = []
         frames.reserveCapacity(n)
         var prevGray: GrayImage?
         var lastAppeal = 0.0, lastText = -1.0
-        for i in 0..<n {
-            try Task.checkCancellation()
-            let t = min(Double(i) / fps, max(0, dur - 0.05))
-            let cg: CGImage
-            do {
-                cg = try await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image
-            } catch {
-                if i == 0 { throw VAEError.unreadableVideo(name) }
-                // 読めないコマ(動画の終わりの端など)は、前のコマと同じとして扱う
-                if var last = frames.last, let e = emb.last {
-                    last.t = Double(i) / fps
-                    last.motion = 0
-                    frames.append(last)
-                    emb.append(e)
+        var lastFeature: [Double]?
+        let semantics = useSemantics
+        let flags = self.flags
+
+        // まとめて取り出したフレームを、順番どおりに処理する(Vision は数枚ずつ並行に)
+        func process(_ batch: [(Int, CGImage?)]) async throws {
+            let visions: [Int: VisionOut] = await withTaskGroup(of: (Int, VisionOut).self) { g in
+                for (i, cg) in batch {
+                    guard let cg else { continue }
+                    g.addTask {
+                        let v = await Self.vision(cg, index: i, semantics: semantics, flags: flags)
+                        return (i, v)
+                    }
                 }
-                continue
+                var out: [Int: VisionOut] = [:]
+                for await pair in g { out[pair.0] = pair.1 }
+                return out
             }
-            guard let px = MediaIO.rgba(cg) else { throw VAEError.unreadableVideo(name) }
-            let (gray, sat) = GrayImage.fromRGBA(px.bytes, width: px.width, height: px.height)
-            let motion = prevGray.map { ImageMetrics.motion($0, gray) } ?? 0
-            prevGray = gray
-            let faces = detectFaces(cg)
-            var cat: [String: Double] = [:]
-            if useSemantics && classifyAvailable { cat = classify(cg) }
-            if useSemantics && aestheticsAvailable && i % 2 == 0 {
-                (lastAppeal, lastText) = await aesthetics(cg)               // 1 秒に 1 回(重いので)。間のコマは前の値
+            for (i, cg0) in batch {
+                try Task.checkCancellation()
+                guard let cg = cg0, let px = MediaIO.rgba(cg) else {
+                    if i == 0 { throw VAEError.unreadableVideo(name) }
+                    // 読めないコマ(動画の終わりの端など)は、前のコマと同じとして扱う
+                    if var last = frames.last, let e = emb.last {
+                        last.t = Double(i) / fps
+                        last.motion = 0
+                        frames.append(last)
+                        emb.append(e)
+                        if let f = feats.last { feats.append(f) }
+                    }
+                    continue
+                }
+                let (gray, sat) = GrayImage.fromRGBA(px.bytes, width: px.width, height: px.height)
+                let motion = prevGray.map { ImageMetrics.motion($0, gray) } ?? 0
+                prevGray = gray
+                let v = visions[i] ?? VisionOut()
+                if let a = v.appeal { (lastAppeal, lastText) = a }
+                if let f = v.feature { lastFeature = f }
+                frames.append(FrameStats(
+                    t: Double(i) / fps, sharp: ImageMetrics.laplacianVariance(gray), bright: ImageMetrics.mean(gray), sat: sat,
+                    motion: motion, faces: v.faces.count, faceArea: v.faces.reduce(0) { $0 + $1.area }, faceBoxes: v.faces,
+                    appeal: lastAppeal, textMargin: lastText, cat: v.cat))
+                emb.append(ImageMetrics.signature(rgba: px.bytes, width: px.width, height: px.height))
+                if let f = lastFeature { feats.append(f) }               // 1 秒に 1 回求め、間のコマは前の値(同じ配列を共有するのでメモリは増えない)
+                progress(Double(frames.count) / Double(n) * 0.75)
             }
-            frames.append(FrameStats(
-                t: Double(i) / fps, sharp: ImageMetrics.laplacianVariance(gray), bright: ImageMetrics.mean(gray), sat: sat,
-                motion: motion, faces: faces.count, faceArea: faces.reduce(0) { $0 + $1.area }, faceBoxes: faces,
-                appeal: lastAppeal, textMargin: lastText, cat: cat))
-            emb.append(ImageMetrics.signature(rgba: px.bytes, width: px.width, height: px.height))
-            progress(Double(i + 1) / Double(n) * 0.9)
         }
-        // 音の大きさ(0.5 秒ごとの dBFS)
-        if hasAudio, let a = try? await MediaIO.readPCM(asset: asset, start: 0, duration: nil, sampleRate: 8000, channels: 1) {
-            let hop = Int(8000 / fps)
-            for i in frames.indices {
-                let lo = min(a.count, i * hop), hi = min(a.count, (i + 1) * hop)
-                frames[i].loud = hi > lo ? Loudness.rmsDB(a[lo..<hi]) : -60
+
+        var pending: [Int: CGImage?] = [:]
+        var next = 0
+        var batch: [(Int, CGImage?)] = []
+        for await r in gen.images(for: times) {
+            try Task.checkCancellation()
+            switch r {
+            case .success(requestedTime: let req, image: let img, actualTime: _):
+                if let i = indexOf[Int64((req.seconds * 1000).rounded())] { pending[i] = .some(img) }
+            case .failure(requestedTime: let req, error: _):
+                if let i = indexOf[Int64((req.seconds * 1000).rounded())] { pending[i] = .some(nil) }
             }
+            while let entry = pending.removeValue(forKey: next) {
+                batch.append((next, entry))
+                next += 1
+            }
+            if batch.count >= max(1, parallel) {
+                try await process(batch)
+                batch.removeAll()
+            }
+        }
+        while next < n {                                                 // 返ってこなかったコマ
+            batch.append((next, pending.removeValue(forKey: next) ?? nil))
+            next += 1
+        }
+        if !batch.isEmpty { try await process(batch) }
+        if frames.isEmpty { throw VAEError.unreadableVideo(name) }
+        if feats.count != frames.count { feats = [] } else { featuresUsed = true }
+
+        // 音の大きさ(0.5 秒ごとの dBFS)。長い動画でも全体をメモリに載せないよう、少しずつ読む
+        if hasAudio, let loud = try? await MediaIO.loudness(asset: asset, hop: 1.0 / fps, count: frames.count) {
+            for i in frames.indices where i < loud.count { frames[i].loud = loud[i] }
+        }
+        progress(0.8)
+        // 会話(端末の中だけ)
+        var speech = SpeechDetector.Result()
+        if hasAudio, let det = speechDetector {
+            speech = await det.analyze(asset: asset, duration: dur, workDir: workDir)
+            if speech.recognized { speechRecognizedClips += 1 }
+            if speech.classified { speechClassifiedClips += 1 }
+            if let note = speech.note, !speechNotes.contains(note) { speechNotes.append(note) }
         }
         progress(1.0)
         let shots = ShotDetector.shots(emb: emb, stats: frames)
         let cuts = ShotDetector.hardCuts(emb: emb, duration: dur)
+        semanticsUsed = semanticsUsed.union(flags.usedSet)
         return ClipAnalysis(idx: idx, name: name, duration: dur, width: width, height: height, hasAudio: hasAudio,
-                            created: created, createdSource: createdSource, frames: frames, emb: emb, shots: shots, cuts: cuts)
+                            created: created, createdSource: createdSource, frames: frames, emb: emb, shots: shots, cuts: cuts,
+                            speech: speech.speech, words: speech.words, tsegments: speech.sentences, captureDate: captureDate,
+                            features: feats)
+    }
+
+    /// iPhone の動画の撮影日時(撮った場所の時差つきの文字列、com.apple.quicktime.creationdate)
+    static func quickTimeCreationDate(_ asset: AVAsset) async -> String? {
+        guard let items = try? await asset.loadMetadata(for: .quickTimeMetadata) else { return nil }
+        for it in AVMetadataItem.metadataItems(from: items, filteredByIdentifier: .quickTimeMetadataCreationDate) {
+            if let s = try? await it.load(.stringValue) { return s }
+        }
+        return nil
     }
 
     // MARK: - Vision
 
-    private func detectFaces(_ cg: CGImage) -> [FaceBox] {
+    static func vision(_ cg: CGImage, index i: Int, semantics: Bool, flags: Flags) async -> VisionOut {
+        var v = VisionOut()
+        v.faces = detectFaces(cg)
+        if semantics && flags.isOn("classify") { v.cat = classify(cg, flags: flags) }
+        if i % 2 == 0 {                                                   // 1 秒に 1 回(重いので)
+            if semantics && flags.isOn("aesthetics") { v.appeal = await aesthetics(cg, flags: flags) }
+            if flags.isOn("featurePrint") { v.feature = featurePrint(cg, flags: flags) }
+        }
+        return v
+    }
+
+    static func detectFaces(_ cg: CGImage) -> [FaceBox] {
         let req = VNDetectFaceRectanglesRequest()
         #if targetEnvironment(simulator)
         req.usesCPUOnly = true
@@ -152,7 +260,7 @@ final class VideoAnalyzer {
         }
     }
 
-    private func classify(_ cg: CGImage) -> [String: Double] {
+    static func classify(_ cg: CGImage, flags: Flags) -> [String: Double] {
         let req = VNClassifyImageRequest()
         #if targetEnvironment(simulator)
         req.usesCPUOnly = true
@@ -160,28 +268,66 @@ final class VideoAnalyzer {
         do {
             try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
         } catch {
-            classifyAvailable = false                // この端末では使えない: 以降は試さない
+            flags.disable("classify")                // この端末では使えない: 以降は試さない
             return [:]
         }
-        semanticsUsed.insert("classify")
+        flags.markUsed("classify")
         let obs = (req.results ?? []).prefix(30).map { ($0.identifier, $0.confidence) }
-        return Self.categories(from: obs)
+        return categories(from: obs)
     }
 
-    /// iOS 18 の美しさの評価。戻り値: (見どころ -1〜1, 文字だけの画面への近さ)。使えなければ (0, -1)
-    private func aesthetics(_ cg: CGImage) async -> (Double, Double) {
+    /// 場面の見た目の特徴量(Vision。長さ 1 にそろえる)。使えなければ nil
+    static func featurePrint(_ cg: CGImage, flags: Flags) -> [Double]? {
+        let req = VNGenerateImageFeaturePrintRequest()
+        req.imageCropAndScaleOption = .scaleFill
+        #if targetEnvironment(simulator)
+        req.usesCPUOnly = true
+        #endif
+        do {
+            try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
+        } catch {
+            flags.disable("featurePrint")
+            return nil
+        }
+        guard let obs = req.results?.first, let v = featureVector(obs) else {
+            flags.disable("featurePrint")
+            return nil
+        }
+        flags.markUsed("featurePrint")
+        return v
+    }
+
+    static func featureVector(_ obs: VNFeaturePrintObservation) -> [Double]? {
+        let n = obs.elementCount
+        guard n > 0 else { return nil }
+        var v: [Double]
+        switch obs.elementType {
+        case .float:
+            v = obs.data.withUnsafeBytes { raw in Array(raw.bindMemory(to: Float.self).prefix(n)).map { Double($0) } }
+        case .double:
+            v = obs.data.withUnsafeBytes { raw in Array(raw.bindMemory(to: Double.self).prefix(n)) }
+        default:
+            return nil
+        }
+        let norm = sqrt(v.reduce(0) { $0 + $1 * $1 })
+        guard norm > 1e-9, norm.isFinite else { return nil }
+        return v.map { $0 / norm }
+    }
+
+    /// iOS 18 の美しさの評価。戻り値: (見どころ -1〜1, 文字だけの画面への近さ)。使えなければ nil
+    static func aesthetics(_ cg: CGImage, flags: Flags) async -> (Double, Double)? {
         if #available(iOS 18.0, *) {
             do {
                 let obs = try await CalculateImageAestheticsScoresRequest().perform(on: cg)
-                semanticsUsed.insert("aesthetics")
+                flags.markUsed("aesthetics")
                 // 「実用の画像」(書類・画面写真など)は、撮った場面ではないので題字と同じく下げる(Q-18 の代わり)
                 return (Double(obs.overallScore), obs.isUtility ? 0.12 : -1.0)
             } catch {
-                aestheticsAvailable = false
-                return (0, -1)
+                flags.disable("aesthetics")
+                return nil
             }
         }
-        aestheticsAvailable = false
-        return (0, -1)
+        flags.disable("aesthetics")
+        return nil
     }
 }

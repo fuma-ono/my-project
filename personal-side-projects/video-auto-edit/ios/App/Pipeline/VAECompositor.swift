@@ -22,6 +22,12 @@ struct LayerSpec: @unchecked Sendable {
     var fadeOut: Double
 }
 
+/// 重ねる文字の一覧(変更しない)
+final class OverlaySet: @unchecked Sendable {
+    let items: [TextOverlay]
+    init(_ items: [TextOverlay]) { self.items = items }
+}
+
 /// 時間の範囲ごとの描き方。layers は下から順(ディゾルブでは、入ってくる区間が下、出ていく区間が上)
 final class VAEInstruction: NSObject, AVVideoCompositionInstructionProtocol, @unchecked Sendable {
     let timeRange: CMTimeRange
@@ -30,10 +36,13 @@ final class VAEInstruction: NSObject, AVVideoCompositionInstructionProtocol, @un
     let requiredSourceTrackIDs: [NSValue]?
     let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
     let layers: [LayerSpec]
+    /// 映像の上に重ねる文字(字幕・タイトル)。すべての範囲で同じものを共有する
+    let overlays: OverlaySet
 
-    init(timeRange: CMTimeRange, layers: [LayerSpec]) {
+    init(timeRange: CMTimeRange, layers: [LayerSpec], overlays: OverlaySet = OverlaySet([])) {
         self.timeRange = timeRange
         self.layers = layers
+        self.overlays = overlays
         let ids = Array(Set(layers.map { $0.trackID })).sorted()
         self.requiredSourceTrackIDs = ids.isEmpty ? nil : ids.map { NSNumber(value: $0) }
         super.init()
@@ -89,6 +98,15 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         for layer in inst.layers {
             guard let src = request.sourceFrame(byTrackID: layer.trackID) else { continue }
             image = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size).composited(over: image)
+        }
+        for o in inst.overlays.items {                                   // 字幕・タイトル
+            let a = o.alpha(at: t)
+            guard a > 0.001 else { continue }
+            var img = o.image
+            if a < 0.999 {
+                img = img.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(a))])
+            }
+            image = img.composited(over: image).cropped(to: canvas)
         }
         context.render(image, to: out, bounds: canvas, colorSpace: Self.colorSpace)
         return out

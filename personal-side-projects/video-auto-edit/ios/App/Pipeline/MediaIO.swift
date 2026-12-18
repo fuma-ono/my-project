@@ -50,6 +50,81 @@ enum MediaIO {
         return samples
     }
 
+    /// 音声を少しずつ読み、Float(チャンネルが交互)のかたまりごとに handler に渡す(長い動画でも全体をメモリに載せない)。
+    /// 音声が無ければ false
+    @discardableResult
+    static func forEachPCM(asset: AVAsset, sampleRate: Int, channels: Int, handler: ([Float]) throws -> Void) async throws -> Bool {
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return false }
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false, AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: channels,
+        ])
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { return false }
+        reader.add(output)
+        guard reader.startReading() else { throw reader.error ?? VAEError.renderFailed("音声を読めません") }
+        while let sb = output.copyNextSampleBuffer() {
+            try Task.checkCancellation()
+            guard let bb = CMSampleBufferGetDataBuffer(sb) else { continue }
+            let len = CMBlockBufferGetDataLength(bb)
+            guard len > 0 else { continue }
+            var chunk = [Float](repeating: 0, count: len / MemoryLayout<Float>.size)
+            let st = chunk.withUnsafeMutableBytes { buf in
+                CMBlockBufferCopyDataBytes(bb, atOffset: 0, dataLength: buf.count, destination: buf.baseAddress!)
+            }
+            if st == kCMBlockBufferNoErr { try handler(chunk) }
+        }
+        if reader.status == .failed { throw reader.error ?? VAEError.renderFailed("音声を読めません") }
+        return true
+    }
+
+    /// hop 秒ごとの音の大きさ(dBFS)。8 kHz モノラルで少しずつ読んで求める
+    static func loudness(asset: AVAsset, hop: Double, count: Int) async throws -> [Double]? {
+        let sr = 8000
+        let n = max(1, Int((Double(sr) * hop).rounded()))
+        var out: [Double] = []
+        out.reserveCapacity(count)
+        var acc = 0.0, k = 0
+        let ok = try await forEachPCM(asset: asset, sampleRate: sr, channels: 1) { chunk in
+            for x in chunk {
+                acc += Double(x) * Double(x)
+                k += 1
+                if k == n {
+                    out.append(10 * log10(acc / Double(n) + 1e-12))
+                    acc = 0
+                    k = 0
+                }
+            }
+        }
+        guard ok else { return nil }
+        if k > 0 { out.append(10 * log10(acc / Double(k) + 1e-12)) }
+        return out.map { max(-120, $0) }
+    }
+
+    /// 音声をモノラル 16 bit の CAF に書き出す(音声認識・音の分類用)。少しずつ書くので長い動画でもメモリを使わない。音声が無ければ false
+    static func exportMono(asset: AVAsset, sampleRate: Int, to url: URL) async throws -> Bool {
+        try? FileManager.default.removeItem(at: url)
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(sampleRate), channels: 1, interleaved: false) else {
+            throw VAEError.renderFailed("音声の形式を作れません")
+        }
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+        ], commonFormat: .pcmFormatFloat32, interleaved: false)
+        var wrote = 0
+        let ok = try await forEachPCM(asset: asset, sampleRate: sampleRate, channels: 1) { chunk in
+            guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(chunk.count)),
+                  let ch = buf.floatChannelData else { throw VAEError.renderFailed("音声の準備に失敗") }
+            for i in chunk.indices { ch[0][i] = chunk[i] }
+            buf.frameLength = AVAudioFrameCount(chunk.count)
+            try file.write(from: buf)
+            wrote += chunk.count
+        }
+        return ok && wrote > 0
+    }
+
     /// 48 kHz ステレオ(交互)の Float を、無圧縮の CAF に書く(書き出しのときに AAC にする)
     static func writeCAF(_ interleaved: [Float], sampleRate: Int, to url: URL) throws {
         try? FileManager.default.removeItem(at: url)

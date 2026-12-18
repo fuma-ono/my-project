@@ -16,12 +16,26 @@ final class VideoRenderer {
         var width: Int
         var height: Int
         var audio: AudioMix.Info
+        /// 焼き込んだ字幕の数と、出さなかった発話の理由
+        var subtitleCount = 0
+        var subtitleStats = SubtitlePlanner.Stats()
+        /// 冒頭のタイトル(出さなければ nil)
+        var title: String?
+    }
+
+    /// 焼き込む文字の設定
+    struct TextOptions {
+        var subtitles = true
+        /// 動画ごとの文字起こし(元の動画の番号 → 語)
+        var words: [Int: [TranscriptWord]] = [:]
+        var title: TitlePlanner.Title?
     }
 
     static func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: timescale) }
 
     /// 時間の範囲ごとの描き方(instructions)を作る。区間 i は [start, start + dur + tail] に出る
-    static func instructions(starts: [CMTime], durs: [CMTime], tails: [CMTime], layers: [LayerSpec], total: CMTime) -> [VAEInstruction] {
+    static func instructions(starts: [CMTime], durs: [CMTime], tails: [CMTime], layers: [LayerSpec], total: CMTime,
+                             overlays: OverlaySet = OverlaySet([])) -> [VAEInstruction] {
         var bounds: [CMTime] = [.zero, total]
         for i in starts.indices {
             bounds.append(starts[i])
@@ -36,12 +50,14 @@ final class VideoRenderer {
             let active = starts.indices.filter { i in
                 CMTimeCompare(starts[i], a) <= 0 && CMTimeCompare(starts[i] + durs[i] + tails[i], b) >= 0
             }
-            out.append(VAEInstruction(timeRange: CMTimeRange(start: a, end: b), layers: active.sorted(by: >).map { layers[$0] }))
+            out.append(VAEInstruction(timeRange: CMTimeRange(start: a, end: b), layers: active.sorted(by: >).map { layers[$0] },
+                                      overlays: overlays))
         }
         return out
     }
 
     func render(spec: RenderPlanner.Spec, plan: EditPlan, clips: [ClipAnalysis], sources: [Int: URL], output: URL, workDir: URL,
+                text: TextOptions = TextOptions(),
                 progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Result {
         let by = Dictionary(clips.map { ($0.idx, $0) }, uniquingKeysWith: { a, _ in a })
         let segs = spec.segments
@@ -125,12 +141,29 @@ final class VideoRenderer {
         }
         progress(0.15)
 
+        // 字幕(採用した区間の会話だけ。区間ごとに作り、カットをまたがない)と冒頭のタイトル
+        var overlays: [TextOverlay] = []
+        var subStats = SubtitlePlanner.Stats()
+        var subCount = 0
+        if text.subtitles && !text.words.isEmpty {
+            let fs = max(36, Double(Int(Double(min(spec.width, spec.height)) * 0.05)))
+            let layout = SubtitleLayout.forCanvas(width: spec.width, fontSize: fs, measure: TextRenderer.measure(fontSize: fs))
+            let (evs, stats) = SubtitlePlanner.events(segments: segs, starts: spec.starts, words: text.words, layout: layout)
+            subStats = stats
+            subCount = evs.count
+            overlays += TextRenderer.subtitleOverlays(evs, width: spec.width, height: spec.height, fontSize: fs)
+        }
+        if let t = text.title, let o = TextRenderer.titleOverlay(t, width: spec.width, height: spec.height, total: total.seconds) {
+            overlays.append(o)
+        }
+
         // 映像の合成の設定
         let vc = AVMutableVideoComposition()
         vc.customVideoCompositorClass = VAECompositor.self
         vc.renderSize = CGSize(width: spec.width, height: spec.height)
         vc.frameDuration = CMTime(value: 1, timescale: 30)
-        vc.instructions = Self.instructions(starts: starts, durs: durs, tails: tails, layers: layers, total: total)
+        vc.instructions = Self.instructions(starts: starts, durs: durs, tails: tails, layers: layers, total: total,
+                                           overlays: OverlaySet(overlays))
 
         // 書き出し
         try? FileManager.default.removeItem(at: output)
@@ -158,7 +191,8 @@ final class VideoRenderer {
         switch session.status {
         case .completed:
             progress(1.0)
-            return Result(url: output, duration: total.seconds, width: spec.width, height: spec.height, audio: info)
+            return Result(url: output, duration: total.seconds, width: spec.width, height: spec.height, audio: info,
+                          subtitleCount: subCount, subtitleStats: subStats, title: text.title.map { ($0.main + " " + $0.sub).trimmingCharacters(in: .whitespaces) })
         case .cancelled:
             throw VAEError.cancelled
         default:

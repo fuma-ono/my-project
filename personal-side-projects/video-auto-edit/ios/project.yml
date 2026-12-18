@@ -24,6 +24,9 @@ targets:
       - path: App
         excludes:
           - Info.plist
+          - PrivacyInfo.xcprivacy
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: VAECore
     info:
@@ -34,11 +37,14 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIApplicationSupportsIndirectInputEvents: true
         ITSAppUsesNonExemptEncryption: false
-        NSPhotoLibraryUsageDescription: 選んだ動画を読み込んで、この端末の中で自動編集するために使います。動画を外部に送ることはありません。
-        NSPhotoLibraryAddUsageDescription: できあがった動画を写真に保存するために使います。
+        # 動画は PhotosPicker で選ぶ(写真ライブラリの読み取りの許可は不要)。保存は「追加のみ」の許可だけ
+        NSPhotoLibraryAddUsageDescription: 完成した動画を「写真」に保存するために使います。動画は端末の外に送りません。
+        # 字幕のための音声認識は端末の中だけ(requiresOnDeviceRecognition = true)
+        NSSpeechRecognitionUsageDescription: 動画の中の会話を文字にして、字幕を作るために使います。音声は端末の中だけで認識し、外部に送りません。
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -55,7 +61,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: YES
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
   AIVideoEditTests:
     type: bundle.unit-test
     platform: iOS

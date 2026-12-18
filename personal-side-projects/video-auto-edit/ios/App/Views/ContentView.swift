@@ -5,34 +5,64 @@ import VAECore
 
 struct ContentView: View {
     @StateObject private var model = EditorModel()
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    pickSection
-                    styleSection
-                    actionSection
-                    if case .failed(let message) = model.phase {
-                        Label(message, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                            .accessibilityIdentifier("errorMessage")
+                if sizeClass == .regular {
+                    // iPad・横長の画面: 左に設定、右にできあがり
+                    HStack(alignment: .top, spacing: 28) {
+                        controls.frame(maxWidth: 440)
+                        resultArea.frame(maxWidth: .infinity)
                     }
-                    if model.phase == .done, let url = model.outputURL {
-                        ResultView(url: url, plan: model.plan, model: model)
+                    .padding(24)
+                } else {
+                    VStack(alignment: .leading, spacing: 20) {
+                        controls
+                        resultArea
                     }
+                    .padding()
+                    .frame(maxWidth: 720)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding()
-                .frame(maxWidth: 720)
-                .frame(maxWidth: .infinity)
             }
             .navigationTitle("AI動画自動編集")
         }
     }
 
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            pickSection
+            styleSection
+            optionSection
+            actionSection
+            if case .failed(let message) = model.phase {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .accessibilityIdentifier("errorMessage")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var resultArea: some View {
+        if model.phase == .done, let url = model.outputURL {
+            ResultView(url: url, plan: model.plan, model: model)
+        } else if sizeClass == .regular {
+            VStack(spacing: 12) {
+                Image(systemName: "film.stack").font(.system(size: 56)).foregroundStyle(.secondary)
+                Text("できあがった動画はここに出ます").foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 320)
+            .background(RoundedRectangle(cornerRadius: 16).fill(Color.secondary.opacity(0.08)))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
     private var pickSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("1. 動画を選ぶ").font(.headline)
+            Text("1. 動画を選ぶ").font(.headline).accessibilityAddTraits(.isHeader)
             PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos, photoLibrary: .shared()) {
                 Label(model.pickerItems.isEmpty ? "動画を選ぶ" : "\(model.pickerItems.count) 本の動画を選択中",
                       systemImage: "photo.on.rectangle.angled")
@@ -41,15 +71,25 @@ struct ContentView: View {
             .buttonStyle(.bordered)
             .disabled(model.isBusy)
             .accessibilityIdentifier("pickVideos")
+            .accessibilityHint("写真から編集する動画を選びます")
             Text("旅行や一日の思い出など、何本でも選べます。処理はすべてこの端末の中で行い、動画を外に送りません。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+            Button {
+                model.startWithSamples()
+            } label: {
+                Label("サンプル動画で試す", systemImage: "sparkles.tv")
+            }
+            .buttonStyle(.borderless)
+            .disabled(model.isBusy)
+            .accessibilityIdentifier("trySamples")
+            .accessibilityHint("アプリが描いた見本の動画 3 本で、自動編集を試します")
         }
     }
 
     private var styleSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("2. 仕上がりを選ぶ").font(.headline)
+            Text("2. 仕上がりを選ぶ").font(.headline).accessibilityAddTraits(.isHeader)
             Picker("スタイル", selection: $model.styleID) {
                 ForEach(EditStyle.all, id: \.id) { s in
                     Text(shortLabel(s)).tag(s.id)
@@ -57,10 +97,31 @@ struct ContentView: View {
             }
             .pickerStyle(.segmented)
             .disabled(model.isBusy)
+            .accessibilityIdentifier("stylePicker")
             Text(model.style.summary)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var optionSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: $model.subtitlesOn) {
+                Label("会話を字幕にする", systemImage: "captions.bubble")
+            }
+            .accessibilityIdentifier("subtitlesToggle")
+            .accessibilityHint("動画の中の会話を、この端末の中だけで文字にして字幕を付けます")
+            if model.style.id != "sns" {
+                Toggle(isOn: $model.titleOn) {
+                    Label("最初に撮影日を出す", systemImage: "calendar")
+                }
+                .accessibilityIdentifier("titleToggle")
+            }
+            Text("音声は端末の中だけで認識し、外部に送りません。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .disabled(model.isBusy)
     }
 
     private func shortLabel(_ s: EditStyle) -> String {
@@ -74,7 +135,7 @@ struct ContentView: View {
     @ViewBuilder
     private var actionSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("3. 作る").font(.headline)
+            Text("3. 作る").font(.headline).accessibilityAddTraits(.isHeader)
             if model.isBusy {
                 ProgressView(value: model.progress) {
                     Text(model.status)
@@ -82,8 +143,10 @@ struct ContentView: View {
                     Text("\(Int(model.progress * 100))%")
                 }
                 .accessibilityIdentifier("progress")
+                .accessibilityValue("\(Int(model.progress * 100)) パーセント、\(model.status)")
                 Button("中止", role: .cancel) { model.cancel() }
                     .buttonStyle(.bordered)
+                    .accessibilityHint("編集を途中でやめます")
             } else {
                 Button {
                     model.start()
@@ -95,6 +158,7 @@ struct ContentView: View {
                 .controlSize(.large)
                 .disabled(!model.canStart)
                 .accessibilityIdentifier("startEdit")
+                .accessibilityHint("選んだ動画から、良い場面を選んで 1 本の動画にします")
             }
         }
     }
@@ -115,6 +179,7 @@ struct ResultView: View {
                 .frame(maxHeight: 520)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityLabel("できあがった動画")
                 .onAppear {
                     let p = AVPlayer(url: url)
                     player = p
@@ -122,6 +187,9 @@ struct ResultView: View {
                 }
                 .onDisappear { player?.pause() }
             Text(model.status).font(.footnote).foregroundStyle(.secondary)
+            ForEach(model.notes, id: \.self) { n in
+                Label(n, systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
+            }
             HStack {
                 Button {
                     model.saveToPhotos()

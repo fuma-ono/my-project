@@ -17,7 +17,23 @@ final class EditPipeline {
         var render: VideoRenderer.Result
         var analyzeSeconds: Double
         var renderSeconds: Double
+        /// 会話の検出・字幕についての知らせ(音声認識を使えなかった理由など)
+        var speechNotes: [String] = []
+        var speechRecognizedClips = 0
+        var featuresUsed = false
     }
+
+    /// 会話・字幕・タイトルの設定
+    struct Options: Sendable {
+        /// 会話を見つけて、文の途中で切らない・BGM を下げる(音の分類。許可は不要)
+        var speech = true
+        /// 会話を端末内の音声認識で文字にして、字幕にする(音声認識の許可が必要)
+        var subtitles = true
+        /// 冒頭に撮影日のタイトルを出す(Vlog・シネマ)
+        var title = true
+    }
+
+    var options = Options()
 
     /// 書き出しの短辺(1080 = フル HD)。テストでは小さくして速くする
     var shortSide = 1080
@@ -32,6 +48,14 @@ final class EditPipeline {
         var clips: [ClipAnalysis] = []
         var sources: [Int: URL] = [:]
         let n = inputs.count
+        if options.speech {
+            let det = SpeechDetector()
+            det.recognize = options.subtitles
+            analyzer.speechDetector = det
+        } else {
+            analyzer.speechDetector = nil
+        }
+        analyzer.workDir = workDir
         for (i, input) in inputs.enumerated() {
             try Task.checkCancellation()
             progress(0.6 * Double(i) / Double(n), "動画を解析しています(\(i + 1)/\(n))")
@@ -51,13 +75,18 @@ final class EditPipeline {
 
         let t1 = Date()
         let output = workDir.appendingPathComponent("AI編集_\(style.id)_\(Self.stamp()).mp4")
+        var text = VideoRenderer.TextOptions()
+        text.subtitles = options.subtitles
+        for c in clips where !c.words.isEmpty { text.words[c.idx] = c.words }
+        text.title = options.title ? TitlePlanner.plan(clips: clips, segments: plan.segments, style: style.id) : nil
         let result = try await VideoRenderer().render(spec: spec, plan: plan, clips: clips, sources: sources, output: output,
-                                                      workDir: workDir) { p in
+                                                      workDir: workDir, text: text) { p in
             progress(0.62 + 0.38 * p, p < 0.15 ? "音楽と音を整えています" : "動画を書き出しています")
         }
         progress(1.0, "できあがりました")
         return Output(videoURL: result.url, planURL: planURL, plan: plan, render: result, analyzeSeconds: analyzeSeconds,
-                      renderSeconds: Date().timeIntervalSince(t1))
+                      renderSeconds: Date().timeIntervalSince(t1), speechNotes: analyzer.speechNotes,
+                      speechRecognizedClips: analyzer.speechRecognizedClips, featuresUsed: analyzer.featuresUsed)
     }
 
     static func stamp() -> String {
