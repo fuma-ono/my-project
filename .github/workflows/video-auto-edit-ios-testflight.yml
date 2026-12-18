@@ -7,6 +7,8 @@ name: video-auto-edit-ios-testflight
 # - コミットしてあるプロジェクトは署名なしのまま。チーム ID は実行時に秘密情報から入れる
 # - ビルド番号は github.run_number(同じ run をやり直したときは .run_attempt を付けて重ならないようにする)
 # 実行のしかた: docs/autonomous-hq/IOS_APP.md の「TestFlight に送る」
+# 注意: GitHub は workflow_dispatch を、同じ名前のファイルが既定のブランチ(main)にあるときだけ受け付ける。
+#       main に置いた後は、ref に指定したブランチのこのファイルとコードで動く
 on:
   workflow_dispatch:
     inputs:
@@ -42,12 +44,19 @@ jobs:
           persist-credentials: false
 
       - name: Check secrets (stop here until the owner adds them)
+        working-directory: ${{ github.workspace }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: ./ci/check_testflight_secrets.sh
+        run: |
+          CHECK=personal-side-projects/video-auto-edit/ios/ci/check_testflight_secrets.sh
+          if [ ! -x "$CHECK" ]; then
+            echo "::error::このブランチには iOS アプリがありません。ref に claude/video-autoedit-ios-app(またはそれを取り込んだブランチ)を指定して実行してください"
+            exit 1
+          fi
+          "$CHECK"
 
       - name: Select Xcode (pinned)
         uses: maxim-lobanov/setup-xcode@v1
