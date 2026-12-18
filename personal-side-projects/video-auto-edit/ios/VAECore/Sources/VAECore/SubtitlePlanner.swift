@@ -13,6 +13,7 @@ public enum SubtitlePlanner {
         public var droppedLowConfidence = 0
         public var skipped: [String] = []
         public var tooFast = 0
+        public init() {}
     }
 
     /// 区間 [start, end] の中の語を、文ごとに分け、確信度の高い文だけを返す
