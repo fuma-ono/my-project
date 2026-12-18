@@ -76,6 +76,19 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.fuma.vae.aivideoedit.tests
         GENERATE_INFOPLIST_FILE: YES
+  # App Store のスクリーンショット(UI テスト。CI の screenshots ジョブだけで動かす。ふだんのテストには入れない)
+  AIVideoEditUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: AIVideoEdit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.fuma.vae.aivideoedit.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AIVideoEdit
 schemes:
   AIVideoEdit:
     build:
@@ -89,3 +102,13 @@ schemes:
       gatherCoverageData: false
       targets:
         - name: AIVideoEditTests
+  AIVideoEditScreenshots:
+    build:
+      targets:
+        AIVideoEdit: all
+        AIVideoEditUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: AIVideoEditUITests

@@ -11,22 +11,30 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                if sizeClass == .regular {
-                    // iPad・横長の画面: 左に設定、右にできあがり
-                    HStack(alignment: .top, spacing: 28) {
-                        controls.frame(maxWidth: 440)
-                        resultArea.frame(maxWidth: .infinity)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if sizeClass == .regular {
+                        // iPad・横長の画面: 左に設定、右にできあがり
+                        HStack(alignment: .top, spacing: 28) {
+                            controls.frame(maxWidth: 440)
+                            resultArea.frame(maxWidth: .infinity)
+                        }
+                        .padding(24)
+                    } else {
+                        VStack(alignment: .leading, spacing: 20) {
+                            controls
+                            resultArea
+                        }
+                        .padding()
+                        .frame(maxWidth: 720)
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(24)
-                } else {
-                    VStack(alignment: .leading, spacing: 20) {
-                        controls
-                        resultArea
+                }
+                .onChange(of: model.phase) { _, newPhase in
+                    // iPhone では、できあがりが設定の下にあって見えないので、できたらそこまで送る
+                    if newPhase == .done && sizeClass != .regular {
+                        withAnimation { proxy.scrollTo("result", anchor: .top) }
                     }
-                    .padding()
-                    .frame(maxWidth: 720)
-                    .frame(maxWidth: .infinity)
                 }
             }
             .navigationTitle("AI動画自動編集")
@@ -81,8 +89,11 @@ struct ContentView: View {
     @ViewBuilder
     private var resultArea: some View {
         if model.phase == .done, let url = model.outputURL {
-            ResultView(url: url, plan: model.plan, model: model)
-                .id(url)                                               // 字幕を直して書き出し直したら、新しい動画を再生する
+            VStack {
+                ResultView(url: url, plan: model.plan, model: model)
+                    .id(url)                                           // 字幕を直して書き出し直したら、新しい動画を再生する
+            }
+            .id("result")
         } else if sizeClass == .regular {
             VStack(spacing: 12) {
                 Image(systemName: "film.stack").font(.system(size: 56)).foregroundStyle(.secondary)
@@ -217,6 +228,7 @@ struct ResultView: View {
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityLabel("できあがった動画")
+                .accessibilityIdentifier("resultVideo")
                 .onAppear {
                     let p = AVPlayer(url: url)
                     player = p

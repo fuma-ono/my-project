@@ -59,7 +59,7 @@ final class EditorModel: ObservableObject {
     /// 解析をやり直さずに書き出し直すための材料(元の動画は作業フォルダに移して残してある)
     private(set) var renderContext: EditPipeline.RenderContext?
     /// 書き出しの短辺(1080 = フル HD)。テストでは小さくして速くする
-    var renderShortSide = 1080
+    var renderShortSide = VAEApp.screenshotMode ? 540 : 1080
 
     private var task: Task<Void, Never>?
     private var workDir: URL?
