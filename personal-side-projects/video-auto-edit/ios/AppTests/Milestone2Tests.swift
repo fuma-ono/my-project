@@ -139,7 +139,7 @@ final class Milestone2Tests: XCTestCase {
         print("VAE-TEST featureprint: analyzed clip a (\(ca.frames.count) frames)")
         let cb = try await analyzer.analyze(url: b, idx: 1, name: "b", fallbackCreated: 1)
         guard analyzer.featuresUsed, !ca.features.isEmpty, !cb.features.isEmpty else {
-            throw XCTSkip("このシミュレーターでは VNGenerateImageFeaturePrintRequest が使えない(色の特徴で代用する)")
+            throw XCTSkip("このシミュレーターでは VNGenerateImageFeaturePrintRequest が画像の違いを表さない(featurePrintDistinguishes = \(VideoAnalyzer.featurePrintDistinguishes))。色の特徴で代用する")
         }
         XCTAssertEqual(ca.features.count, ca.frames.count)
         func dot(_ x: [Double], _ y: [Double]) -> Double { zip(x, y).reduce(0) { $0 + $1.0 * $1.1 } }

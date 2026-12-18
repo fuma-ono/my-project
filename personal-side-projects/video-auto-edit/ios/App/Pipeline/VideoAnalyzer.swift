@@ -281,6 +281,15 @@ final class VideoAnalyzer {
 
     /// 場面の見た目の特徴量(Vision。長さ 1 にそろえる)。使えなければ nil
     static func featurePrint(_ cg: CGImage, flags: Flags) -> [Double]? {
+        guard featurePrintDistinguishes, let v = rawFeaturePrint(cg) else {
+            flags.disable("featurePrint")
+            return nil
+        }
+        flags.markUsed("featurePrint")
+        return v
+    }
+
+    static func rawFeaturePrint(_ cg: CGImage) -> [Double]? {
         let req = VNGenerateImageFeaturePrintRequest()
         req.imageCropAndScaleOption = .scaleFill
         #if targetEnvironment(simulator)
@@ -289,15 +298,39 @@ final class VideoAnalyzer {
         do {
             try VNImageRequestHandler(cgImage: cg, options: [:]).perform([req])
         } catch {
-            flags.disable("featurePrint")
             return nil
         }
-        guard let obs = req.results?.first, let v = featureVector(obs) else {
-            flags.disable("featurePrint")
-            return nil
+        guard let obs = req.results?.first else { return nil }
+        return featureVector(obs)
+    }
+
+    /// 特徴量が画像の違いを表しているかを、はっきり違う 2 枚の絵で 1 回だけ確かめる。
+    /// CI のシミュレーターでは、どの画像にも同じ値が返った(近さ 1.0)。そのような端末では特徴量を使わず、色の特徴にする
+    static let featurePrintDistinguishes: Bool = {
+        guard let a = checkImage(0), let b = checkImage(1),
+              let fa = rawFeaturePrint(a), let fb = rawFeaturePrint(b), fa.count == fb.count else { return false }
+        let cos = zip(fa, fb).reduce(0) { $0 + $1.0 * $1.1 }
+        return cos < 0.995
+    }()
+
+    static func checkImage(_ kind: Int) -> CGImage? {
+        let w = 160, h = 120
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        if kind == 0 {
+            // 青い空と緑の地面、黄色い丸
+            ctx.setFillColor(CGColor(red: 0.35, green: 0.6, blue: 0.95, alpha: 1)); ctx.fill(CGRect(x: 0, y: 50, width: w, height: 70))
+            ctx.setFillColor(CGColor(red: 0.2, green: 0.55, blue: 0.2, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: w, height: 50))
+            ctx.setFillColor(CGColor(red: 1, green: 0.85, blue: 0.2, alpha: 1)); ctx.fillEllipse(in: CGRect(x: 100, y: 75, width: 30, height: 30))
+        } else {
+            // 暗い背景に赤と白の縞
+            ctx.setFillColor(CGColor(red: 0.05, green: 0.05, blue: 0.08, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            for i in stride(from: 0, to: w, by: 20) {
+                ctx.setFillColor(i % 40 == 0 ? CGColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 1) : CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+                ctx.fill(CGRect(x: i, y: 20, width: 10, height: 80))
+            }
         }
-        flags.markUsed("featurePrint")
-        return v
+        return ctx.makeImage()
     }
 
     static func featureVector(_ obs: VNFeaturePrintObservation) -> [Double]? {
