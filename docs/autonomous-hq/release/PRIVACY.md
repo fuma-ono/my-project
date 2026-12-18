@@ -1,13 +1,13 @@
 # PRIVACY — プライバシー情報・プライバシーマニフェスト・許可の文言・プライバシーポリシー(案)
 
-作成: 2026-12-18(UTC)/ 担当: リリース準備 / 状態: **案**(iOS アプリの実装が固まったら、5 章の前提を確かめて確定する)
+作成: 2026-12-18(UTC)/ 更新: 2026-12-18(QA の指摘 R3 に合わせ、2・3 章を iOS のマイルストーン 2 のコミット 7edd660 の `project.yml` と `App/PrivacyInfo.xcprivacy` に合わせた)/ 担当: リリース準備 / 状態: **案**(1 章の条件を提出のたびに確かめる)
 前提: 処理はすべて端末内。サーバー・アカウント・解析 SDK・広告 SDK・クラッシュ収集 SDK は使わない(`../DECISIONS.md` 2026-12-06)。
 
 ## 0. 結論
 - App Store の「App のプライバシー」は **「データの収集なし」(Data Not Collected)** と答える。
-- `PrivacyInfo.xcprivacy` は、トラッキングなし・収集データなし、使う API の理由(UserDefaults など)だけを書く。
-- 動画の選択は **PhotosPicker(写真ライブラリへのアクセス許可が不要)**、保存は **追加のみの許可**(`NSPhotoLibraryAddUsageDescription`)にする。
-- 字幕のために Apple の音声認識を使う場合は、**端末内の認識だけ**に固定する(`requiresOnDeviceRecognition = true`)。そうしないと音声が Apple のサーバーに送られ、「動画は端末から出ない」という約束が崩れる。
+- `PrivacyInfo.xcprivacy` は、トラッキングなし・収集データなし・**理由が必要な API なし(空)**。今のコードは該当する API を使っていない(3 章)。使うようになったら理由のコードを足す。
+- 許可は 2 つだけ: **写真への追加のみ**(`NSPhotoLibraryAddUsageDescription`)と**音声認識**(`NSSpeechRecognitionUsageDescription`)。動画は PhotosPicker で選ぶので、**写真の読み取りの許可(`NSPhotoLibraryUsageDescription`)は外した**。
+- 字幕のための音声認識は**端末内の認識だけ**(`requiresOnDeviceRecognition = true`)。端末内の日本語モデルが無い端末では音声認識を使わず、字幕なしで知らせる。音声は Apple のサーバーにも送らない。
 
 ## 1. App Store Connect の「App のプライバシー」の答え
 Apple の定義(出典 1):
@@ -31,78 +31,58 @@ Apple の定義(出典 1):
 4. 「良かった / 微妙」の評価(ROADMAP 3-6)は端末内だけで使い、外部に送らない
 5. 問い合わせはアプリの外(メール)で受ける。アプリ内のフォームで送信しない
 
-## 2. 写真ライブラリ・音声認識の許可の文言(Info.plist)
-Apple の説明(出典 2): `PHPickerViewController`(SwiftUI では PhotosPicker)は別のプロセスで動くため、**利用者がアプリに写真ライブラリへのアクセスを許可する必要が無い**。
-ライブラリに追加するだけのアプリは `NSPhotoLibraryAddUsageDescription`、それ以外は `NSPhotoLibraryUsageDescription` を使う。文言が無いままアクセスするとアプリが落ちる。
+## 2. 許可の文言(Info.plist)— アプリに実際に入っているもの
+Info.plist は `project.yml` の `targets.AIVideoEdit.info.properties` から作られる(`.xcodeproj` はコミットしない)。
+Apple の説明(出典 2): `PHPickerViewController`(SwiftUI では PhotosPicker)は別のプロセスで動くため、**利用者がアプリに写真ライブラリへのアクセスを許可する必要が無い**。ライブラリに追加するだけのアプリは `NSPhotoLibraryAddUsageDescription` を使う。文言が無いままアクセスするとアプリが落ちる。
 
-| キー | 必要か | 日本語の文言(案) | 英語の文言(案、英語の表示を出す場合) |
+| キー | アプリにあるか | 文言(`project.yml` の値そのまま) | いつ許可を求めるか(コード) |
 |---|---|---|---|
-| `NSPhotoLibraryAddUsageDescription` | **必要**(完成動画を写真に保存する) | 完成した動画を「写真」に保存するために使います。動画は端末の外に送りません。 | Used to save your finished video to Photos. Your videos never leave this device. |
-| `NSPhotoLibraryUsageDescription` | **できれば不要にする**。PhotosPicker で選び、撮影日時は動画ファイルのメタデータ(AVAsset)から読む。**PhotosPicker で受け取ったファイルに撮影日時が残るかは未確認(実機で確かめる)**。残らなければこのキーが必要 | 選んだ動画の撮影日時を読み取り、撮影の順に並べて編集するために使います。動画は端末の中だけで処理し、外部に送りません。 | Used to read when your selected videos were recorded so they can be edited in order. Videos are processed only on this device. |
-| `NSSpeechRecognitionUsageDescription` | Apple の音声認識(Speech フレームワーク)で字幕を作る場合だけ必要 | 動画の中の会話を文字にして、字幕を作るために使います。音声は端末の中だけで認識し、外部に送りません。 | Used to turn speech in your videos into captions. Speech is recognized only on this device. |
-| `NSMicrophoneUsageDescription` | 不要(録音しない) | — | — |
-| `NSCameraUsageDescription` | 不要(撮影しない) | — | — |
+| `NSPhotoLibraryAddUsageDescription` | **ある** | 完成した動画を「写真」に保存するために使います。動画は端末の外に送りません。 | 完成画面で「写真に保存」を押したとき。`PHPhotoLibrary.requestAuthorization(for: .addOnly)`(`App/Pipeline/PickedMovie.swift` の `PhotoSaver`)。拒否されたら「設定アプリ →「AI動画自動編集」→「写真」で「追加のみ」を許可してください」と表示 |
+| `NSSpeechRecognitionUsageDescription` | **ある** | 動画の中の会話を文字にして、字幕を作るために使います。音声は端末の中だけで認識し、外部に送りません。 | 「会話を字幕にする」がオンで「AI で編集する」を押し、**端末内の日本語の認識が使える端末のときだけ**(`App/EditorModel.swift`、`SpeechDetector.requestAuthorization()`)。拒否・未対応なら字幕なしで作り、「音声認識が許可されていないため、字幕は付けていません」などを表示 |
+| `NSPhotoLibraryUsageDescription`(読み取り) | **無い(外した)** | — | 動画は PhotosPicker で選ぶ。撮影日は、受け取った動画ファイルのメタデータ(`com.apple.quicktime.creationdate`、無ければ AVAsset の creationDate)から読む。**PhotosPicker で受け取ったファイルに撮影日が残るかは実機で未確認**。残らない場合はタイトルの日付が出ないか違う日になるだけで、読み取りの許可は足さない方針 |
+| `NSMicrophoneUsageDescription` | 無い | — | 録音しない |
+| `NSCameraUsageDescription` | 無い | — | 撮影しない |
 
-注意:
-- 許可は、利用者の操作(保存ボタンなど)のときに求める。起動直後に求めない(出典 2)。
-- 許可が「制限付き(限られた写真)」のときも動くようにする(出典 2)。
-- iOS 26 以降の新しい音声認識の API で許可の文言が必要かは**未確認**。使う API を決めたら確かめる。
+- 会話らしい区間の検出(SoundAnalysis の内蔵の分類器)は**許可が不要**で、字幕がオフでも端末内で動く。
+- アプリは日本語だけ(英語の文言は無い)。英語の表示を足すときの文言の案: 追加のみ「Used to save your finished video to Photos. Your videos never leave this device.」、音声認識「Used to turn speech in your videos into captions. Speech is recognized only on this device.」
+- 許可は利用者の操作のときに求めていて、起動直後には求めない(出典 2 の勧めどおり)。
+- iOS 26 以降の新しい音声認識の API(SpeechAnalyzer など)に移す場合は、許可の文言の要否を確かめ直す(**未確認**)。今は `SFSpeechRecognizer` だけ。
 
 ## 3. プライバシーマニフェスト(PrivacyInfo.xcprivacy)
 - 2024-05-01 以降、理由の書かれていない「理由が必要な API」を使うアプリは App Store Connect が受け付けない(出典 3)。
-- 第三者の SDK は、それぞれの SDK のマニフェストに書く必要がある(出典 3)。**SDK を入れない**方針なので、アプリのマニフェストだけでよい見込み。
-- 理由のコードの一覧は、Apple の公式ページの本文(表)をこの環境では取得できなかった。下のコードは、公式の開発者フォーラムに引用された説明(出典 4)と Microsoft の公式ドキュメント(出典 5)で確認したもの。**Xcode の「プライバシーレポート」で最終確認する。**
+- 第三者の SDK は、それぞれの SDK のマニフェストに書く必要がある(出典 3)。**外部の Swift パッケージ・SDK は使っていない**(`IOS_APP.md`「外部の Swift パッケージは使っていない」)ので、アプリのマニフェストだけでよい。
 
-| 分類(NSPrivacyAccessedAPIType) | アプリで使いそうな場面 | 理由のコード(案) |
+**今のアプリのマニフェスト**(`App/PrivacyInfo.xcprivacy`、コミット 7edd660、リソースとしてアプリに入る):
+| キー | 値 |
+|---|---|
+| `NSPrivacyTracking` | `false` |
+| `NSPrivacyTrackingDomains` | 空 |
+| `NSPrivacyCollectedDataTypes` | 空 |
+| `NSPrivacyAccessedAPITypes` | **空**(理由が必要な API を使っていない) |
+
+**空でよいことの確認**(2026-12-18、iOS ブランチの `App/` と `VAECore/Sources/` を検索): `UserDefaults`・`@AppStorage`・`attributesOfItem`・`modificationDate`・`systemUptime`・`volumeAvailableCapacity`・`mach_absolute_time` は使われていない。使っているファイルの操作は一時フォルダの作成・コピー・削除だけ(`FileManager.temporaryDirectory`・`createDirectory`・`copyItem`・`removeItem`)。撮影日は AVFoundation の動画のメタデータ(`asset.load(.creationDate)`)で、ファイルの日時の API ではない(**この区別は Apple の原文の表で未確認**。Xcode のプライバシーレポートで最終確認する)。
+
+**後で使うようになったら足す理由**(理由のコードの一覧は、Apple の公式ページの本文の表をこの環境では取得できなかった。下は公式の開発者フォーラムに引用された説明(出典 4)と Microsoft の公式ドキュメント(出典 5)で確認したもの):
+| 分類(NSPrivacyAccessedAPIType) | 足すことになりそうな場面 | 理由のコード(案) |
 |---|---|---|
-| `NSPrivacyAccessedAPICategoryUserDefaults` | 設定(最後に選んだスタイルなど)の保存 | `CA92.1`(アプリ自身だけが読める情報の読み書き) |
-| `NSPrivacyAccessedAPICategoryFileTimestamp` | 作業フォルダの古い一時ファイルの片付け(作成・更新日時を見る) | `C617.1`(アプリのコンテナ内のファイル) |
+| `NSPrivacyAccessedAPICategoryUserDefaults` | 設定(最後に選んだスタイル、字幕・タイトルのオンオフ)を覚える、Pro の状態の控え | `CA92.1`(アプリ自身だけが読める情報の読み書き) |
+| `NSPrivacyAccessedAPICategoryFileTimestamp` | 古い一時ファイルを日時で選んで片付ける | `C617.1`(アプリのコンテナ内のファイル) |
 | `NSPrivacyAccessedAPICategoryDiskSpace` | 書き出しの前に空き容量を確かめる | `E174.1`(ファイルの書き込み・削除のため)。空き容量を画面に表示するなら `85F4.1` も(二次情報、要確認) |
 | `NSPrivacyAccessedAPICategorySystemBootTime` | 処理時間の計測・残り時間の表示(`ProcessInfo.systemUptime` など) | `35F9.1`(経過時間の計測) |
 
-使わない分類は書かない。実装で使う API が分かってから、該当する行だけを残す。
-
+足すときの書き方(例: UserDefaults だけを足す場合):
 ```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>NSPrivacyTracking</key>
-  <false/>
-  <key>NSPrivacyTrackingDomains</key>
-  <array/>
-  <key>NSPrivacyCollectedDataTypes</key>
-  <array/>
-  <key>NSPrivacyAccessedAPITypes</key>
-  <array>
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array><string>CA92.1</string></array>
-    </dict>
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array><string>C617.1</string></array>
-    </dict>
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategoryDiskSpace</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array><string>E174.1</string></array>
-    </dict>
-    <dict>
-      <key>NSPrivacyAccessedAPIType</key>
-      <string>NSPrivacyAccessedAPICategorySystemBootTime</string>
-      <key>NSPrivacyAccessedAPITypeReasons</key>
-      <array><string>35F9.1</string></array>
-    </dict>
-  </array>
-</dict>
-</plist>
+<key>NSPrivacyAccessedAPITypes</key>
+<array>
+  <dict>
+    <key>NSPrivacyAccessedAPIType</key>
+    <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+    <key>NSPrivacyAccessedAPITypeReasons</key>
+    <array><string>CA92.1</string></array>
+  </dict>
+</array>
 ```
+iOS 担当への申し送り: 上の API を使うコードを足したら、同じ変更でマニフェストにも足す。レビューでは `grep -rn "UserDefaults\|AppStorage\|attributesOfItem\|systemUptime\|volumeAvailableCapacity"` で確かめる。
 
 ## 4. プライバシーポリシー(案。無料のページに置く。公開は Owner の承認の後)
 `[ ]` は公開前に埋める。**個人の氏名や個人のメールアドレスを書かない**ことを勧める(問い合わせ専用のアドレスを用意する。`OWNER_ACTIONS.md`)。
@@ -125,17 +105,17 @@ Apple の説明(出典 2): `PHPickerViewController`(SwiftUI では PhotosPicker)
 
 **3. 端末の中で扱う情報**
 本アプリは、編集のために次の情報を端末の中だけで扱います。
-- お客様が選んだ動画(撮影日時などのメタデータを含む)と、その解析結果(場面の特徴、会話の文字起こしなど)
-- 完成した動画、編集の設定、購入の状態
-これらは本アプリの領域に保存され、本アプリを削除すると消えます。「写真」に保存した完成動画は、お客様が「写真」で管理できます。
+- お客様が選んだ動画の写し(撮影日時などのメタデータを含む)と、その解析結果(場面の特徴、会話の有無、会話の文字起こしなど)
+- 完成した動画
+これらは本アプリの一時的な作業領域にだけ置かれます。選んだ動画の写しは編集が終わると消し、完成した動画などは、次の編集を始めたときや「最初から」を押したときに消します。iOS が自動で消すこともあり、本アプリを削除するとすべて消えます。「写真」に保存した完成動画は、お客様が「写真」で管理できます。元の動画を変更することはありません。
 
 **4. 写真ライブラリへのアクセス**
 動画の選択には、iOS の写真の選択画面を使います。本アプリが写真ライブラリ全体を読むことはありません。完成した動画を「写真」に保存するときだけ、保存の許可をお願いします。許可は iOS の「設定」でいつでも変更できます。
 
-**5. 音声の認識**[字幕の機能で iOS の音声認識を使う場合]
-字幕を作るために、iOS の音声認識の機能を、端末の中だけで認識する設定で使います。音声は端末の外に送りません。
+**5. 音声の認識**
+「会話を字幕にする」をオンにして編集するとき、字幕を作るために、iOS の音声認識の機能を、端末の中だけで認識する設定で使います。音声は端末の外(Apple を含む)に送りません。お使いの端末で端末の中だけの認識が使えないときは、音声認識を使わず、字幕を付けずに編集します。会話のある場面を見つけるための音の分析も、端末の中だけで行います。音声認識の許可は、iOS の「設定」でいつでも変更できます。
 
-**6. 購入**
+**6. 購入**[App 内課金を入れる版だけ。初版を課金なしで出す場合はこの項を削る]
 有料の機能の購入は、Apple の App Store を通じて行われます。お支払いの情報は Apple が取り扱い、運営者はお客様の氏名やお支払いの情報を受け取りません。購入の状態は、端末の中で App Store の情報を使って確かめます。
 
 **7. Apple から提供される情報**
