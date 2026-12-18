@@ -82,6 +82,7 @@ struct ContentView: View {
     private var resultArea: some View {
         if model.phase == .done, let url = model.outputURL {
             ResultView(url: url, plan: model.plan, model: model)
+                .id(url)                                               // 字幕を直して書き出し直したら、新しい動画を再生する
         } else if sizeClass == .regular {
             VStack(spacing: 12) {
                 Image(systemName: "film.stack").font(.system(size: 56)).foregroundStyle(.secondary)
@@ -205,6 +206,7 @@ struct ResultView: View {
     @ObservedObject var model: EditorModel
     @State private var player: AVPlayer?
     @State private var showScenes = false
+    @State private var showSubtitleEditor = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -243,6 +245,22 @@ struct ResultView: View {
             if let msg = model.saveMessage {
                 Text(msg).font(.footnote)
             }
+            if model.canEditSubtitles, let edits = model.subtitleEdits {
+                Button {
+                    showSubtitleEditor = true
+                } label: {
+                    Label("字幕を直す(\(edits.items.count))", systemImage: "captions.bubble")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("editSubtitles")
+                .accessibilityHint("字幕の文字を直したり、消したりして、動画を書き出し直します")
+            }
+            if let msg = model.subtitleMessage {
+                Label(msg, systemImage: "pause.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("subtitleMessage")
+            }
             if let plan {
                 DisclosureGroup("使った場面(\(plan.segments.count))", isExpanded: $showScenes) {
                     ForEach(Array(plan.segments.enumerated()), id: \.offset) { _, s in
@@ -255,6 +273,14 @@ struct ResultView: View {
                     }
                 }
             }
+        }
+        .sheet(isPresented: $showSubtitleEditor) { subtitleEditor }
+    }
+
+    @ViewBuilder
+    private var subtitleEditor: some View {
+        if let edits = model.subtitleEdits, let ctx = model.renderContext {
+            SubtitleEditView(model: model, edits: edits, layout: ctx.subtitleLayout)
         }
     }
 

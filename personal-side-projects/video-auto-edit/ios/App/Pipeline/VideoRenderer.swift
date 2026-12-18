@@ -26,6 +26,8 @@ final class VideoRenderer {
         /// 焼き込んだ字幕の数と、出さなかった発話の理由
         var subtitleCount = 0
         var subtitleStats = SubtitlePlanner.Stats()
+        /// 焼き込んだ字幕(字幕を後から直す画面で使う。時刻は完成動画の中の時刻)
+        var subtitleEvents: [SubtitleEvent] = []
         /// 冒頭のタイトル(出さなければ nil)
         var title: String?
         /// 元の動画が短かった区間を縮めた・外したときの、直した計画(直していなければ nil)
@@ -40,11 +42,24 @@ final class VideoRenderer {
     static let minSegmentSec = 0.3
 
     /// 焼き込む文字の設定
-    struct TextOptions {
+    struct TextOptions: Sendable {
         var subtitles = true
         /// 動画ごとの文字起こし(元の動画の番号 → 語)
         var words: [Int: [TranscriptWord]] = [:]
         var title: TitlePlanner.Title?
+        /// 字幕を後から直したとき: 文字起こしから作らず、この字幕をそのまま焼き込む(時刻は完成動画の中の時刻)
+        var fixedSubtitles: [SubtitleEvent]?
+    }
+
+    /// 字幕の字の大きさ(短辺の 5%、最小 36)
+    static func subtitleFontSize(width: Int, height: Int) -> Double {
+        max(36, Double(Int(Double(min(width, height)) * 0.05)))
+    }
+
+    /// 字幕の行分けの設定(画面の幅と字の大きさから。字幕を直す画面の確認にも使う)
+    static func subtitleLayout(width: Int, height: Int) -> SubtitleLayout {
+        let fs = subtitleFontSize(width: width, height: height)
+        return SubtitleLayout.forCanvas(width: width, fontSize: fs, measure: TextRenderer.measure(fontSize: fs))
     }
 
     static func time(_ s: Double) -> CMTime { CMTime(seconds: s, preferredTimescale: timescale) }
@@ -226,15 +241,22 @@ final class VideoRenderer {
         var overlays: [TextOverlay] = []
         var subStats = SubtitlePlanner.Stats()
         var subCount = 0
-        if text.subtitles && !text.words.isEmpty {
-            let fs = max(36, Double(Int(Double(min(spec.width, spec.height)) * 0.05)))
-            let layout = SubtitleLayout.forCanvas(width: spec.width, fontSize: fs, measure: TextRenderer.measure(fontSize: fs))
+        var subEvents: [SubtitleEvent] = []
+        let fs = Self.subtitleFontSize(width: spec.width, height: spec.height)
+        if let fixed = text.fixedSubtitles {
+            // 字幕を直して書き出し直す: 文字起こしからは作らない
+            subEvents = fixed.filter { $0.e > $0.s && $0.s < total.seconds && Captions.chars($0.lines) > 0 }
+        } else if text.subtitles && !text.words.isEmpty {
+            let layout = Self.subtitleLayout(width: spec.width, height: spec.height)
             let durations = Dictionary(clips.map { ($0.idx, $0.duration) }, uniquingKeysWith: { a, _ in a })
             let (evs, stats) = SubtitlePlanner.events(segments: segs, starts: spec.starts, words: text.words, layout: layout,
                                                       durations: durations)
             subStats = stats
-            subCount = evs.count
-            overlays += TextRenderer.subtitleOverlays(evs, width: spec.width, height: spec.height, fontSize: fs)
+            subEvents = evs
+        }
+        if !subEvents.isEmpty {
+            subCount = subEvents.count
+            overlays += TextRenderer.subtitleOverlays(subEvents, width: spec.width, height: spec.height, fontSize: fs)
         }
         if let t = text.title, let o = TextRenderer.titleOverlay(t, width: spec.width, height: spec.height, total: total.seconds) {
             overlays.append(o)
@@ -281,7 +303,7 @@ final class VideoRenderer {
         case .completed:
             progress(1.0)
             return Result(url: output, duration: total.seconds, width: spec.width, height: spec.height, audio: info,
-                          subtitleCount: subCount, subtitleStats: subStats,
+                          subtitleCount: subCount, subtitleStats: subStats, subtitleEvents: subEvents,
                           title: text.title.map { ($0.main + " " + $0.sub).trimmingCharacters(in: .whitespaces) },
                           plan: fitted.changed ? plan : nil, droppedSegments: fitted.dropped)
         case .cancelled:

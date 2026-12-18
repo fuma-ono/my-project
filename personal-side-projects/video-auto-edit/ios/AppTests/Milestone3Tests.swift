@@ -294,8 +294,13 @@ final class Milestone3Tests: XCTestCase {
         XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled, "終わったら元に戻す")
         for c in copies { XCTAssertFalse(FileManager.default.fileExists(atPath: c.path), "写した動画が残っている: \(c.lastPathComponent)") }
         XCTAssertEqual(model.progress, 1)
+        // 写した動画は作業フォルダに移してある(字幕を直して書き出し直すため)。「最初から」で作業フォルダごと消す
+        let kept = try XCTUnwrap(model.renderContext).sources.values.map { $0 }
+        XCTAssertEqual(kept.count, copies.count)
+        XCTAssertTrue(kept.allSatisfy { FileManager.default.fileExists(atPath: $0.path) && !$0.path.hasPrefix(PickedMovie.copiesDir.path) })
         model.reset()
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "最初からにすると、作った動画の一時ファイルも消す")
+        for k in kept { XCTAssertFalse(FileManager.default.fileExists(atPath: k.path), "残した元の動画が「最初から」で消えていない") }
     }
 
     /// 利用者の中止・裏に回ったときは赤いエラーではなく「止めた」として知らせ、やり直せる。止めた後の進み具合の知らせは捨てる

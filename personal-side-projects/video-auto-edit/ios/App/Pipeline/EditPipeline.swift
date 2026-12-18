@@ -23,6 +23,27 @@ final class EditPipeline {
         var featuresUsed = false
         /// 読めなかった・短すぎるなどで使わなかった動画の名前(全体は止めずに、残りの動画で作る)
         var skipped: [String] = []
+        /// 解析をやり直さずに書き出し直すための材料(字幕を直すとき)
+        var context: RenderContext
+        /// 焼き込んだ字幕(完成動画の中の時刻)
+        var subtitles: [SubtitleEvent] { render.subtitleEvents }
+    }
+
+    /// 書き出し直すのに要るもの(解析の結果・計画・設計図・元の動画の場所)。解析・場面の選び直しはしない
+    struct RenderContext: Sendable {
+        var style: EditStyle
+        /// 書き出しに渡した計画と設計図(元の動画に合わせて縮める前のもの。書き出し直しでも同じように縮まる)
+        var plan: EditPlan
+        var spec: RenderPlanner.Spec
+        var clips: [ClipAnalysis]
+        var sources: [Int: URL]
+        var workDir: URL
+        var text: VideoRenderer.TextOptions
+        var tweaks: CompositingTweaks
+        var planURL: URL
+
+        /// 字幕の行分けの設定(字幕を直す画面で、2 行に収まるかを確かめる)
+        var subtitleLayout: SubtitleLayout { VideoRenderer.subtitleLayout(width: spec.width, height: spec.height) }
     }
 
     /// 会話・字幕・タイトルの設定
@@ -94,27 +115,55 @@ final class EditPipeline {
         try plan.jsonData().write(to: planURL)
         try Task.checkCancellation()
 
-        let t1 = Date()
-        let output = workDir.appendingPathComponent("AI編集_\(style.id)_\(Self.stamp()).mp4")
         var text = VideoRenderer.TextOptions()
         text.subtitles = options.subtitles
         for c in clips where !c.words.isEmpty { text.words[c.idx] = c.words }
         text.title = options.title ? TitlePlanner.plan(clips: clips, segments: plan.segments, style: style.id) : nil
-        let renderer = VideoRenderer()
-        renderer.tweaks = tweaks
-        let result = try await renderer.render(spec: spec, plan: plan, clips: clips, sources: sources, output: output,
-                                               workDir: workDir, text: text) { p in
+        let context = RenderContext(style: style, plan: plan, spec: spec, clips: clips, sources: sources, workDir: workDir,
+                                    text: text, tweaks: tweaks, planURL: planURL)
+        var out = try await Self.render(context, analyzeSeconds: analyzeSeconds) { p in
             progress(0.62 + 0.38 * p, p < 0.15 ? "音楽と音を整えています" : "動画を書き出しています")
         }
+        out.speechNotes = analyzer.speechNotes
+        out.speechRecognizedClips = analyzer.speechRecognizedClips
+        out.featuresUsed = analyzer.featuresUsed
+        out.skipped = skipped
+        progress(1.0, "できあがりました")
+        return out
+    }
+
+    /// 字幕を直して書き出し直す(解析・場面の選び直しはしない。字幕は渡したものをそのまま焼き込む)
+    static func rerender(_ context: RenderContext, subtitles: [SubtitleEvent],
+                         progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) async throws -> Output {
+        var ctx = context
+        ctx.text.fixedSubtitles = subtitles
+        let out = try await render(ctx, analyzeSeconds: 0) { p in
+            progress(p, p < 0.15 ? "音を整えています" : "字幕を直して書き出しています")
+        }
+        progress(1.0, "できあがりました")
+        return out
+    }
+
+    /// 計画と設計図から 1 本書き出す(最初の書き出しと、字幕を直したときの書き出し直しで共通)
+    static func render(_ ctx: RenderContext, analyzeSeconds: Double,
+                       progress: @escaping @Sendable (Double) -> Void) async throws -> Output {
+        try Task.checkCancellation()
+        let t1 = Date()
+        // 書き出し直しでも前の動画と名前が重ならないように、短い乱数を付ける
+        let tag = UUID().uuidString.prefix(4)
+        let output = ctx.workDir.appendingPathComponent("AI編集_\(ctx.style.id)_\(Self.stamp())_\(tag).mp4")
+        let renderer = VideoRenderer()
+        renderer.tweaks = ctx.tweaks
+        let result = try await renderer.render(spec: ctx.spec, plan: ctx.plan, clips: ctx.clips, sources: ctx.sources,
+                                               output: output, workDir: ctx.workDir, text: ctx.text, progress: progress)
+        var plan = ctx.plan
         if let adjusted = result.plan, adjusted != plan {
             // 元の動画が思ったより短かった区間を、書き出しで縮めた・外した: 計画を書き直す
             plan = adjusted
-            try? plan.jsonData().write(to: planURL)
+            try? plan.jsonData().write(to: ctx.planURL)
         }
-        progress(1.0, "できあがりました")
-        return Output(videoURL: result.url, planURL: planURL, plan: plan, render: result, analyzeSeconds: analyzeSeconds,
-                      renderSeconds: Date().timeIntervalSince(t1), speechNotes: analyzer.speechNotes,
-                      speechRecognizedClips: analyzer.speechRecognizedClips, featuresUsed: analyzer.featuresUsed, skipped: skipped)
+        return Output(videoURL: result.url, planURL: ctx.planURL, plan: plan, render: result, analyzeSeconds: analyzeSeconds,
+                      renderSeconds: Date().timeIntervalSince(t1), context: ctx)
     }
 
     /// 書き出しの合成の速さの工夫(VideoRenderer.tweaks)

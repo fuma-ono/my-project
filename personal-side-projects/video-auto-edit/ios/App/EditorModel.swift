@@ -50,6 +50,14 @@ final class EditorModel: ObservableObject {
     @Published private(set) var outputSize = CGSize(width: 16, height: 9)
     @Published private(set) var savedToPhotos = false
     @Published var saveMessage: String?
+    /// 字幕の直し(書き出したときの字幕に対して、今の動画に入れてある直し)。字幕の無い動画では nil
+    @Published private(set) var subtitleEdits: SubtitleEditList?
+    /// 字幕を直した書き出しについての知らせ(止めた・失敗したときは前の動画のまま)
+    @Published private(set) var subtitleMessage: String?
+    /// 最初に書き出した字幕(直すときの元。時刻は完成動画の中の時刻)
+    private(set) var subtitleBase: [SubtitleEvent] = []
+    /// 解析をやり直さずに書き出し直すための材料(元の動画は作業フォルダに移して残してある)
+    private(set) var renderContext: EditPipeline.RenderContext?
     /// 書き出しの短辺(1080 = フル HD)。テストでは小さくして速くする
     var renderShortSide = 1080
 
@@ -65,6 +73,8 @@ final class EditorModel: ObservableObject {
 
     var style: EditStyle { EditStyle.named(styleID) }
     var canStart: Bool { !pickerItems.isEmpty && !isBusy }
+    /// できあがった動画の字幕を直せる(字幕があり、元の動画を残してある)
+    var canEditSubtitles: Bool { phase == .done && renderContext != nil && subtitleEdits != nil && !subtitleBase.isEmpty }
     var isBusy: Bool { phase == .working || phase == .importing }
     /// 止めた・失敗したあとに「もう一度作る」を出す
     var canRetry: Bool {
@@ -103,6 +113,8 @@ final class EditorModel: ObservableObject {
         notes = []
         stopReason = nil
         cleanup()
+        Self.clearOldJobs()                                            // アプリが途中で終了したときの作業フォルダの残り
+        clearSubtitleEditing()
         if case .files = source {} else { PickedMovie.clearCopies() }     // 前の編集で写した動画が残っていれば消す
         job += 1
         let id = job
@@ -159,6 +171,48 @@ final class EditorModel: ObservableObject {
         status = ""
         outputURL = nil
         plan = nil
+        clearSubtitleEditing()
+    }
+
+    private func clearSubtitleEditing() {
+        renderContext = nil
+        subtitleBase = []
+        subtitleEdits = nil
+        subtitleMessage = nil
+    }
+
+    /// 前の起動で残った作業フォルダ(job-…)を消す。作った動画・写した元の動画はここにしか無い(元の写真は残る)
+    static func clearOldJobs() {
+        let tmp = FileManager.default.temporaryDirectory
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: tmp.path) else { return }
+        for n in names where n.hasPrefix("job-") {
+            try? FileManager.default.removeItem(at: tmp.appendingPathComponent(n, isDirectory: true))
+        }
+    }
+
+    /// 写した動画を、この編集の作業フォルダに移す。字幕を直して書き出し直すときに使い、「最初から」・次の編集・失敗で
+    /// 作業フォルダごと消える(元の写真の動画は残る)。移せなかったものは編集の終わりに消し、書き出し直しはできないことにする
+    static func moveCopiesIntoWork(_ inputs: inout [EditPipeline.Input], copies: inout [URL], work: URL) -> Bool {
+        let dir = work.appendingPathComponent("sources", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        } catch {
+            return false
+        }
+        var ok = true
+        for i in inputs.indices {
+            let src = inputs[i].url
+            guard let k = copies.firstIndex(of: src) else { continue }
+            let dst = dir.appendingPathComponent("\(i)-\(src.lastPathComponent)")
+            do {
+                try FileManager.default.moveItem(at: src, to: dst)
+                inputs[i].url = dst
+                copies.remove(at: k)
+            } catch {
+                ok = false
+            }
+        }
+        return ok
     }
 
     private func setProgress(_ p: Double, _ s: String?, job id: Int) {
@@ -218,6 +272,7 @@ final class EditorModel: ObservableObject {
                 if inputs.isEmpty { throw VAEError.loadFailed(loadSkipped.first ?? "動画1") }
             }
             try Task.checkCancellation()
+            let sourcesKept = Self.moveCopiesIntoWork(&inputs, copies: &copies, work: work)
             // 字幕を選んでいれば、ここで初めて音声認識の許可を求める(端末内だけで認識する)
             if options.subtitles && SpeechDetector.onDeviceAvailable && !SpeechDetector.authorized {
                 options.subtitles = await SpeechDetector.requestAuthorization()
@@ -235,12 +290,7 @@ final class EditorModel: ObservableObject {
             if !loadSkipped.isEmpty { notes.append(EditPipeline.skippedWarning(loadSkipped)) }
             if let w = out.plan.warning, !notes.contains(w) { notes.insert(w, at: 0) }
             for n in out.speechNotes where options.subtitles && !notes.contains(n) { notes.append(n) }
-            outputURL = out.videoURL
-            plan = out.plan
-            outputSize = CGSize(width: out.render.width, height: out.render.height)
-            progress = 1
-            status = "できあがりました(\(String(format: "%.0f", out.render.duration)) 秒)"
-            phase = .done
+            present(out, rerenderable: sourcesKept)
         } catch {
             guard id == job else { return }
             let e = VAEError.from(error)
@@ -255,6 +305,84 @@ final class EditorModel: ObservableObject {
                 phase = .failed("処理中に問題が起きました(\(e.localizedDescription))。もう一度お試しください。")
             }
             cleanup()                                                  // 途中まで作ったものは残さない
+        }
+    }
+
+    /// 書き出した結果を画面に出す(できあがり)。字幕があれば、後から直せるようにする。
+    /// rerenderable = 元の動画を作業フォルダに残してあり、解析をやり直さずに書き出し直せる
+    func present(_ out: EditPipeline.Output, rerenderable: Bool = true) {
+        workDir = out.context.workDir                                  // 作った動画・残した元の動画は「最初から」で消す
+        outputURL = out.videoURL
+        plan = out.plan
+        outputSize = CGSize(width: out.render.width, height: out.render.height)
+        renderContext = rerenderable ? out.context : nil
+        subtitleBase = out.subtitles
+        subtitleEdits = out.subtitles.isEmpty ? nil : SubtitleEditList(events: out.subtitles)
+        subtitleMessage = nil
+        savedToPhotos = false
+        progress = 1
+        status = "できあがりました(\(String(format: "%.0f", out.render.duration)) 秒)"
+        phase = .done
+    }
+
+    /// 直した字幕で書き出し直す(解析・場面の選び直しはしない)。止めた・失敗したときは前の動画のまま
+    func rerenderSubtitles(_ edits: SubtitleEditList) {
+        guard canEditSubtitles, let ctx = renderContext, let old = outputURL else { return }
+        let events = edits.apply(to: subtitleBase, layout: ctx.subtitleLayout)
+        stopReason = nil
+        job += 1
+        let id = job
+        subtitleMessage = nil
+        saveMessage = nil
+        phase = .working
+        progress = 0
+        status = "字幕を直して書き出しています"
+        task = Task { [weak self] in
+            await self?.runRerender(ctx, events: events, edits: edits, old: old, job: id)
+        }
+    }
+
+    private func runRerender(_ ctx: EditPipeline.RenderContext, events: [SubtitleEvent], edits: SubtitleEditList,
+                             old: URL, job id: Int) async {
+        defer { endBackgroundTask() }
+        do {
+            let out = try await EditPipeline.rerender(ctx, subtitles: events) { [weak self] p, s in
+                Task { @MainActor in self?.setProgress(p, s, job: id) }
+            }
+            guard id == job else {
+                try? FileManager.default.removeItem(at: out.videoURL)
+                return
+            }
+            if out.videoURL != old { try? FileManager.default.removeItem(at: old) }
+            outputURL = out.videoURL
+            plan = out.plan
+            outputSize = CGSize(width: out.render.width, height: out.render.height)
+            subtitleEdits = edits
+            savedToPhotos = false
+            progress = 1
+            let changed = edits.editedCount + edits.removedCount
+            status = "字幕を直しました(\(changed) か所、\(String(format: "%.0f", out.render.duration)) 秒)"
+            phase = .done
+        } catch {
+            guard id == job else { return }
+            // 前の動画はそのまま残っている。灰色の知らせにして、できあがりの画面に戻す
+            switch stopReason {
+            case .background?:
+                subtitleMessage = "字幕の書き出し直しは、アプリが裏に回ったので止めました。前の動画のままです"
+            case .user?:
+                subtitleMessage = "字幕の書き出し直しを中止しました。前の動画のままです"
+            case nil:
+                if error is CancellationError {
+                    subtitleMessage = "字幕の書き出し直しを中止しました。前の動画のままです"
+                } else {
+                    let e = VAEError.from(error)
+                    subtitleMessage = "字幕を直した書き出しに失敗しました(\(e.localizedDescription))。前の動画のままです"
+                }
+            }
+            stopReason = nil
+            progress = 1
+            status = "できあがりました"
+            phase = .done
         }
     }
 
