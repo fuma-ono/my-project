@@ -10,6 +10,8 @@ on:
   push:
     branches:
       - "claude/video-autoedit-**"
+      # TestFlight の送信用のブランチ(video-auto-edit-ios-testflight.yml が動く)。置くのは CI を通ったコミットなので、ここでは重ねて動かさない
+      - "!claude/video-autoedit-ios-testflight"
     paths:
       - "personal-side-projects/video-auto-edit/ios/**"
       - ".github/workflows/video-auto-edit-ios.yml"

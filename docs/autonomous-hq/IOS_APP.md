@@ -1,6 +1,6 @@
 # iOS アプリ「ツムギ - AI動画まとめ」(マイルストーン4 完了)
 
-最終更新: 2026-12-19(iOS エンジニア担当、マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
+最終更新: 2026-12-19(iOS エンジニア担当。TestFlight を main なしで動かせるように変更。マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
 
 - **アプリ名(オーナー承認 2026-12-19「全部OK」)**: App Store の名前「ツムギ - AI動画まとめ」、ホーム画面の名前「ツムギ」(`CFBundleDisplayName`・`CFBundleName`)。バンドル ID は `jp.fuma.vae.aivideoedit` のまま。中の名前(`PRODUCT_NAME` = 実行ファイル・モジュール・スキーム・CI のパス)は利用者に見えないので `AIVideoEdit` のまま
 - **v1 は無料・アプリ内課金なし・日本のみ**(同じ承認)。アプリに StoreKit は無く、有料版・Pro を思わせる言葉も無い(テストで確認)。「このアプリについて」に「すべての機能を無料で使えます(アプリ内課金はありません)」と出す。配信国(日本のみ)と価格(無料)は App Store Connect で設定する(アプリのコードには無い)
@@ -74,24 +74,29 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 
 ### 1. TestFlight に送る(準備済み。秘密情報が登録されるまでは動かない)
 
-- ワークフロー: `.github/workflows/video-auto-edit-ios-testflight.yml`(**手動の実行だけ**。push・PR では動かない。`permissions: contents: read`、macos-15・Xcode 26.3・XcodeGen 2.49.1 に固定)
+- ワークフロー: `.github/workflows/video-auto-edit-ios-testflight.yml`(`permissions: contents: read`、macos-15・Xcode 26.3・XcodeGen 2.49.1 に固定、PR では動かない)。動かし方は 2 つ(2026-12-19 に変更):
+  - **push**: 専用のブランチ `claude/video-autoedit-ios-testflight` に push したとき。**main へのマージは要らない**(push のワークフローは、push したコミットの中のこのファイルで動く)。push のときは必ず「送る」(upload=true)が、最初の確認で秘密情報 4 つがそろっていなければそこで止まる(署名も送信もしない)。ブランチを消した push では動かない
+  - **手動の実行**(workflow_dispatch): main に同じ名前のファイルがあるときだけ GitHub が受け付ける。今は main に無いので使えない(入力 `upload=false` で「署名した書き出しまで」を選べるのはこちらだけ)
+  - 同時には 1 つしか動かない(concurrency の組は push と手動で共通、途中の取り消しなし)
+  - 普段の CI(`video-auto-edit-ios`)は、このブランチへの push では動かさない(置くのは CI を通ったコミットなので、重ねて動かさない)
 - 最初の手順で、リポジトリの秘密情報 `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`(.p8 の中身。base64 にしたものも可)・`APPLE_TEAM_ID` があるか・形が正しいかを `ios/ci/check_testflight_secrets.sh` で確かめ、無ければ何をどこに登録するかを出して止まる(署名も送信もしない。値はログに出さない)
 - そろっていれば: .p8 を 600 の一時ファイルに書く → Release で archive(App Store Connect API キーで自動署名、`-allowProvisioningUpdates`、チーム ID は実行時に `DEVELOPMENT_TEAM` に入れる。コミットしてあるプロジェクトは署名なしのまま) → `ios/ci/ExportOptions.plist`(method `app-store-connect`、destination `upload`、teamID は実行時に入れる)で書き出して App Store Connect に送る → 最後に必ず一時ファイルを消す
 - 開発用の自動署名の archive が失敗したとき(登録した端末が 1 台も無いと開発用のプロファイルを作れないことがある)は、署名なしで archive し直し、書き出しのときに配布用の署名をする
 - ビルド番号は `github.run_number`(同じ run のやり直しは `run_number.run_attempt`)。版は `project.yml` の `MARKETING_VERSION`(今は 0.1.0)
-- 入力 `upload`: `true`(既定)= 送る、`false` = 署名した書き出しまで(送らない)
+- 入力 `upload`(手動の実行だけ): `true`(既定)= 送る、`false` = 署名した書き出しまで(送らない)。push のときは常に送る
 - ログは成果物に上げない(xcodebuild のログにはチーム ID などが入る。失敗したときはコンソールに末尾だけ出す。コンソールでは GitHub が秘密情報を伏せる)
 - `Info.plist` の `ITSAppUsesNonExemptEncryption = NO`(独自の暗号は使っていない)は前から入っている
 - **確かめたこと**(2026-12-18、2026-12-19 にもう一度): actionlint 1.7.10(公式リリース、SHA-256 を照合)で、TestFlight と CI の両方のワークフローに指摘なし。2026-12-19 は秘密情報の確認のスクリプトを、無い・一部だけ・形が違う・正しい(偽の値)・base64・前後に空白や改行 の 6 通りで動かし、無い・一部・形違いは 1 で止まって登録の手順を出し、ほかは 0 で通ることを確認(値は表示されない)。秘密情報の確認のスクリプトを手元で、無い・一部だけ・形が違う・正しい(偽の値)・base64 の 5 通りで動かし、期待どおり止まる・通ることを確認。.p8 の一時ファイルが 600、フォルダが 700 になることを確認。**本物の秘密情報が無いので、署名・archive・送信は一度も動かしていない**
-- **GitHub の決まり**: 手動の実行(workflow_dispatch)は、同じ名前のワークフローが既定のブランチ(main)にあるときだけ受け付けられる。そのため、このファイルだけを main に足す PR を用意した(PR #24、下書き。main に iOS アプリは無いので、`ref=main` で動かしても最初の確認で止まる)。マージは PM・オーナーの判断
+- **2026-12-19 の変更の確認**: actionlint 1.7.10(公式リリース、SHA-256 を照合)で TestFlight と CI の両方のワークフローに指摘なし。秘密情報の確認のスクリプトを 6 通り(無い・一部だけ・形が違う・正しい(偽の値)・base64・前後に空白や改行)でもう一度動かし、無い・一部・形違いは 1 で止まり、ほかは 0(値はどれもログに出ない)。iOS アプリの無いコミットでは最初の確認で止まることも確認
+- **GitHub の決まり**: 手動の実行(workflow_dispatch)は、同じ名前のワークフローが既定のブランチ(main)にあるときだけ受け付けられる。前はそのためにこのファイルだけを main に足す PR #24(下書き)を用意したが、**push で動かせるようになったので PR #24 は要らない**(main へのマージをしないチームの決まりのため。PR #24 を閉じるかはオーナー・PM の判断。iOS エンジニアは触っていない)
 
 **秘密情報が登録されたら PM がすること**(オーナーが `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` を登録し、App Store Connect にバンドル ID `jp.fuma.vae.aivideoedit` のアプリ「ツムギ - AI動画まとめ」を作った後):
-1. 登録を確かめる(名前だけ。値は見えない): `gh api repos/fuma-ono/my-project/actions/secrets --jq '.secrets[].name'`(権限が足りず 403 なら、オーナーの「登録した」の返事で進め、2 の最初の確認の結果で確かめる)
-2. PR #24 を main にマージする(まだなら。GitHub は、既定のブランチ = main に同じ名前のワークフローがあるときだけ手動の実行を受け付ける。PR #24 は `.github/workflows/video-auto-edit-ios-testflight.yml` の 1 ファイルだけで、このブランチのものと同じ内容 = 2026-12-19 に diff で確認。main には iOS アプリが無いので、main で動かしても最初の確認で止まる)。main へのマージは PM・オーナーの判断
-3. まず送らずに署名だけ試す: `gh api -X POST repos/fuma-ono/my-project/actions/workflows/video-auto-edit-ios-testflight.yml/dispatches -f ref=claude/video-autoedit-ios-app -f 'inputs[upload]=false'`
-4. 結果を見る: `gh api "repos/fuma-ono/my-project/actions/runs?branch=claude/video-autoedit-ios-app&event=workflow_dispatch&per_page=3" --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.html_url)"'`、ジョブのログ `gh api repos/fuma-ono/my-project/actions/runs/{id}/jobs` → `gh api repos/fuma-ono/my-project/actions/jobs/{job_id}/logs`。最初の手順で止まったら、ログに足りない・形の違う秘密情報の名前が出る(値は出ない)
-5. 3 が成功したら、送る: 3 から `-f 'inputs[upload]=false'` を外して実行する(ビルド番号は run の番号なので、毎回新しくなる)
-6. 送れたら、App Store Connect の処理(数分〜数十分)の後、TestFlight でオーナーをテスターに入れる(内部テスターなら審査なし)。輸出の書類の質問は `ITSAppUsesNonExemptEncryption = NO` で出ない見込み。オーナーに上の「実機でしか確かめられないこと」のチェックリストを渡す
+1. 登録を確かめる(名前だけ。値は見えない): `gh api repos/fuma-ono/my-project/actions/secrets --jq '.secrets[].name'` で `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` の 4 つがあること(権限が足りず 403 なら、オーナーの「登録した」の返事で進め、3 の最初の確認の結果で確かめる)。そろっていなければ 2 をしない(しても最初の確認で止まるだけで害は無いが、run の番号が 1 つ進む)
+2. 送る: `git push origin claude/video-autoedit-ios-app:claude/video-autoedit-ios-testflight`(CI を通ったコミットを専用のブランチに置く。これで `video-auto-edit-ios-testflight` が動き、署名して App Store Connect に送る。2 回目からも同じコマンド。同じコミットをもう一度 push しても何も起きないので、同じコミットを送り直すときは GitHub の run の画面の Re-run(ビルド番号に `.2` などが付く)。claude/video-autoedit-ios-app を書き換えた後で push が non-fast-forward で断られたら、`--force` を付けてよい(このブランチは送信の合図にだけ使い、ほかの人の作業は無い。main・master への強制 push は決してしない))
+3. 動きを見る: `gh api "repos/fuma-ono/my-project/actions/runs?branch=claude/video-autoedit-ios-testflight&event=push&per_page=3" --jq '.workflow_runs[] | "\(.id) \(.name) \(.status) \(.conclusion) \(.html_url)"'`(`video-auto-edit-ios-testflight` の run)、ジョブのログ `gh api repos/fuma-ono/my-project/actions/runs/{id}/jobs` → `gh api repos/fuma-ono/my-project/actions/jobs/{job_id}/logs`。最初の手順で止まったら、ログに足りない・形の違う秘密情報の名前が出る(値は出ない)。成功すると run の Summary に「TestFlight に送りました: 版 0.1.0(ビルド N)」。archive が失敗したら、ログの末尾(`Show log tails on failure`)を iOS エンジニアに渡す
+4. PR #24(main に TestFlight のワークフローを足す下書き)は要らなくなった。PM・iOS エンジニアは触らない(閉じるかはオーナーの判断)
+5. (送らずに署名だけ試すのは、手動の実行が使えるとき = main にこのファイルがあるときだけ。今は 2 でそのまま送る)
+6. 送れたら、App Store Connect の処理(数分〜数十分)の後、TestFlight でオーナーを内部テスターに入れる(内部テスターなら審査なし)。輸出の書類の質問は `ITSAppUsesNonExemptEncryption = NO` で出ない見込み。オーナーに上の「実機でしか確かめられないこと」のチェックリストを渡す
 
 参考(他の事業のファイルは読んだだけ): 同じリポジトリの FX Event Analyzer には、手動の証明書・プロファイルで TestFlight に送るワークフローがあり、2026-11-26 に成功している。Apple Developer の登録・API キーはすでにある可能性が高い。そちらの秘密情報(`FX_*`)は使っていない。
 
@@ -166,7 +171,7 @@ xcodebuild -project AIVideoEdit.xcodeproj -scheme AIVideoEdit \
 
 ## CI の状況
 
-- ワークフロー: `video-auto-edit-ios`(push は `claude/video-autoedit-**` で iOS のファイルが変わったとき、PR、手動実行)。`permissions: contents: read`、秘密情報・署名・TestFlight は使わない
+- ワークフロー: `video-auto-edit-ios`(push は `claude/video-autoedit-**` で iOS のファイルが変わったとき。ただし TestFlight の送信用の `claude/video-autoedit-ios-testflight` は除く。PR、手動実行)。`permissions: contents: read`、秘密情報・署名・TestFlight は使わない
 - CI の Xcode: **26.3 に固定**(17C529)、iOS シミュレーター SDK 26.2。XcodeGen は **2.49.1 に固定**(公式リリースの xcodegen.zip、SHA-256 を照合。取れないときだけ Homebrew にし、版が違えば止める)
 - 実機向けのビルド: `-destination 'generic/platform=iOS'`・`CODE_SIGNING_ALLOWED=NO` でビルドだけ(署名なし。テストはシミュレーター)
 - 並行処理の検査: `SWIFT_STRICT_CONCURRENCY=complete`(Swift 5 のモードなので警告)。CI の「Concurrency warnings」で一覧を出す

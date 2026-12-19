@@ -1,15 +1,22 @@
 name: video-auto-edit-ios-testflight
 
 # 動画自動編集AI(VAE)の iOS アプリを、署名して TestFlight(App Store Connect)に送る。
-# - 手動の実行(workflow_dispatch)だけ。push・PR では動かない
+# 動かし方は 2 つ(PR では動かない):
+# - push: 専用のブランチ claude/video-autoedit-ios-testflight に push したとき(main へのマージは要らない)。
+#   PM が `git push origin claude/video-autoedit-ios-app:claude/video-autoedit-ios-testflight` で、送りたいコミットを置く。
+#   push のときは必ず「送る」(upload=true)。ただし最初の確認で秘密情報 4 つがそろっていなければ、そこで止まる
+#   (署名も送信もしない)。ブランチを消した push では動かない
+# - workflow_dispatch(手動): GitHub は、同じ名前のファイルが既定のブランチ(main)にあるときだけ受け付ける。
+#   main に置いた後は、入力 upload=false で「署名した書き出しまで(送らない)」も選べる
 # - Owner がリポジトリの秘密情報 ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8 / APPLE_TEAM_ID を登録するまでは、
 #   最初の確認で止まる(署名も送信もしない)
 # - コミットしてあるプロジェクトは署名なしのまま。チーム ID は実行時に秘密情報から入れる
 # - ビルド番号は github.run_number(同じ run をやり直したときは .run_attempt を付けて重ならないようにする)
 # 実行のしかた: docs/autonomous-hq/IOS_APP.md の「TestFlight に送る」
-# 注意: GitHub は workflow_dispatch を、同じ名前のファイルが既定のブランチ(main)にあるときだけ受け付ける。
-#       main に置いた後は、ref に指定したブランチのこのファイルとコードで動く
 on:
+  push:
+    branches:
+      - "claude/video-autoedit-ios-testflight"
   workflow_dispatch:
     inputs:
       upload:
@@ -25,7 +32,7 @@ env:
   XCODEGEN_VERSION: "2.49.1"
   XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
 
-# 同時に 2 つ送らない(取り消しもしない。送信の途中で止めない)
+# 同時に 2 つ送らない(push と手動の実行も同じ組。取り消しもしない。送信の途中で止めない)
 concurrency:
   group: video-auto-edit-ios-testflight
   cancel-in-progress: false
@@ -35,6 +42,11 @@ jobs:
     name: Archive and upload to TestFlight
     runs-on: macos-15
     timeout-minutes: 90
+    # ブランチを消した push では動かさない
+    if: github.event_name != 'push' || github.event.deleted != true
+    env:
+      # push のときは必ず送る。手動の実行のときは入力 upload に従う
+      UPLOAD: ${{ github.event_name == 'push' || inputs.upload }}
     defaults:
       run:
         working-directory: personal-side-projects/video-auto-edit/ios
@@ -53,7 +65,7 @@ jobs:
         run: |
           CHECK=personal-side-projects/video-auto-edit/ios/ci/check_testflight_secrets.sh
           if [ ! -x "$CHECK" ]; then
-            echo "::error::このブランチには iOS アプリがありません。ref に claude/video-autoedit-ios-app(またはそれを取り込んだブランチ)を指定して実行してください"
+            echo "::error::このコミットには iOS アプリがありません。claude/video-autoedit-ios-app(またはそれを取り込んだブランチ)のコミットを claude/video-autoedit-ios-testflight に push するか、手動の実行の ref に指定してください"
             exit 1
           fi
           "$CHECK"
@@ -161,7 +173,6 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           KEY_PATH: ${{ steps.key.outputs.path }}
-          UPLOAD: ${{ inputs.upload }}
         run: |
           set -o pipefail
           # 登録した値の前後の空白・改行を取り除く
@@ -192,7 +203,6 @@ jobs:
       - name: Summary
         if: success()
         env:
-          UPLOAD: ${{ inputs.upload }}
           BUILD_NUMBER: ${{ steps.version.outputs.build }}
           MARKETING: ${{ steps.version.outputs.marketing }}
         run: |
