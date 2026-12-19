@@ -1,6 +1,9 @@
-# iOS アプリ「AI動画自動編集」(マイルストーン4)
+# iOS アプリ「ツムギ - AI動画まとめ」(マイルストーン4 完了)
 
-最終更新: 2026-12-18(iOS エンジニア担当、マイルストーン4: TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
+最終更新: 2026-12-19(iOS エンジニア担当、マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
+
+- **アプリ名(オーナー承認 2026-12-19「全部OK」)**: App Store の名前「ツムギ - AI動画まとめ」、ホーム画面の名前「ツムギ」(`CFBundleDisplayName`・`CFBundleName`)。バンドル ID は `jp.fuma.vae.aivideoedit` のまま。中の名前(`PRODUCT_NAME` = 実行ファイル・モジュール・スキーム・CI のパス)は利用者に見えないので `AIVideoEdit` のまま
+- **v1 は無料・アプリ内課金なし・日本のみ**(同じ承認)。アプリに StoreKit は無く、有料版・Pro を思わせる言葉も無い(テストで確認)。「このアプリについて」に「すべての機能を無料で使えます(アプリ内課金はありません)」と出す。配信国(日本のみ)と価格(無料)は App Store Connect で設定する(アプリのコードには無い)
 
 iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本語 UI)。
 **すべて端末の中で処理する**(動画を外部に送らない。有料 API・外部サービスは使わない)。
@@ -79,14 +82,16 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - 入力 `upload`: `true`(既定)= 送る、`false` = 署名した書き出しまで(送らない)
 - ログは成果物に上げない(xcodebuild のログにはチーム ID などが入る。失敗したときはコンソールに末尾だけ出す。コンソールでは GitHub が秘密情報を伏せる)
 - `Info.plist` の `ITSAppUsesNonExemptEncryption = NO`(独自の暗号は使っていない)は前から入っている
-- **確かめたこと**: actionlint 1.7.10(公式リリース、SHA-256 を照合)で指摘なし。秘密情報の確認のスクリプトを手元で、無い・一部だけ・形が違う・正しい(偽の値)・base64 の 5 通りで動かし、期待どおり止まる・通ることを確認。.p8 の一時ファイルが 600、フォルダが 700 になることを確認。**本物の秘密情報が無いので、署名・archive・送信は一度も動かしていない**
+- **確かめたこと**(2026-12-18、2026-12-19 にもう一度): actionlint 1.7.10(公式リリース、SHA-256 を照合)で、TestFlight と CI の両方のワークフローに指摘なし。2026-12-19 は秘密情報の確認のスクリプトを、無い・一部だけ・形が違う・正しい(偽の値)・base64・前後に空白や改行 の 6 通りで動かし、無い・一部・形違いは 1 で止まって登録の手順を出し、ほかは 0 で通ることを確認(値は表示されない)。秘密情報の確認のスクリプトを手元で、無い・一部だけ・形が違う・正しい(偽の値)・base64 の 5 通りで動かし、期待どおり止まる・通ることを確認。.p8 の一時ファイルが 600、フォルダが 700 になることを確認。**本物の秘密情報が無いので、署名・archive・送信は一度も動かしていない**
 - **GitHub の決まり**: 手動の実行(workflow_dispatch)は、同じ名前のワークフローが既定のブランチ(main)にあるときだけ受け付けられる。そのため、このファイルだけを main に足す PR を用意した(PR #24、下書き。main に iOS アプリは無いので、`ref=main` で動かしても最初の確認で止まる)。マージは PM・オーナーの判断
 
-**秘密情報が登録されたら PM がすること**:
-1. PR #24 を main にマージする(まだなら)
-2. 実行する: `gh api -X POST repos/fuma-ono/my-project/actions/workflows/video-auto-edit-ios-testflight.yml/dispatches -f ref=claude/video-autoedit-ios-app`(送らずに署名だけ試すなら `-f 'inputs[upload]=false'` を足す)
-3. 結果を見る: `gh api "repos/fuma-ono/my-project/actions/runs?branch=claude/video-autoedit-ios-app&event=workflow_dispatch&per_page=3"`
-4. 送れたら、App Store Connect の処理(数分〜数十分)の後、TestFlight でオーナーをテスターに入れる(内部テスターなら審査なし)。輸出の書類の質問は `ITSAppUsesNonExemptEncryption = NO` で出ない見込み
+**秘密情報が登録されたら PM がすること**(オーナーが `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` を登録し、App Store Connect にバンドル ID `jp.fuma.vae.aivideoedit` のアプリ「ツムギ - AI動画まとめ」を作った後):
+1. 登録を確かめる(名前だけ。値は見えない): `gh api repos/fuma-ono/my-project/actions/secrets --jq '.secrets[].name'`(権限が足りず 403 なら、オーナーの「登録した」の返事で進め、2 の最初の確認の結果で確かめる)
+2. PR #24 を main にマージする(まだなら。GitHub は、既定のブランチ = main に同じ名前のワークフローがあるときだけ手動の実行を受け付ける。PR #24 は `.github/workflows/video-auto-edit-ios-testflight.yml` の 1 ファイルだけで、このブランチのものと同じ内容 = 2026-12-19 に diff で確認。main には iOS アプリが無いので、main で動かしても最初の確認で止まる)。main へのマージは PM・オーナーの判断
+3. まず送らずに署名だけ試す: `gh api -X POST repos/fuma-ono/my-project/actions/workflows/video-auto-edit-ios-testflight.yml/dispatches -f ref=claude/video-autoedit-ios-app -f 'inputs[upload]=false'`
+4. 結果を見る: `gh api "repos/fuma-ono/my-project/actions/runs?branch=claude/video-autoedit-ios-app&event=workflow_dispatch&per_page=3" --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.html_url)"'`、ジョブのログ `gh api repos/fuma-ono/my-project/actions/runs/{id}/jobs` → `gh api repos/fuma-ono/my-project/actions/jobs/{job_id}/logs`。最初の手順で止まったら、ログに足りない・形の違う秘密情報の名前が出る(値は出ない)
+5. 3 が成功したら、送る: 3 から `-f 'inputs[upload]=false'` を外して実行する(ビルド番号は run の番号なので、毎回新しくなる)
+6. 送れたら、App Store Connect の処理(数分〜数十分)の後、TestFlight でオーナーをテスターに入れる(内部テスターなら審査なし)。輸出の書類の質問は `ITSAppUsesNonExemptEncryption = NO` で出ない見込み。オーナーに上の「実機でしか確かめられないこと」のチェックリストを渡す
 
 参考(他の事業のファイルは読んだだけ): 同じリポジトリの FX Event Analyzer には、手動の証明書・プロファイルで TestFlight に送るワークフローがあり、2026-11-26 に成功している。Apple Developer の登録・API キーはすでにある可能性が高い。そちらの秘密情報(`FX_*`)は使っていない。
 
@@ -101,9 +106,12 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 
 ### 3. 字幕・タイトルの見た目(システムのフォントだけ)
 
-- 縁取りの角を丸くした(既定のとがった角では、A・V・ツなどの角から縁取りが長く飛び出す)
-- 縁取りの外に、少し下へずらしたやわらかい影(ぼかしは縁取りの太さの 1.2 倍、濃さ 0.6)。明るく細かい背景の上でも文字のまとまりが見える。文字の位置は前と同じ
-- 画素のテスト(`AppTests/TextStyleTests`): 字幕(54・36 ポイント)とタイトル(Vlog・シネマ)で、白い文字の周りを暗い縁取りが途切れず囲む(97% 以上)、縁取りの飛び出しが太さ + 3 画素以内、白・黒・黄色・明るい空・灰色・白黒の細かい模様の背景に重ねたとき、文字と縁取りのコントラスト比が 7 以上、縁取りの外の影がある、字幕の下端が下から 8% のまま
+- 文字(白)を 1 回だけ描き、**縁取りと影は画素で作る**(`TextRenderer.image`、2026-12-19 に作り直し):
+  - 縁取り = 文字の形を、どの向きにも同じ距離だけ太らせたもの(厳密なユークリッド距離 = Felzenszwalb & Huttenlocher の距離の変換。文字の中の画素の中心から 太さ + 1.5 画素、端の 1 画素はなめらか)。角は丸く、途切れず、とがって飛び出さない。字の大きさの違う部分(Vlog のタイトルの小さい曜日「SUN」)も同じ太さ
+  - 影 = 縁取りの形をガウスでぼかし(標準偏差 = 影の大きさの半分、影の大きさ = 縁取りの太さの 1.2 倍)、少し下へずらしたもの(濃さ 0.75)。明るく細かい背景の上でも文字のまとまりが見える。文字の位置は前と同じ
+  - 前の形(UIKit の `strokeWidth` の縁取り + `NSShadow`)は、縁取りの太さが字の大きさごとの割合で決まり(小さい「SUN」の縁取りが細い)、角のつなぎ方も描き方まかせで、CI で縁取りの途切れ・薄い影が出た(下の「これまでの失敗と対処(マイルストーン4)」)ので使わない
+- 画素のテスト(`AppTests/TextStyleTests`): 字幕(54・36 ポイント)とタイトル(Vlog・シネマ)で、白い文字の周りを暗い縁取りが途切れず囲む(97% 以上)、縁取りの飛び出しが太さ + 3 画素以内、白・黒・黄色・明るい空・灰色・白黒の細かい模様の背景に重ねたとき、文字と縁取りのコントラスト比が 7 以上、縁取りの外の影がある(白地での明るさ 0.85 未満)、字幕の下端が下から 8% のまま。距離の変換を総当たりと比べるテスト(60 通り)。**基準は前と同じ**(作り直しで基準を緩めていない)
+- CI の結果(be8828c): 縁取りの途切れの無さ 字幕 54 = 1.000・字幕 36 = 1.000・Vlog = 1.000・シネマ = 0.988、飛び出し 太さ + 1〜2 画素、白地の影の明るさ 0.73〜0.76、コントラスト比の最小 13.8(シネマ・白地)
 
 ### 4. App Store のスクリーンショット
 
@@ -162,6 +170,12 @@ xcodebuild -project AIVideoEdit.xcodeproj -scheme AIVideoEdit \
 - CI の Xcode: **26.3 に固定**(17C529)、iOS シミュレーター SDK 26.2。XcodeGen は **2.49.1 に固定**(公式リリースの xcodegen.zip、SHA-256 を照合。取れないときだけ Homebrew にし、版が違えば止める)
 - 実機向けのビルド: `-destination 'generic/platform=iOS'`・`CODE_SIGNING_ALLOWED=NO` でビルドだけ(署名なし。テストはシミュレーター)
 - 並行処理の検査: `SWIFT_STRICT_CONCURRENCY=complete`(Swift 5 のモードなので警告)。CI の「Concurrency warnings」で一覧を出す
+- **マイルストーン4の結果**: コミット be8828c、run https://github.com/fuma-ono/my-project/actions/runs/50422233474 (push)と https://github.com/fuma-ono/my-project/actions/runs/50422240044 (PR)、どちらもすべて成功。CI のログで確認:
+  - VAECore: `swift test` **72 件実行、失敗 0**(マイルストーン3は 64 件。字幕を直す一覧の 8 件を追加)
+  - App: `** BUILD SUCCEEDED **`、`** TEST SUCCEEDED **`、**39 件実行、うち 2 件スキップ、失敗 0**(push 約 1289 秒・PR 約 1510 秒)。スキップ 2 件はマイルストーン2から同じ(端末内の日本語音声認識のモデルが無い、シミュレーターの特徴量が画像の違いを表さない)。マイルストーン4で足した 8 件(字幕を直して書き出し直す・中止で前の動画が残る・字幕の行分けが画面に合う、文字の見た目 4 件、アプリ名と課金の言葉)はすべて通った
+  - 実機向け(`generic/platform=iOS`、署名なし)のビルド: `** BUILD SUCCEEDED **`
+  - スクリーンショット(push の run の `screenshots` ジョブ): 成功。成果物 `aivideoedit-appstore-screenshots`(約 3.0 MB、30 日)に iPhone 6.9 インチ 1320×2868 と iPad 13 インチ 2064×2752 を 4 枚ずつ(01 最初の画面・02 処理中・03 できあがり・04 このアプリについて)。大きさは CI の `sips` で確認。**画像の中身は人の目で見ていない**(この開発環境から成果物を開けない)ので、提出の前に PM かオーナーが成果物を開いて確かめる
+  - 並行処理の警告: アプリ本体 0。テストの `TextStyleTests.backgrounds` の 1 件は次のコミットで直した(残りはシミュレーター向けの `usesCPUOnly` の非推奨 3 か所)
 - マイルストーン3の結果: コミット d0314fd、run https://github.com/fuma-ono/my-project/actions/runs/50388718633 (PR のイベント)、すべて成功。CI のログで確認:
   - VAECore: `swift test` **64 件実行、失敗 0**(マイルストーン2は 52 件。Q-28・Q-30・Q-31 の字幕の規則と音のミックスの 12 件を追加)
   - App: `** BUILD SUCCEEDED **`、`** TEST SUCCEEDED **`、**31 件実行、うち 2 件スキップ、失敗 0**(約 1162 秒)。スキップ 2 件はマイルストーン2と同じ(端末内の日本語音声認識のモデルが無い、シミュレーターの特徴量が画像の違いを表さない)
@@ -185,6 +199,10 @@ xcodebuild -project AIVideoEdit.xcodeproj -scheme AIVideoEdit \
 - これまでの失敗と対処(マイルストーン3):
   - テストの合成動画のファイルに `@testable import AIVideoEdit` が無く、アプリの `WriterParts` が見えなかった(コンパイルエラー、7d73464) → import を追加
   - 合成の工夫の速さ: 最初の測定(4bb8eaf、1 回ずつ)は「前の形 33.8 秒・速い形 63.0 秒」。順番の影響を除くため交互に 2 回ずつにした測定(63d88d9)でも「工夫なし 40.2 秒・文字 + 色を 1 回 46.9 秒・+ ぼかしの縮小 42.3 秒」で、**速くならなかった**。CI のシミュレーターは Core Image を CPU で描くので、重い所は別(H.264 の書き出し・元の動画の読み出し・CPU での描画そのもの)と考えられる。結果の変わらない「文字の無い範囲を飛ばす」だけを既定にし、ほかの 2 つは選べる形で残した(実機の GPU で測ってから決める)
+
+- これまでの失敗と対処(マイルストーン4):
+  - タイトルの位置の補正の変数名がぶつかった(コンパイルエラー) → 70457ce で直した
+  - 70457ce の CI(https://github.com/fuma-ono/my-project/actions/runs/50403035473 ・ https://github.com/fuma-ono/my-project/actions/runs/50403044377 )で `TextStyleTests` の 2 件が失敗(8 か所): 縁取りの途切れ(字幕 54 = 0.964、Vlog タイトル = 0.862、シネマ = 0.935。基準 0.97 以上)、Vlog タイトルの白地のコントラスト比 6.8(基準 7 以上)、影が薄い(白地の明るさ 0.86〜0.87。基準 0.85 未満)。原因: UIKit の縁取り(`strokeWidth`)は字の大きさに対する割合なので、同じ行の小さい「SUN」の縁取りが細かった。角のつなぎ方も描き方まかせで、尖った角の外が欠けた。`NSShadow` のぼかしは中身が決まっておらず薄かった → 縁取りと影を画素で作る形に作り直した(上の 3.)。テストの基準は変えていない。直したコミット be8828c で両方の run が成功
 
 ## 分かっている課題
 
@@ -230,13 +248,13 @@ CI のシミュレーターでは確かめられないもの。TestFlight で入
 1. 秘密情報が登録されたら TestFlight に送る(上の「PM がすること」)。上のチェックリストの結果での修正(特に 4・7・12・13・14)
 2. 字幕を直す画面の実機での使い勝手(キーボード、長い一覧)。字幕の時刻の調整(今は文字と削除だけ)
 3. 書き出しのさらなる高速化(実機の測定を見て。シミュレーターは CPU だけで描くため、実機の GPU での速さとは違う)
-4. StoreKit(課金は後で。有料サービスの契約・課金はオーナーの承認が必要)
+4. v1 は無料・アプリ内課金なし(オーナー承認 2026-12-19)。課金を入れるかは v1 の後にオーナーが決める(StoreKit・有料の機能は、オーナーの承認なしには入れない)
 5. スクリーンショットに字幕の入った場面を入れる(サンプル動画には会話が無い。合成の声 + 端末内の認識はシミュレーターで使えない)
 
 ## オーナーにしかできないこと(リリースに必要)
 
 - Apple Developer Program への登録(有料、年額)
-- 署名のチームの設定と、バンドル ID の登録(今は仮の `jp.fuma.vae.aivideoedit`)
+- 署名のチームの設定と、バンドル ID `jp.fuma.vae.aivideoedit` の登録。App Store Connect のアプリの作成(名前「ツムギ - AI動画まとめ」、主言語 日本語、価格 無料、配信国 日本のみ)
 - App Store Connect API キーを作り、リポジトリの秘密情報 `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` を登録する(release/OWNER_ACTIONS.md の ①-3)
 - 実機での動作確認(上のチェックリスト)、完成動画の音を聴いての確認
 - プライバシーポリシーを公開する場所(URL)を決める(アプリの「このアプリについて」と App Store の掲載情報の両方に必要)

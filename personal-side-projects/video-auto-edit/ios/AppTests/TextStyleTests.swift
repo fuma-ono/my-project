@@ -84,7 +84,7 @@ final class TextStyleTests: XCTestCase {
                 Double(p.bytes[i * 4 + 2]) / 255 + bg.2 * (1 - a))
     }
 
-    static let backgrounds: [(String, (Int, Int) -> (Double, Double, Double))] = [
+    static let backgrounds: [(String, @Sendable (Int, Int) -> (Double, Double, Double))] = [
         ("白", { _, _ in (1, 1, 1) }),
         ("黒", { _, _ in (0, 0, 0) }),
         ("黄色", { _, _ in (1, 0.88, 0) }),
