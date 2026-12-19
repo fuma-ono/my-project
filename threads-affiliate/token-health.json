@@ -1,6 +1,6 @@
 {
   "ok": false,
-  "checked_at": "2026-12-19T19:50:19.351789+00:00",
-  "error": "HTTP 400 Bad Request: {\"error\":{\"message\":\"Error validating access token: Session key is malformed because of invalid user id.\",\"code\":190,\"type\":\"OAuthException\",\"error_subcode\":0,\"fbtrace_id\":\"AcwubFsJv8bCEGXXEfBs987\"}}",
+  "checked_at": "2026-12-19T23:02:27.448455+00:00",
+  "error": "HTTP 400 Bad Request: {\"error\":{\"message\":\"Error validating access token: Session key is malformed because of invalid user id.\",\"code\":190,\"type\":\"OAuthException\",\"error_subcode\":0,\"fbtrace_id\":\"AMZg4B8O4JJ7r7EXvrcc4r2\"}}",
   "notified": true
 }
