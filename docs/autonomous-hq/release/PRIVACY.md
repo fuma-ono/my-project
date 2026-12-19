@@ -85,6 +85,8 @@ Apple の説明(出典 2): `PHPickerViewController`(SwiftUI では PhotosPicker)
 iOS 担当への申し送り: 上の API を使うコードを足したら、同じ変更でマニフェストにも足す。レビューでは `grep -rn "UserDefaults\|AppStorage\|attributesOfItem\|systemUptime\|volumeAvailableCapacity"` で確かめる。
 
 ## 4. プライバシーポリシー(案。無料のページに置く。公開は Owner の承認の後)
+> **2026-12-19**: 初版の最終の下書きは `pages/privacy-policy.md`(と同じ内容の `.html`)に移した。下の文は経緯のための元の案で、提出・公開には `pages/` の方を使う。
+
 `[ ]` は公開前に埋める。**個人の氏名や個人のメールアドレスを書かない**ことを勧める(問い合わせ専用のアドレスを用意する。`OWNER_ACTIONS.md`)。
 
 ---
