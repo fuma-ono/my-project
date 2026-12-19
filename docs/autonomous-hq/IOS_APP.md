@@ -184,6 +184,7 @@ xcodebuild -project AIVideoEdit.xcodeproj -scheme AIVideoEdit \
 - CI の Xcode: **26.3 に固定**(17C529)、iOS シミュレーター SDK 26.2。XcodeGen は **2.49.1 に固定**(公式リリースの xcodegen.zip、SHA-256 を照合。取れないときだけ Homebrew にし、版が違えば止める)
 - 実機向けのビルド: `-destination 'generic/platform=iOS'`・`CODE_SIGNING_ALLOWED=NO` でビルドだけ(署名なし。テストはシミュレーター)
 - 並行処理の検査: `SWIFT_STRICT_CONCURRENCY=complete`(Swift 5 のモードなので警告)。CI の「Concurrency warnings」で一覧を出す
+- **Q-32 の移植の結果**(2026-12-19): コミット 52f24d2、run https://github.com/fuma-ono/my-project/actions/runs/50451251313 (push)と https://github.com/fuma-ono/my-project/actions/runs/50451255033 (PR)、どちらもすべて成功。CI のログで確認: VAECore `swift test` **80 件実行、うち 1 件スキップ、失敗 0**(72 件 + `LinebreakRulesTests` 8 件。スキップはエンジンの規則ファイルがこのブランチにまだ無いための `testBundledRulesMatchEngineFileWhenPresent`)。App `** BUILD SUCCEEDED **`・`** TEST SUCCEEDED **`、39 件実行・2 件スキップ(前と同じ 2 件)・失敗 0。実機向けのビルド `** BUILD SUCCEEDED **`。push の run のスクリーンショットのジョブも成功
 - **マイルストーン4の結果**: コミット be8828c、run https://github.com/fuma-ono/my-project/actions/runs/50422233474 (push)と https://github.com/fuma-ono/my-project/actions/runs/50422240044 (PR)、どちらもすべて成功。CI のログで確認:
   - VAECore: `swift test` **72 件実行、失敗 0**(マイルストーン3は 64 件。字幕を直す一覧の 8 件を追加)
   - App: `** BUILD SUCCEEDED **`、`** TEST SUCCEEDED **`、**39 件実行、うち 2 件スキップ、失敗 0**(push 約 1289 秒・PR 約 1510 秒)。スキップ 2 件はマイルストーン2から同じ(端末内の日本語音声認識のモデルが無い、シミュレーターの特徴量が画像の違いを表さない)。マイルストーン4で足した 8 件(字幕を直して書き出し直す・中止で前の動画が残る・字幕の行分けが画面に合う、文字の見た目 4 件、アプリ名と課金の言葉)はすべて通った
