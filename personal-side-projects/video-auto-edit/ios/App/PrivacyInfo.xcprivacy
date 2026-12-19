@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  プライバシーマニフェスト(docs/autonomous-hq/release/PRIVACY.md の方針)。
+  トラッキングなし・収集するデータなし(動画・音声・編集結果は端末の中だけで処理し、アプリは通信しない)。
+  理由が必要な API(UserDefaults・ファイルの日時・空き容量・起動からの時間)は、今のコードでは使っていないため書かない。
+  使うようになったら NSPrivacyAccessedAPITypes に理由のコードを足す(例: UserDefaults は CA92.1)。
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array/>
+</dict>
+</plist>
