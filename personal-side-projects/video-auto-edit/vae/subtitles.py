@@ -3,12 +3,14 @@
 1. 文の区切り: 「。」「？」「！」と半角「?」「!」で必ず区切る(P10)
 2. 1回に表示する量: 最大2行。入りきらない文は意味の切れ目で複数回の表示に分ける(P9)
 3. 改行位置: BudouX の文節境界を候補にし、読点の直後を優先。
-   数字・年月日・時刻・英単語の内側では区切らない(P8)
+   数字・年月日・時刻・英単語の内側では区切らない(P8)。ひらがなの語の内側(BudouX の誤り)は vae/rules/linebreak_rules.json の規則で避ける(Q-32)
 4. はみ出し: IPAゴシック(太字・縁取り込み)の実寸で1行の幅を測り、画面幅から左右余白を引いた幅に収める
 5. 表示時間: 0.8秒未満の表示は隣とまとめるか、前後の空き時間に延ばす。次の表示と重ねない。
    短い空白(0.3秒未満)で表示が途切れてちらつかないよう、次の表示まで延ばす
 """
+import json
 import re
+from pathlib import Path
 
 import budoux
 
@@ -102,25 +104,94 @@ def inner_breaks(ph):
     return out
 
 
+# 分けてはいけない位置の規則(Q-32)。iOS 版と同じファイルを使う(ENGINE_PORTING_SPEC.md §9)
+LINEBREAK_RULES = json.loads((Path(__file__).parent / "rules" / "linebreak_rules.json").read_text(encoding="utf-8"))
+NO_LINE_START = set(LINEBREAK_RULES["no_line_start"])
+SINGLE_ATTACH_PREV = set(LINEBREAK_RULES["single_kana_attach_previous"])
+NO_BREAK_WORDS = [re.compile(w) for w in LINEBREAK_RULES["words"]]
+
+
+def no_break_spans(text):
+    """分けてはいけない範囲(重なる範囲はまとめる)。この範囲の内側の区切りは範囲の頭へ寄せる(Q-32)
+    1. `words` のひらがなの語・語幹(「あそび」「おしたり」「かんがえ」): BudouX が辞書無しで分ける「あ/そびに」「いいな/おしたり」
+    2. `no_line_start` の文字(小さい仮名・ー・ん)の前: 行の頭に来ない(「じ/ゅんび」)"""
+    spans = []
+    for rx in NO_BREAK_WORDS:
+        spans += [(m.start(), m.end()) for m in rx.finditer(text) if m.end() - m.start() > 1]
+    spans += [(i - 1, i + 1) for i in range(1, len(text)) if text[i] in NO_LINE_START]
+    merged = []
+    for a, b in sorted(spans):
+        if merged and a < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def shift_out_of_words(p, spans):
+    """区切り p が分けてはいけない範囲の内側なら、範囲の頭へ寄せる(頭が文の先頭なら None = 区切りを捨てる)"""
+    for a, b in spans:
+        if a < p < b:
+            return a if a > 0 else None
+    return p
+
+
+def phrase_bounds(text):
+    """文節の境目(BudouX)を、ひらがなの規則で直したもの(Q-32)
+    1. ひらがな 1 文字だけの文節: 助詞(`single_kana_attach_previous`)なら前の文節に付ける(「反響音で/も/うまく」→「反響音でも/うまく」)。
+       それ以外(または文の頭)で次の文節がひらがなで始まるなら次に付ける(「あ/そびに」→「あそびに」、「は/い/堂川」→「はい/堂川」)
+    2. 分けてはいけない範囲の内側の境目は範囲の頭へ寄せる(「こうえんであ/そんで」→「こうえんで/あそんで」)"""
+    phs = BUDOUX.parse(text)
+    bounds, pos = [], 0
+    for ph in phs[:-1]:
+        pos += len(ph)
+        bounds.append(pos)
+    drop = set()
+    for k, ph in enumerate(phs):
+        if len(ph) != 1 or not HIRA.match(ph):
+            continue
+        prev_ok = k > 0 and phs[k - 1][-1] not in "、。,，?？!！"
+        if ph in SINGLE_ATTACH_PREV and prev_ok:
+            drop.add(k - 1)                       # 前の文節との境目を消す
+        elif k < len(phs) - 1 and HIRA.match(phs[k + 1][0]):
+            drop.add(k)                           # 次の文節との境目を消す
+    spans = no_break_spans(text)
+    out = []
+    for k, p in enumerate(bounds):
+        if k in drop:
+            continue
+        p = shift_out_of_words(p, spans)
+        if p is not None and p not in out:
+            out.append(p)
+    return sorted(out), spans
+
+
 def allowed_breaks(text):
     """改行・分割してよい位置(文字の間の位置)と、読点直後かどうか"""
     spans = protected_spans(text)
     inside = lambda p: any(a < p < b for a, b in spans)
-    pos, out = 0, []
-    phs = BUDOUX.parse(text)
-    for k, ph in enumerate(phs):
-        cand = [pos + q for q in inner_breaks(ph)] if len(ph) >= LONG_PHRASE else []
-        pos += len(ph)
-        if k < len(phs) - 1:
-            cand.append(pos)
+    bounds, nb_spans = phrase_bounds(text)
+    out = []
+    starts = [0] + bounds
+    ends = bounds + [len(text)]
+    for k, (s, e) in enumerate(zip(starts, ends)):
+        ph = text[s:e]
+        cand = [s + q for q in inner_breaks(ph)] if len(ph) >= LONG_PHRASE else []
+        if k < len(ends) - 1:
+            cand.append(e)
         for p in cand:
+            p = shift_out_of_words(p, nb_spans)
+            if p is None:
+                continue
             if text[p - 1] == "と" and text[p:p + 2] in ("いう", "いっ", "言う", "言っ") and p > 1:
                 p -= 1                                   # 「かどうかと/いう」→「かどうか/という」(引用の「という」を分けない)
             if not inside(p) and p not in [q for q, _ in out]:
                 out.append((p, text[p - 1] in "、,，"))
     out.sort()
-    if not out:  # 文節境界が無い長い語などは、保護範囲の外の任意の位置
-        out = [(p, False) for p in range(1, len(text)) if not inside(p)]
+    if not out:  # 文節境界が無い長い語などは、保護範囲の外の任意の位置(分けてはいけない範囲の内側も避ける)
+        out = [(p, False) for p in range(1, len(text)) if not inside(p) and shift_out_of_words(p, nb_spans) == p]
+        if not out:
+            out = [(p, False) for p in range(1, len(text)) if not inside(p)]
     return out
 
 
