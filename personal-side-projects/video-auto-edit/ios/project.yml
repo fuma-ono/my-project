@@ -34,7 +34,9 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: AI動画自動編集
+        # アプリの名前(ホーム画面の下に出る名前)。App Store の名前は「ツムギ - AI動画まとめ」(App Store Connect で設定する。オーナー承認 2026-12-19)
+        CFBundleDisplayName: ツムギ
+        CFBundleName: ツムギ
         CFBundleDevelopmentRegion: ja
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
@@ -59,6 +61,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.fuma.vae.aivideoedit
+        # 中の名前(実行ファイル・モジュール = テストの @testable import・CI のパス)。利用者には見えないので英数字のまま
         PRODUCT_NAME: AIVideoEdit
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic

@@ -39,7 +39,7 @@ enum VAEError: LocalizedError, Equatable {
         case .cancelled:
             return "処理を中止しました。"
         case .photoAccessDenied:
-            return "写真への保存が許可されていません。設定アプリ →「AI動画自動編集」→「写真」で「追加のみ」を許可してください。"
+            return "写真への保存が許可されていません。設定アプリ →「\(AppInfo.displayName)」→「写真」で「追加のみ」を許可してください。"
         case .saveFailed(let detail):
             return "写真への保存に失敗しました(\(detail))。"
         case .backgrounded:

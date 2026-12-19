@@ -177,6 +177,38 @@ final class TextStyleTests: XCTestCase {
         }
     }
 
+    /// 縁取りを作る距離の計算(厳密なユークリッド距離の 2 乗)を、総当たりと比べる(乱数は固定)
+    func testSquaredDistancesMatchBruteForce() {
+        var state: UInt64 = 12_345
+        func next() -> Double {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(state >> 11) / Double(UInt64(1) << 53)
+        }
+        let densities = [0.0, 0.02, 0.1, 0.5]
+        for trial in 0..<60 {
+            let w = 1 + Int(next() * 30), h = 1 + Int(next() * 30)
+            let p = densities[trial % densities.count]
+            var seeds = [Bool](repeating: false, count: w * h)
+            for i in 0..<(w * h) { seeds[i] = next() < p }
+            let g = TextRenderer.squaredDistances(from: seeds, width: w, height: h)
+            XCTAssertEqual(g.count, w * h)
+            var points: [(Int, Int)] = []
+            for i in 0..<(w * h) where seeds[i] { points.append((i % w, i / w)) }
+            var mismatches = 0
+            for i in 0..<(w * h) {
+                let x = i % w, y = i / w
+                if points.isEmpty {
+                    if g[i] < 1e18 { mismatches += 1 }
+                    continue
+                }
+                var best = Double.infinity
+                for (px, py) in points { best = min(best, Double((px - x) * (px - x) + (py - y) * (py - y))) }
+                if abs(g[i] - best) > 1e-6 { mismatches += 1 }
+            }
+            XCTAssertEqual(mismatches, 0, "試行 \(trial)(\(w)x\(h)、種の割合 \(p))で総当たりと違う画素がある")
+        }
+    }
+
     /// 字幕の文字の下の位置は前と同じ(下から高さの 8%)。影の余白が増えても、文字は上にずれない
     func testSubtitleBaselineStaysAtEightPercent() throws {
         let ev = SubtitleEvent(s: 0, e: 1, lines: ["字幕"])

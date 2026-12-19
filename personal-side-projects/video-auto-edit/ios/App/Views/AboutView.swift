@@ -2,6 +2,12 @@ import SwiftUI
 
 /// アプリの情報(App Store の審査の指針 5.1.1(i): アプリの中からプライバシーポリシーを見られるようにする)
 enum AppInfo {
+    /// アプリの名前(Info.plist の CFBundleDisplayName と同じ)と、App Store の名前
+    static let displayName = "ツムギ"
+    static let storeName = "ツムギ - AI動画まとめ"
+    /// 値段(v1 は無料。アプリ内課金・有料版は無い。オーナー承認 2026-12-19)
+    static let pricing = "すべての機能を無料で使えます(アプリ内課金はありません)。"
+
     /// プライバシーポリシーの公開ページ。**公開の前にオーナーが決めて設定する**(まだ無いので nil。nil の間は「準備中」と出す)。
     /// アプリはこのページを読み込まない(押したときに Safari で開くだけ。アプリから外への通信はしない)
     static let privacyPolicyURL: URL? = nil
@@ -29,9 +35,12 @@ struct AboutView: View {
         NavigationStack {
             List {
                 Section {
+                    LabeledContent("アプリ", value: AppInfo.displayName)
                     LabeledContent("バージョン", value: AppInfo.version)
                         .accessibilityIdentifier("aboutVersion")
                     Text("選んだ動画から、AI が良い場面を選び、音楽・字幕・タイトルを付けて 1 本の動画にまとめます。")
+                    Text(AppInfo.pricing)
+                        .accessibilityIdentifier("aboutPricing")
                 }
                 Section("プライバシー") {
                     ForEach(AppInfo.privacyPoints, id: \.self) { p in

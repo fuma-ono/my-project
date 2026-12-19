@@ -25,13 +25,17 @@ struct TextOverlay: @unchecked Sendable {
 /// 文字を画像にする(UIKit。日本語はシステムのフォント = ヒラギノ角ゴシック)
 enum TextRenderer {
     /// 字幕の見た目(Python の字幕の「clean」: 太めのゴシック、白、黒の縁取りとやわらかい影)。
-    /// 明るい場面でも暗い場面でも読めるように: 縁取りは角を丸く(とがった飛び出しを作らない)、
+    /// 明るい場面でも暗い場面でも読めるように: 縁取りは角を丸く(とがった飛び出しを作らない)、途切れず、
     /// 縁取りの外にぼかした暗い影を敷いて、細かい模様の上でも文字の形を浮かせる。字体はシステムのフォントだけ
     static func subtitleFont(_ size: Double) -> UIFont { UIFont.systemFont(ofSize: CGFloat(size), weight: .bold) }
     static let outlineMult = 0.075
-    /// 影のぼかしの大きさ(縁取りの太さに対する倍率)と濃さ
+    /// 縁取りの色(ほぼ黒)
+    static let outlineGray = 0.06
+    /// 縁取りの外側の端の位置: 文字の中の画素の中心からの距離 = 太さ + この値(端の 1 画素はなめらかに)
+    static let outlineReach = 1.5
+    /// 影のぼかしの大きさ(縁取りの太さに対する倍率。ぼかしの標準偏差はその半分)と濃さ
     static let haloMult = 1.2
-    static let haloAlpha = 0.6
+    static let haloAlpha = 0.75
 
     static func subtitleOutline(_ fontSize: Double) -> Double { max(2, (fontSize * outlineMult).rounded()) }
     static func halo(_ outline: Double) -> Double { max(2, (outline * haloMult).rounded()) }
@@ -43,7 +47,12 @@ enum TextRenderer {
         return { s in Double(NSAttributedString(string: s, attributes: [.font: font]).size().width) * 1.04 + 2 * outline }
     }
 
-    /// 縁取りつきの文字を描いた画像。lines は行のリスト(中央ぞろえ)。shadow は影のぼかしの大きさ(画素)
+    /// 縁取りつきの文字を描いた画像。lines は行のリスト(中央ぞろえ)。shadow は影のぼかしの大きさ(画素)。
+    /// 文字(白)を 1 回だけ描き、縁取り・影はその形から画素で作る:
+    /// - 縁取り = 文字の形をどの向きにも同じ距離だけ太らせたもの(ユークリッド距離。角は丸く、途切れず、飛び出さない。
+    ///   文字の大きさの違う部分 = 曜日などでも同じ太さ)。UIKit の縁取り(strokeWidth)は、字の大きさごとの割合で太さが変わり、
+    ///   角のつなぎ方も描き方まかせで、CI で縁取りの途切れ・小さい字の細い縁取りが出たので使わない
+    /// - 影 = 縁取りの形をぼかして少し下へずらしたもの(明るく細かい背景の上でも文字のまとまりが見える)
     static func image(lines: [String], font: UIFont, outline: Double, kern: Double = 0, shadow: Double = 2,
                       align: NSTextAlignment = .center, extra: [(String, UIFont)] = []) -> CGImage? {
         let para = NSMutableParagraphStyle()
@@ -54,6 +63,7 @@ enum TextRenderer {
         for (s, f) in extra {                                  // 同じ行に続ける小さな文字(曜日など)
             text.append(NSAttributedString(string: s, attributes: [.font: f, .paragraphStyle: para, .kern: kern]))
         }
+        text.addAttribute(.foregroundColor, value: UIColor.white, range: NSRange(location: 0, length: text.length))
         let bounds = text.boundingRect(with: CGSize(width: 10_000, height: 10_000), options: [.usesLineFragmentOrigin, .usesFontLeading],
                                        context: nil)
         let pad = CGFloat(outline * 2 + shadow * 2 + 2)
@@ -62,32 +72,129 @@ enum TextRenderer {
         let fmt = UIGraphicsImageRendererFormat()
         fmt.scale = 1
         fmt.opaque = false
-        let img = UIGraphicsImageRenderer(size: size, format: fmt).image { ctx in
-            let rect = CGRect(x: pad, y: pad, width: bounds.width, height: bounds.height)
-            // 縁取りの角を丸くする(既定の「とがった角」だと、A・V・ツなどの角から縁取りが長く飛び出す)
-            ctx.cgContext.setLineJoin(.round)
-            ctx.cgContext.setLineCap(.round)
-            // 縁取り(影つき)→ 白い文字 の順に描く
-            let stroke = NSMutableAttributedString(attributedString: text)
-            let full = NSRange(location: 0, length: stroke.length)
-            stroke.addAttribute(.foregroundColor, value: UIColor(white: 0.06, alpha: 1), range: full)
-            stroke.addAttribute(.strokeColor, value: UIColor(white: 0.06, alpha: 1), range: full)
-            stroke.addAttribute(.strokeWidth, value: outline * 2 / Double(font.pointSize) * 100, range: full)
-            if shadow > 0 {
-                // 縁取りの周りに、少し下へずらしたぼかしの影(明るく細かい背景の上でも、文字のまとまりが見える)
-                let sh = NSShadow()
-                sh.shadowOffset = CGSize(width: 0, height: shadow * 0.35)
-                sh.shadowBlurRadius = CGFloat(shadow)
-                sh.shadowColor = UIColor(white: 0, alpha: haloAlpha)
-                stroke.addAttribute(.shadow, value: sh, range: full)
-            }
-            stroke.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-            let fill = NSMutableAttributedString(attributedString: text)
-            fill.addAttribute(.foregroundColor, value: UIColor.white, range: NSRange(location: 0, length: fill.length))
-            fill.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-            _ = ctx
+        let img = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in
+            text.draw(with: CGRect(x: pad, y: pad, width: bounds.width, height: bounds.height),
+                      options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         }
-        return img.cgImage
+        guard let cg = img.cgImage, let px = MediaIO.rgba(cg) else { return nil }
+        let w = px.width, h = px.height, n = w * h
+        // 文字の不透明度(0〜1)。画素の中心が文字の中(0.5 以上)の画素からの距離で縁取りを作る
+        var fill = [Double](repeating: 0, count: n)
+        var inside = [Bool](repeating: false, count: n)
+        for i in 0..<n {
+            let a = Double(px.bytes[i * 4 + 3]) / 255
+            fill[i] = a
+            inside[i] = a >= 0.5
+        }
+        let dist2 = squaredDistances(from: inside, width: w, height: h)
+        // 縁取りの外側の端 = 文字の端から outline 画素(文字の端は、中の画素の中心から約 0.5 画素外。端の 1 画素はなめらかに)
+        let reach = outline + outlineReach
+        var ring = [Double](repeating: 0, count: n)
+        for i in 0..<n { ring[i] = max(fill[i], min(1, max(0, reach - dist2[i].squareRoot()))) }
+        var halo = [Double](repeating: 0, count: n)
+        if shadow > 0 {
+            let blurred = gaussianBlur(ring, width: w, height: h, sigma: shadow * 0.5)
+            let dy = Int((shadow * 0.35).rounded())                  // 少し下へ(画像の行は上から)
+            for y in 0..<h where y - dy >= 0 && y - dy < h {
+                for x in 0..<w { halo[y * w + x] = blurred[(y - dy) * w + x] * haloAlpha }
+            }
+        }
+        // 下から 影(黒)→ 縁取り(暗い灰色)→ 文字(白)の順に重ねる(乗算済みの RGBA)
+        var out = [UInt8](repeating: 0, count: n * 4)
+        for i in 0..<n {
+            let f = fill[i], o = ring[i], s = halo[i]
+            let a2 = o + s * (1 - o)
+            let c2 = outlineGray * o
+            let a = f + a2 * (1 - f)
+            let c = min(a, f + c2 * (1 - f))
+            let cb = UInt8(max(0, min(255, (c * 255).rounded())))
+            out[i * 4] = cb
+            out[i * 4 + 1] = cb
+            out[i * 4 + 2] = cb
+            out[i * 4 + 3] = UInt8(max(0, min(255, (a * 255).rounded())))
+        }
+        guard let provider = CGDataProvider(data: Data(out) as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                       space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider,
+                       decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    /// 各画素から、いちばん近い seeds の画素までの距離の 2 乗(ユークリッド距離、厳密)。seeds が無ければ大きな値。
+    /// Felzenszwalb & Huttenlocher の方法(縦・横の 1 次元の変換を 2 回)。画素の数に比例する時間
+    static func squaredDistances(from seeds: [Bool], width w: Int, height h: Int) -> [Double] {
+        let far = 1e20
+        var g = [Double](repeating: far, count: w * h)
+        for i in 0..<(w * h) where seeds[i] { g[i] = 0 }
+        let m = max(w, h)
+        var f = [Double](repeating: 0, count: m)
+        var d = [Double](repeating: 0, count: m)
+        var v = [Int](repeating: 0, count: m)
+        var z = [Double](repeating: 0, count: m + 1)
+        // f[0..<len] の 1 次元の変換 → d[0..<len]
+        func transform(_ len: Int) {
+            var k = 0
+            v[0] = 0
+            z[0] = -Double.infinity
+            z[1] = Double.infinity
+            var q = 1
+            while q < len {
+                // q の放物線が、今いちばん下の放物線 v[k] より下になる位置 s。z[0] = −∞ なので k は 0 より下がらない
+                var s = ((f[q] + Double(q * q)) - (f[v[k]] + Double(v[k] * v[k]))) / Double(2 * (q - v[k]))
+                while s <= z[k] {
+                    k -= 1
+                    s = ((f[q] + Double(q * q)) - (f[v[k]] + Double(v[k] * v[k]))) / Double(2 * (q - v[k]))
+                }
+                k += 1
+                v[k] = q
+                z[k] = s
+                z[k + 1] = Double.infinity
+                q += 1
+            }
+            k = 0
+            for q in 0..<len {
+                while z[k + 1] < Double(q) { k += 1 }
+                let dq = Double(q - v[k])
+                d[q] = dq * dq + f[v[k]]
+            }
+        }
+        for x in 0..<w {
+            for y in 0..<h { f[y] = g[y * w + x] }
+            transform(h)
+            for y in 0..<h { g[y * w + x] = d[y] }
+        }
+        for y in 0..<h {
+            for x in 0..<w { f[x] = g[y * w + x] }
+            transform(w)
+            for x in 0..<w { g[y * w + x] = d[x] }
+        }
+        return g
+    }
+
+    /// ガウスぼかし(縦・横に分けて。画像の外は 0)
+    static func gaussianBlur(_ src: [Double], width w: Int, height h: Int, sigma: Double) -> [Double] {
+        guard sigma > 0, w > 0, h > 0 else { return src }
+        let r = max(1, Int((sigma * 3).rounded(.up)))
+        var kernel = (-r...r).map { exp(-Double($0 * $0) / (2 * sigma * sigma)) }
+        let sum = kernel.reduce(0, +)
+        kernel = kernel.map { $0 / sum }
+        var tmp = [Double](repeating: 0, count: w * h)
+        for y in 0..<h {
+            for x in 0..<w {
+                var acc = 0.0
+                for k in max(-r, -x)...min(r, w - 1 - x) { acc += src[y * w + x + k] * kernel[k + r] }
+                tmp[y * w + x] = acc
+            }
+        }
+        var out = [Double](repeating: 0, count: w * h)
+        for y in 0..<h {
+            for x in 0..<w {
+                var acc = 0.0
+                for k in max(-r, -y)...min(r, h - 1 - y) { acc += tmp[(y + k) * w + x] * kernel[k + r] }
+                out[y * w + x] = acc
+            }
+        }
+        return out
     }
 
     /// 字幕の表示 → 重ねる文字。画面の下の中央(下から高さの 8%)

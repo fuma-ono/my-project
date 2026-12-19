@@ -37,7 +37,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationTitle("AI動画自動編集")
+            .navigationTitle(AppInfo.displayName)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {

@@ -144,6 +144,23 @@ final class Milestone4Tests: XCTestCase {
         model.reset()
     }
 
+    /// アプリの名前は「ツムギ」、App Store の名前は「ツムギ - AI動画まとめ」、バンドル ID はそのまま(オーナー承認 2026-12-19)。
+    /// v1 は無料で、アプリ内課金・有料版を思わせる言葉を出さない
+    func testAppNameIsTsumugiAndNothingImpliesPurchases() {
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "ツムギ")
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String, "ツムギ")
+        XCTAssertEqual(Bundle.main.bundleIdentifier, "jp.fuma.vae.aivideoedit")
+        XCTAssertEqual(AppInfo.displayName, "ツムギ")
+        XCTAssertEqual(AppInfo.storeName, "ツムギ - AI動画まとめ")
+        XCTAssertLessThanOrEqual(AppInfo.storeName.count, 30, "App Store の名前は 30 文字まで")
+        XCTAssertTrue(AppInfo.pricing.contains("無料"))
+        let shown = AppInfo.privacyPoints + [AppInfo.pricing, VAEError.photoAccessDenied.errorDescription ?? ""]
+        for word in ["Pro", "プロ版", "有料", "購入", "プレミアム", "サブスク", "AI動画自動編集"] {
+            XCTAssertFalse(shown.contains { $0.contains(word) }, "「\(word)」を画面に出さない")
+        }
+        XCTAssertTrue(VAEError.photoAccessDenied.errorDescription?.contains("「ツムギ」") ?? false, "設定アプリでの名前と同じ")
+    }
+
     /// 直した字幕の行分けは、書き出しと同じ画面の幅・字の大きさで決まる(縦の SNS では 1 行が短い)
     func testSubtitleLayoutMatchesCanvas() {
         let wide = VideoRenderer.subtitleLayout(width: 1920, height: 1080)
