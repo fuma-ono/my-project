@@ -175,7 +175,8 @@ xcodebuild -project AIVideoEdit.xcodeproj -scheme AIVideoEdit \
   - App: `** BUILD SUCCEEDED **`、`** TEST SUCCEEDED **`、**39 件実行、うち 2 件スキップ、失敗 0**(push 約 1289 秒・PR 約 1510 秒)。スキップ 2 件はマイルストーン2から同じ(端末内の日本語音声認識のモデルが無い、シミュレーターの特徴量が画像の違いを表さない)。マイルストーン4で足した 8 件(字幕を直して書き出し直す・中止で前の動画が残る・字幕の行分けが画面に合う、文字の見た目 4 件、アプリ名と課金の言葉)はすべて通った
   - 実機向け(`generic/platform=iOS`、署名なし)のビルド: `** BUILD SUCCEEDED **`
   - スクリーンショット(push の run の `screenshots` ジョブ): 成功。成果物 `aivideoedit-appstore-screenshots`(約 3.0 MB、30 日)に iPhone 6.9 インチ 1320×2868 と iPad 13 インチ 2064×2752 を 4 枚ずつ(01 最初の画面・02 処理中・03 できあがり・04 このアプリについて)。大きさは CI の `sips` で確認。**画像の中身は人の目で見ていない**(この開発環境から成果物を開けない)ので、提出の前に PM かオーナーが成果物を開いて確かめる
-  - 並行処理の警告: アプリ本体 0。テストの `TextStyleTests.backgrounds` の 1 件は次のコミットで直した(残りはシミュレーター向けの `usesCPUOnly` の非推奨 3 か所)
+  - 並行処理の警告: アプリ本体 0。テストの `TextStyleTests.backgrounds` の 1 件は次のコミット 312238b で直した(残りはシミュレーター向けの `usesCPUOnly` の非推奨 3 か所)
+  - 最後のコミット 312238b: run https://github.com/fuma-ono/my-project/actions/runs/50426059547 (push)・ https://github.com/fuma-ono/my-project/actions/runs/50426064586 (PR)ともすべて成功。VAECore 72 件・失敗 0、App 39 件・スキップ 2・失敗 0、実機向けビルド成功、スクリーンショットの成果物 `aivideoedit-appstore-screenshots`(約 3.1 MB、2027-01-18 まで)に 1320×2868 と 2064×2752 が 4 枚ずつ。並行処理の警告はアプリ・テストとも 0(残りは `usesCPUOnly` の非推奨 3 か所だけ)
 - マイルストーン3の結果: コミット d0314fd、run https://github.com/fuma-ono/my-project/actions/runs/50388718633 (PR のイベント)、すべて成功。CI のログで確認:
   - VAECore: `swift test` **64 件実行、失敗 0**(マイルストーン2は 52 件。Q-28・Q-30・Q-31 の字幕の規則と音のミックスの 12 件を追加)
   - App: `** BUILD SUCCEEDED **`、`** TEST SUCCEEDED **`、**31 件実行、うち 2 件スキップ、失敗 0**(約 1162 秒)。スキップ 2 件はマイルストーン2と同じ(端末内の日本語音声認識のモデルが無い、シミュレーターの特徴量が画像の違いを表さない)
