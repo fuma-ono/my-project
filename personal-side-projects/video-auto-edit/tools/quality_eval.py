@@ -31,6 +31,11 @@ SETS = os.path.join(ROOT, "eval", "sets.json")
 TESTDATA = os.environ.get("VAE_TESTDATA", "/root/vae-testdata")
 UPLOADS = os.environ.get("VAE_UPLOADS", "/root/.claude/uploads/*")
 SENTENCES = ["今日は、天気がとても良いので、公園に出かけました。", "桜の花が咲いていて、たくさんの人が集まっていました。", "帰りに、おいしいお団子を食べました。"]
+# SYN-2(字幕の読む速さ・言い淀みの確認): 速い話し方(1.8 倍)・短い間、言い淀み・合図・撮影の確認を混ぜる。
+# 台本(正解)は、字幕に出すべき言葉だけ(言い淀み・「はい、」・撮影の確認を除く)
+SENTENCES_FAST = ["えーと、", "はい、今日は友だちと一緒に、駅前の新しいカフェに行ってきました。", "店内はとても明るくて、窓からの景色も素晴らしかったです。",
+                  "撮れてる？", "ケーキもコーヒーも本当においしくて、また来たいと思いました。"]
+REFERENCE_FAST = "今日は友だちと一緒に、駅前の新しいカフェに行ってきました。店内はとても明るくて、窓からの景色も素晴らしかったです。ケーキもコーヒーも本当においしくて、また来たいと思いました。"
 
 
 def sha256(path, limit=None):
@@ -69,15 +74,16 @@ def versions():
 
 
 # ───────────────────────── 合成素材 ─────────────────────────
-def make_synthetic(out):
+def make_synthetic(out, variant=None):
     import soundfile as sf
     import pyopenjtalk
     os.makedirs(out, exist_ok=True)
     sr = 48000
+    fast = variant == "fast"
     chunks = [np.zeros(int(sr * 0.8))]
-    for s in SENTENCES:
-        x, r = pyopenjtalk.tts(s)
-        chunks += [x / 32768 * 0.5, np.zeros(int(sr * 0.6))]
+    for s in (SENTENCES_FAST if fast else SENTENCES):
+        x, r = pyopenjtalk.tts(s, speed=1.8) if fast else pyopenjtalk.tts(s)
+        chunks += [x / 32768 * 0.5, np.zeros(int(sr * (0.25 if fast else 0.6)))]
     speech = np.concatenate(chunks).astype(np.float32)
     sf.write(os.path.join(out, "_speech.wav"), speech, sr)
     sd = len(speech) / sr
@@ -101,7 +107,7 @@ def make_synthetic(out):
         t = 1_700_000_000 + i * 900
         os.utime(os.path.join(out, n), (t, t))                                        # 更新日時で擬似の撮影順(15 分おき)
     with open(os.path.join(out, "references.json"), "w", encoding="utf-8") as f:
-        json.dump({"syn_talk.mp4": "".join(SENTENCES)}, f, ensure_ascii=False)
+        json.dump({"syn_talk.mp4": REFERENCE_FAST if fast else "".join(SENTENCES)}, f, ensure_ascii=False)
     print(f"合成素材を作りました: {out}")
 
 
@@ -117,9 +123,9 @@ def load_set(set_id, synth_dir=None):
         sys.exit(f"素材セットがありません: {set_id}(候補: {', '.join(sets)})")
     s = sets[set_id]
     if s["kind"] == "synthetic":
-        d = synth_dir or os.path.join(tempfile.gettempdir(), "vae_syn1")
+        d = synth_dir or os.path.join(tempfile.gettempdir(), "vae_" + set_id.lower().replace("-", ""))      # SYN-1 → vae_syn1
         if not os.path.exists(os.path.join(d, "references.json")):
-            make_synthetic(d)
+            make_synthetic(d, s.get("variant"))
         files = [(n, os.path.join(d, n)) for n in ("syn_talk.mp4", "syn_scene.mp4", "syn_black.mp4", "syn_dup.mp4", "syn_cut.mp4", "syn_portrait.mp4")]
         s = dict(s, references=json.load(open(os.path.join(d, "references.json"), encoding="utf-8")))
     else:
@@ -132,13 +138,15 @@ def load_set(set_id, synth_dir=None):
 
 
 def analyze_all(files, model, cache):
-    """素材ごとの解析(キャッシュあり)。キャッシュの鍵: パス・サイズ・更新日時・文字起こしのモデル"""
+    """素材ごとの解析(キャッシュあり)。キャッシュの鍵: パス・サイズ・更新日時・文字起こしのモデル・解析の版・場面の分類の文言"""
     from vae import vad
     from vae.highlight import analyze as an
     clips, analyzer, t_model = [], None, 0.0
+    # 解析の版や場面の分類の文言が変わったら、古い解析を使わない
+    prompts = hashlib.sha256(json.dumps([an.ANALYSIS_VERSION, an.CATEGORIES, an.NEGATIVE, an.APPEAL, getattr(an, "GROUND", None), getattr(an, "TEXTCARD", None)], ensure_ascii=False).encode()).hexdigest()[:12]
     for i, (name, path) in enumerate(files):
         st = os.stat(path)
-        key = hashlib.sha256(f"{path}|{st.st_size}|{st.st_mtime_ns}|{model}|v1".encode()).hexdigest()[:20]
+        key = hashlib.sha256(f"{path}|{st.st_size}|{st.st_mtime_ns}|{model}|v1|{prompts}".encode()).hexdigest()[:20]
         cp = os.path.join(cache, key + ".pkl") if cache else None
         if cp and os.path.exists(cp):
             c = pickle.load(open(cp, "rb"))
@@ -184,21 +192,21 @@ def run(a):
     os.makedirs(a.out, exist_ok=True)
     ev = os.path.join(a.out, "evidence")
     os.makedirs(ev, exist_ok=True)
-    cfg = {"set": a.set, "kind": s["kind"], "model": a.model, "subtitles": a.subtitles, "target_sec": a.target, "short": a.short, "mood": None,
-           "music_seed": 1, "llm": "off(外部 API は使わない)", "git": git_info(), "versions": versions(), "external_send": s.get("external_send"),
+    cfg = {"set": a.set, "kind": s["kind"], "model": a.model, "subtitles": a.subtitles, "target_sec": a.target, "short": a.short, "mood": None, "style": a.style,
+           "title": getattr(a, "title", "on"), "music_seed": 1, "llm": "off(外部 API は使わない)", "git": git_info(), "versions": versions(), "external_send": s.get("external_send"),
            "files": [{"name": n, "bytes": os.path.getsize(p), "sha256_first64MB": sha256(p, 64 << 20)} for n, p in files]}
     t = {}
     t0 = time.time()
     clips, t["model_load"] = analyze_all(files, a.model, None if a.no_cache else a.cache)
     t["analyze"] = round(time.time() - t0 - t["model_load"], 1)
     t1 = time.time()
-    first = planner.plan(clips, target=a.target)
+    first = planner.plan(clips, target=a.target, style=a.style)
     mood = first["mood"]
     track, _, _, bpm = music.generate(first["target_sec"] * 1.5 + 10, mood)
     beat = 60.0 / bpm
-    edl = planner.plan(clips, target=first["target_sec"], mood=mood, beat=beat)
+    edl = planner.plan(clips, target=first["target_sec"], mood=mood, beat=beat, style=a.style)
     edl["bpm"] = bpm
-    edl2 = planner.plan(clips, target=first["target_sec"], mood=mood, beat=beat)
+    edl2 = planner.plan(clips, target=first["target_sec"], mood=mood, beat=beat, style=a.style)
     plan_identical = json.dumps(edl["segments"], default=str, sort_keys=True) == json.dumps(edl2["segments"], default=str, sort_keys=True)
     t["plan"] = round(time.time() - t1, 1)
     t2 = time.time()
@@ -206,7 +214,7 @@ def run(a):
     work = tempfile.mkdtemp(prefix="vae_qe_")
     try:
         info = hr.render(clips, edl, out_mp4, work, music_track=track, short=a.short, subtitles_on=a.subtitles != "none",
-                         subtitle_style=None if a.subtitles == "none" else a.subtitles)
+                         subtitle_style=None if a.subtitles == "none" else a.subtitles, title_on=getattr(a, "title", "on") == "on")
     finally:
         import shutil
         shutil.rmtree(work, ignore_errors=True)
@@ -232,7 +240,8 @@ def run(a):
     m = {"selection": q.selection_stats(clips, edl), "story": q.story_stats(clips, edl, usability), "repeat": q.repeated_footage(g2),
          "same_clip_overlap": q.same_clip_overlap(edl), "cuts": cs, "straddle": q.straddled_source_cuts(clips, edl), "speech_cuts": q.speech_cuts(clips, edl),
          "audio": {k: L[k] for k in ("integrated_lufs", "lra", "true_peak_dbtp")} | {"speech_prominence": q.speech_prominence(L["m_series"], tl)},
-         "subtitles": sub, "subtitle_sentences_dropped_low_confidence": info.get("subtitle_sentences_dropped_low_confidence"), "cer": cer,
+         "subtitles": sub, "subtitle_sentences_dropped_low_confidence": info.get("subtitle_sentences_dropped_low_confidence"),
+         "subtitle_utterances_skipped": info.get("subtitle_utterances_skipped"), "subtitle_events_too_fast": info.get("subtitle_events_too_fast"), "title": info.get("title"), "cer": cer,
          "clip_usability": usability, "clips_used": sorted({clips[sg["clip"]]["name"] for sg in edl["segments"]}),
          "finish": {**bf, "dark_share": round(float((g10.mean(axis=(1, 2)) < 35).mean()), 3), "luma_jump_share": lj["share_over_thr"] or 0.0,
                     "luma_jumps": lj["jumps"], "short_side": min(info["size"])}}
@@ -370,6 +379,7 @@ def main(argv=None):
     sp = ap.add_subparsers(dest="cmd", required=True)
     s1 = sp.add_parser("make-synthetic")
     s1.add_argument("out")
+    s1.add_argument("--variant", choices=["fast"], help="fast: SYN-2(速めの話し方と言い淀み)")
     s2 = sp.add_parser("run")
     s2.add_argument("set")
     s2.add_argument("out")
@@ -377,6 +387,8 @@ def main(argv=None):
     s2.add_argument("--model", default="medium", help="文字起こし: Whisper のモデル名、または reazon(ReazonSpeech。huggingface.co に届かない環境向け)")
     s2.add_argument("--target", type=float)
     s2.add_argument("--short", type=int, default=1080)
+    s2.add_argument("--style", default="vlog", choices=["vlog", "sns", "cinema"], help="目的別の編集スタイル(vae/highlight/styles.py)")
+    s2.add_argument("--title", default="on", choices=["on", "off"], help="冒頭のタイトル(撮影日。vae/highlight/title.py)")
     s2.add_argument("--cache", default=os.path.join(tempfile.gettempdir(), "vae_eval_cache"))
     s2.add_argument("--no-cache", action="store_true", help="解析のキャッシュを使わない(解析の再現性を確かめるとき)")
     s2.add_argument("--synth-dir")
@@ -386,7 +398,7 @@ def main(argv=None):
     s4.add_argument("a")
     s4.add_argument("b")
     a = ap.parse_args(argv)
-    {"make-synthetic": lambda: make_synthetic(a.out), "run": lambda: run(a), "sheet": lambda: sheet(a), "compare": lambda: compare(a)}[a.cmd]()
+    {"make-synthetic": lambda: make_synthetic(a.out, a.variant), "run": lambda: run(a), "sheet": lambda: sheet(a), "compare": lambda: compare(a)}[a.cmd]()
 
 
 if __name__ == "__main__":
