@@ -1,0 +1,121 @@
+# REVIEW_CHECKLIST — App Review の確認表(このアプリに関係する項目)
+
+作成: 2026-12-18(UTC)/ 更新: 2026-12-19(Owner の決定(名前・無料・日本のみ)と、iOS のマイルストーン 4(コミット 70457ce: 字幕を直す画面・文字の見た目・「このアプリについて」・スクリーンショット)に合わせて状態を直した)/ 担当: リリース準備
+基準: App Review Guidelines(ページの表示は「Last Updated: October 16, 2026」、2026-12-18 に取得)。**要約は原文の言い換え。判断に迷うときは原文を読む。**
+状態の記号: ✅ 対応済み / 🟡 設計済み・実装待ち(iOS) / ⬜ 未着手 / 👤 Owner の作業・判断が必要 / ❓ 未確認
+
+## 1. 確認表
+| 項目 | 求められること(要約) | 状態 | どう確かめるか |
+|---|---|---|---|
+| **2.1(a) 完成度** | 審査に出すのは最終版。仮の文・空のサイト・動かない URL を残さない。ログインがあればデモのアカウント | 🟡 ログインは無い。プライバシーポリシー・サポートのページは最終の下書きあり(`pages/`)、未公開(👤 公開の OK・問い合わせのアドレス)。アプリの「このアプリについて」は「プライバシーポリシー(公開の準備中です)」と出るので、URL を入れたビルドで出す | 提出前に、説明文・設定画面のすべてのリンクを開く。仮の文(`[ ]`)が残っていないか検索する |
+| **2.1(b) App 内課金の確認** | 課金の商品が完成していて、審査担当から見えて、動くこと。見つからない商品があれば審査メモで説明 | — 初版は対象外(**無料・課金なしに決定**、Owner 2026-12-19) | 課金を入れる版で、審査メモに購入画面への行き方を足す。Sandbox で購入・復元を試す |
+| **2.1 審査用の素材** | (このアプリ固有)審査用の端末の「写真」に動画が無いと、機能を試せない | ✅ 実装済み | 最初の画面のボタン「サンプル動画で試す」。見本の動画 3 本(各 7 秒)をその場でコードで描いて作る(同梱のファイルではない。第三者の素材なし)。CI のテストでサンプル 3 本から完成動画ができることを確認済み |
+| **2.3.1 正確な説明** | 新しい機能は審査メモで具体的に説明する | 🟡 | 審査メモ(4 章)。字幕を直す画面を足した |
+| **2.3.3 スクリーンショット** | アプリを使っている画面を見せる(タイトルの絵・ログイン画面・スプラッシュだけは不可) | 🟡 | CI で 6.9 インチ・13 インチを撮れる(`UITests/ScreenshotTests`)。表示名と URL を直したビルドで撮り直す(`APP_STORE_LISTING.md` 9 章) |
+| **2.3.7 名前・キーワード** | 固有の名前、30 文字まで。商標・人気アプリ名・価格の語を詰め込まない。サブタイトルで検証できない主張をしない | 🟡 「ツムギ」は商標の確認で見送り。**新しい候補「トキマド - AI動画まとめ」(14 文字)を Owner の一言で確定**(👤) | `APP_STORE_LISTING.md` 1・2・5 章。キーワードに他社名が無いこと、100 バイト以内(93 バイト)を確認済み |
+| **3.1.1 App 内課金** | 機能の解放は App 内課金で行う(ライセンスキー・QR などの独自の方法は不可)。**復元できる購入には復元の仕組み** | — 初版は課金なし(課金を入れる版から) | `PRICING_ONDEVICE.md` 4 章。「購入を復元」ボタンがあり、別の端末で復元できることを Sandbox で試す |
+| **3.1.2(a) 自動更新の購読** | 継続して価値を提供する。期間は 7 日以上、利用者のすべての端末で使える。SNS 投稿などの追加の作業を条件にしない | 🟡 ❓ | 端末内の機能の解放が「継続した価値」と認められるかは未確認 → 買い切りも用意(`PRICING_ONDEVICE.md` 5 章)。購入は同じ Apple アカウントの端末で復元できる |
+| **3.1.2(c) 購読の情報** | 購読を求める前に、価格で何が得られるかを明示。Schedule 2 の条件を伝える | 🟡 | 購入画面に、名前・期間・価格・内容を表示する(下の Schedule 2) |
+| **Schedule 2 の 3.8(b)** | 購読の名前、期間、価格(必要なら単位あたりの価格)をはっきり示す。**プライバシーポリシーと利用規約へのリンクをアプリ内で見られるようにする** | 🟡 | 購入画面と設定画面にリンク。`TERMS.md` |
+| **購読のページの推奨**(Auto-renewable Subscriptions) | 登録画面に、購読の名前と期間・内容、**更新時の価格を目立たせる**、**既存の購読者が復元する方法**。アプリと App Store の情報に利用規約とプライバシーポリシーへのリンク。無料体験は期間と終了後の金額 | 🟡 | 購入画面のスクリーンショットで項目を確認する |
+| **4.2 最低限の機能** | Web の焼き直しでない、アプリらしい機能と価値 | 🟡 | 複数の動画の解析・自動編集・書き出しを端末内で行う。無料でも複数の動画を使える(`PRICING_ONDEVICE.md` 2 章) |
+| **5.1.1(i) プライバシーポリシー** | App Store Connect の欄と**アプリ内の分かりやすい場所**にリンク。何を集め、どう使い、どう保存・削除するか、同意の取り消し・削除の依頼の方法 | 🟡 本文は最終の下書き(`pages/privacy-policy.md`)、👤 公開の OK 待ち。アプリには「このアプリについて」(右上の ⓘ)にリンクの場所がある(URL は未設定で「公開の準備中です」) | ページを公開したら `AppInfo.privacyPolicyURL` に URL を入れる(`APP_STORE_LISTING.md` 10 章の L4) |
+| **5.1.1(ii) 許可** | データを集めるなら同意を得る。有料の機能を、データへのアクセスの許可を条件にしない。**許可の文言は使い方を明確に** | ✅(実装) | 集めない。許可は 2 つだけ: 写真への**追加のみ**(「写真に保存」を押したとき)と**音声認識**(「会話を字幕にする」がオンで「AI で編集する」を押したとき、端末内の認識が使える端末だけ)。写真の読み取りの許可は外した(`PRIVACY.md` 2 章) |
+| **5.1.1(v) アカウント** | アカウント中心の機能が無ければ、ログインなしで使えること。アカウントを作れるなら、アプリ内で削除できること | ✅(設計) | アカウントは無い |
+| **5.1.2(i) データの利用と共有** | 許可なく個人のデータを使い・送り・共有しない。**第三者の AI と共有する場合は明示し、明確な許可を得る**。トラッキングは ATT で許可 | ✅(設計) | 端末内の AI だけ。外部の AI(LLM の API)を使う場合は、この項目と App のプライバシーの答えを見直す(ROADMAP 2-9 は比較実験のみで、製品には入れない) |
+| **5.1.2(ii) 目的外の利用** | 集めた目的と違う使い方をしない | ✅(設計) | 「良かった / 微妙」の評価は端末内の好みの学習だけに使う |
+| **App のプライバシー(栄養ラベル)** | 端末内だけの処理は「収集」に当たらない | 🟡 | `PRIVACY.md` 1 章。提出前に、通信と SDK が無いことを確かめる |
+| **プライバシーマニフェスト** | 理由が必要な API の理由を書く。書かないと受け付けられない(2024-05-01 以降) | ✅(実装)❓ | `App/PrivacyInfo.xcprivacy` はトラッキングなし・収集なし・理由が必要な API なし(空)。コードを検索して該当する API が無いことを確認(`PRIVACY.md` 3 章)。Xcode のプライバシーレポートでの確認は Mac か CI で |
+| **5.2 / 5.2.1 知的財産** | 自分で作ったか、使用の許諾を得た内容だけを入れる。第三者の商標・著作物を許可なく使わない | 🟡 ❓ | 2 章の権利の台帳 |
+| **5.2.3 音声・動画のダウンロード** | 第三者(Apple Music・YouTube など)のメディアを、許可なく保存・変換・ダウンロードする機能を入れない | ✅(設計) | 入力は利用者の「写真」の動画だけ。Apple Music の曲を BGM に使う機能は入れない |
+| **輸出規制(暗号)** | 暗号を使わないか、免除される暗号だけなら `ITSAppUsesNonExemptEncryption` を `NO`。OS の暗号(HTTPS など)は通常は免除 | ✅(実装) | `project.yml` に `ITSAppUsesNonExemptEncryption: false` がある。3 章 |
+| **年齢制限** | 質問に答える | 🟡 | `APP_STORE_LISTING.md` 7 章(見込み 4+) |
+| **EU の事業者(DSA)** | EU で配信する場合、事業者なら住所・電話・メールを商品ページに表示。EU で配信しなくても、事業者かどうかの申告は必要 | 👤 | **日本だけで配信に決定**(Owner 2026-12-19)。事業者かどうかの申告は必要(`OWNER_ACTIONS.md` ③-3) |
+
+## 2. 権利の台帳(5.2)
+| 対象 | いまの状態 | 製品に入れる条件 | 状態 |
+|---|---|---|---|
+| **BGM** | アプリの BGM は、コードで音を合成して作る(`VAECore` の MusicSynth。Python 版 `music.py` の移植。外部の音源ファイル・サンプルを使わない。和音の進行は一般的なもの) | 自前のコードで合成する音楽は、運営者が権利を持つ見込み(**法的な確認はしていない**)。合成の BGM で出すことはチームで決めた(有料のライブラリは使わない) | 🟡 ❓ |
+| BGM(代案) | CC0 の候補は未取得・未試聴。有料のライブラリ(TunePocket の Extended $999、Epidemic Sound の Partner API)は契約が必要で、AI の利用に関する条項に懸念がある(`../BGM_LICENSE.md`) | 使わない(使うなら有料の契約で Owner の承認が必要) | — |
+| **字幕・タイトルのフォント** | アプリは**iOS のシステムのフォント**(`UIFont.systemFont`。日本語はヒラギノ角ゴ。字幕は太字、シネマのタイトルは細字)で文字を画像にし、完成動画に焼き込む(`App/Pipeline/TextOverlay.swift`)。フォントのファイルは同梱しない | iOS の標準フォントで描いた文字を、利用者の動画に焼き込んで書き出してよいかは**未確認**(Apple のソフトウェア使用許諾の原文を読めていない)。確認できなければ、Noto Sans CJK(SIL Open Font License の見込み、原文は未確認)を同梱し、謝辞にライセンスの文を入れる案 | ❓ |
+| **映像の理解のモデル** | アプリは iOS 標準の Vision だけ(顔、画像の分類、特徴量、iOS 18 以上の美しさの評価)と SoundAnalysis の内蔵の分類器。CLIP などのモデルの重みは入れていない | 第三者のモデルは無い。検証用の OpenCLIP(研究用のモデルカード)は Python 版だけで、製品には入らない | ✅ |
+| **文字起こし** | アプリは iOS 標準の音声認識(`SFSpeechRecognizer`、ja-JP、端末内の認識だけ)。Whisper / ReazonSpeech は Python 版の検証だけ | 第三者のモデルは同梱しない | ✅ |
+| **スクリーンショット・サンプル動画の映像** | アプリが CoreGraphics で描く 3 本(海の夕暮れ・公園・夜の街)と、コードで合成する環境音(`SampleVideoMaker`)。人は写らない | 自前で作ったもの。スクリーンショットもこれで撮る | ✅ |
+| **アプリ名** | 「ツムギ」(Owner 2026-12-19 決定)と代わりの「ヨイン」は、J-PlatPat(2026-12-19)で同じ読みの登録が第 9 類・第 42 類に存続中のため使わない。**新しい候補「トキマド - AI動画まとめ」**: 称呼(単純・類似)× 11C01/42X11 で 0 件、全区分でも第 9 類・第 42 類に 0 件、同名の App Store アプリなし。予備「ユメマキ - AI動画まとめ」も同じく 0 件。無料の簡易な検索で、法的な判断ではない。今の表示名は「AI動画自動編集」(`project.yml`) | Owner の一言で確定 → 掲載情報・`pages/`・表示名を合わせる | 👤 |
+
+## 3. 輸出規制(暗号)の答え
+Apple の説明(出典 3): 「アプリ(リンクする第三者のライブラリを含む)が暗号を使わないか、輸出の書類の要件が免除される暗号だけを使うなら `NO`」。「OS に組み込まれた暗号(`URLSession` の HTTPS など)は通常、書類の提出が免除される」。「免除される暗号を使う場合は、代わりに米国政府への年次の自己分類報告が必要な場合がある」。
+
+- このアプリは自前の通信をせず、独自の暗号も実装しない。課金は Apple の StoreKit(OS の機能)。
+- **答え(案): `ITSAppUsesNonExemptEncryption` = `NO`**(Info.plist に書き、提出のたびの質問を省く)
+- 年次の自己分類報告が、このアプリ(自前の暗号も通信も無い)で必要かは**未確認**。App Store Connect の質問の流れで確かめる。
+
+## 4. 審査用のメモ(App Review Information の「Notes」、案)
+アプリの画面は日本語だけ(`project.yml` の `developmentLanguage: ja`、英語の表示は無い)。審査担当が画面を探せるように、**ボタンの日本語の文字をそのまま引用し、英語の意味を添える**。文言は iOS ブランチのコミット 70457ce の `App/Views/ContentView.swift`・`SubtitleEditView.swift`・`AboutView.swift` から写した。
+
+```
+This app edits videos entirely on device. No account or login is required,
+and the app does not send any data to a server. The UI is in Japanese only;
+the Japanese labels below are exactly as they appear on screen.
+
+How to test:
+1. Under "1. 動画を選ぶ" (Choose videos), tap "動画を選ぶ" and select one or more
+   videos (up to 30) in the system photo picker.
+   If the review device has no videos, tap "サンプル動画で試す" (Try with sample
+   videos) instead. The app draws three 7-second sample clips on the device and
+   starts editing them right away with the style selected in step 2
+   (default "Vlog"), so step 3 is then not needed.
+2. Under "2. 仕上がりを選ぶ" (Choose a finish), pick one of the three styles:
+   "Vlog", "SNS" (vertical 9:16, about 15 s) or "シネマ" (Cinema).
+   Optional switches: "会話を字幕にする" (Add subtitles from speech) and
+   "最初に撮影日を出す" (Show the recording date at the start; not shown for SNS).
+3. Under "3. 作る" (Create), tap "AI で編集する" (Edit with AI).
+   A progress bar is shown; "中止" cancels.
+   Processing takes about [N] seconds for 1 minute of footage on [device].
+4. When finished, the video plays under "できあがり" (Result).
+   Tap "写真に保存" (Save to Photos; asks for add-only Photos permission)
+   or "共有" (Share). "使った場面" lists the scenes used and why they were chosen.
+   "最初から" starts over.
+5. If the video has subtitles, "字幕を直す(N)" (Edit subtitles) opens a list where
+   each subtitle can be corrected or removed; "書き出し直す" (Export again) re-renders
+   the video with the same scenes. The sample videos contain no speech, so this
+   button does not appear for them.
+6. The "ⓘ" button at the top right ("このアプリについて", About this app) shows
+   the version, a privacy summary and a link to the privacy policy.
+
+Permissions:
+- Photos: add-only, requested only when "写真に保存" is tapped. The app does not
+  ask for read access; videos are chosen with the system photo picker.
+- Speech recognition: requested when "AI で編集する" is tapped with
+  "会話を字幕にする" on, and only on devices that support on-device Japanese
+  recognition. Recognition runs on device only (requiresOnDeviceRecognition).
+  If on-device recognition is unavailable or not allowed, the video is made
+  without subtitles and a notice is shown. The sample videos contain no speech.
+
+There are no in-app purchases in this version.
+```
+- 初版は無料・課金なしに決まったので、最後の 1 行はそのまま使う。課金を入れる版では、購入画面への行き方と「購入を復元」の場所に置き換える。
+- `[N]`・`[device]` は実機(TestFlight)で計測してから埋める。
+- 審査担当の言語は**未確認**なので英語で書く。
+
+## 5. 提出前の最終確認(リリース候補ごと)
+1. 実機(iPhone と iPad)で、選択 → 編集 → 再生 → 保存 → 共有が最後まで動く(TestFlight、👤 の端末)
+2. 機内モードで、端末に保存された動画(iCloud だけのものは除く)と「サンプル動画で試す」で、編集が最後まで動く(通信していないことの確認)
+3. 端末内の日本語音声認識のある実機で、字幕が付く。認識を許可しないとき・使えない端末で、字幕なしで知らせが出る
+4. (課金を入れる版だけ)購入・復元・解約後の挙動・返金後の挙動を Sandbox で確かめる
+5. 説明文・スクリーンショット・審査メモに、実装していない機能や、画面に無い文言が無い(`APP_STORE_LISTING.md` 4.1 の根拠の表と、4 章のボタンの文字を、そのビルドのコードと見比べる)
+6. プライバシーポリシー・サポートのページが開け、アプリ内にプライバシーポリシーへのリンクがある
+7. Xcode のプライバシーレポートに、想定外の API・SDK が無い
+8. 権利の台帳(2 章)に ❓ が残っていない
+
+## 出典(このとき実際に読んだページ)
+1. App Review Guidelines(2.1、2.3、3.1.1、3.1.2、4.2、5.1.1、5.1.2、5.2): https://developer.apple.com/app-store/review/guidelines/
+2. Schedule 2 and 3(v127、2026-10-13、3.8(b)): https://developer.apple.com/support/downloads/terms/schedules/Schedule-2-and-3-English.pdf
+3. Complying with Encryption Export Regulations: https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations.md
+4. Auto-renewable Subscriptions: https://developer.apple.com/app-store/subscriptions/
+5. App Privacy Details: https://developer.apple.com/app-store/app-privacy-details/
+6. Describing use of required reason API: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api.md
+7. Manage European Union Digital Services Act trader requirements: https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/
+8. Age ratings values and definitions: https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/
+
+**未確認(公式の原文を読めていないもの)**: 2.5 系(ソフトウェアの要件)の各項、Noto Sans CJK のライセンスの原文、iOS 標準フォントの焼き込みの可否、年次の自己分類報告の要否、3.1.2(a) の端末内機能の購読の審査での扱い。
