@@ -8,7 +8,9 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v13)],
     products: [.library(name: "VAECore", targets: ["VAECore"])],
     targets: [
-        .target(name: "VAECore"),
+        // 字幕の改行の規則(Q-32)。エンジン(Python)の vae/rules/linebreak_rules.json をそのままコピーしたもの(バイト単位で同じ。
+        // エンジン側が変わったら差し替える。LinebreakRulesTests が SHA-256 を確かめる)
+        .target(name: "VAECore", resources: [.copy("Resources/linebreak_rules.json")]),
         .testTarget(name: "VAECoreTests", dependencies: ["VAECore"]),
     ]
 )

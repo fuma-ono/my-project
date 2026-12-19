@@ -53,6 +53,10 @@ public struct SubtitleLayout {
     public var maxWidth: Double
     /// 1 行の文字数の上限
     public var maxLineChars: Int?
+    /// 文節の分け方(BudouX の代わり)。nil なら文字の種類の切り替わり(`phrases(_:)`)。テストで決まった文節を入れるため
+    public var phraser: ((String) -> [String])? = nil
+    /// 分けてはいけない位置の規則(Q-32、バンドルの linebreak_rules.json)
+    public var rules: LinebreakRules = .shared
     public var minDur = 0.8
     public var gap = 0.02
     public var hold = 0.3
@@ -104,7 +108,17 @@ public struct SubtitleLayout {
         return out
     }
 
-    static func isHiraOrLong(_ c: Character) -> Bool { isHiragana(c) || c == "ー" }        // Python の HIRA = [ぁ-ゖー]
+    /// 文節の境目の代わりで分けた文節
+    public static func phrases(_ text: String) -> [String] {
+        let a = Array(text)
+        let b = phraseBoundaries(a)
+        return zip([0] + b, b + [a.count]).map { String(a[$0.0..<$0.1]) }
+    }
+
+    static func isHiraOrLong(_ c: Character) -> Bool {                                    // Python の HIRA = [ぁ-ゖー]
+        guard let u = c.unicodeScalars.first?.value else { return false }
+        return (0x3041...0x3096).contains(u) || c == "ー"
+    }
 
     static func isKataKanji(_ c: Character) -> Bool {                                     // Python の KATA_KANJI = [ァ-ヺ一-龯々]
         guard let u = c.unicodeScalars.first?.value else { return false }
@@ -153,32 +167,101 @@ public struct SubtitleLayout {
         TextUtil.matches(protect, in: text).map { $0.range }.filter { $0.count > 1 }
     }
 
-    /// 改行・分割してよい位置(文字の間の位置)と、読点の直後かどうか
+    /// 分けてはいけない範囲(Q-32、Python の subtitles.no_break_spans)。重なる範囲はまとめる(接するだけはまとめない)
+    /// 1. `words` のひらがなの語・語幹(「あそび」「おしたり」「かんがえ」)の範囲(2 文字以上)
+    /// 2. `no_line_start` の文字(小さい仮名・ー・ん)の位置 i ごとの [i−1, i+1)(行の頭に来ない:「じ/ゅんび」)
+    public static func noBreakSpans(_ text: String, rules: LinebreakRules = .shared) -> [Range<Int>] {
+        let a = Array(text)
+        var spans: [(Int, Int)] = []
+        for rx in rules.words {
+            spans += TextUtil.matches(rx, in: text).map { $0.range }.filter { $0.count > 1 }.map { ($0.lowerBound, $0.upperBound) }
+        }
+        if a.count > 1 {
+            for i in 1..<a.count where rules.noLineStart.contains(a[i]) { spans.append((i - 1, i + 1)) }
+        }
+        spans.sort { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }
+        var merged: [(Int, Int)] = []
+        for (x, y) in spans {
+            if let last = merged.last, x < last.1 {
+                merged[merged.count - 1] = (last.0, max(last.1, y))
+            } else {
+                merged.append((x, y))
+            }
+        }
+        return merged.map { $0.0..<$0.1 }
+    }
+
+    /// 区切り p が分けてはいけない範囲の内側なら範囲の頭へ寄せる。頭が文の先頭なら nil(区切りを捨てる)(Python の shift_out_of_words)
+    public static func shiftOutOfWords(_ p: Int, _ spans: [Range<Int>]) -> Int? {
+        for r in spans where r.lowerBound < p && p < r.upperBound {
+            return r.lowerBound > 0 ? r.lowerBound : nil
+        }
+        return p
+    }
+
+    static let sentencePunct: Set<Character> = Set("、。,，?？!！")
+
+    /// 文節の境目を、ひらがなの規則で直したもの(Q-32、Python の subtitles.phrase_bounds)
+    /// 1. ひらがな 1 文字だけの文節: 助詞(`single_kana_attach_previous`)で前の文節の最後が句読点でなければ前に付ける
+    ///    (「公園/に/行く」→「公園に/行く」)。そうでなく次の文節がひらがなで始まるなら次に付ける(「あ/そびに」→「あそびに」)。
+    ///    判定は元の文節で 1 回だけ  2. 分けてはいけない範囲の内側の境目は範囲の頭へ寄せる(同じ位置は 1 つに)
+    public static func phraseBounds(_ phrases: [String], spans: [Range<Int>], rules: LinebreakRules = .shared) -> [Int] {
+        let phs = phrases.map { Array($0) }
+        var bounds: [Int] = []
+        var pos = 0
+        for ph in phs.dropLast() {
+            pos += ph.count
+            bounds.append(pos)
+        }
+        var drop = Set<Int>()
+        for (k, ph) in phs.enumerated() {
+            guard ph.count == 1, isHiraOrLong(ph[0]) else { continue }
+            let prevOK = k > 0 && !(phs[k - 1].last.map { sentencePunct.contains($0) } ?? true)
+            if rules.singleKanaAttachPrevious.contains(ph[0]) && prevOK {
+                drop.insert(k - 1)                                   // 前の文節との境目を消す
+            } else if k < phs.count - 1, let f = phs[k + 1].first, isHiraOrLong(f) {
+                drop.insert(k)                                       // 次の文節との境目を消す
+            }
+        }
+        var out: [Int] = []
+        for (k, p0) in bounds.enumerated() where !drop.contains(k) {
+            if let p = shiftOutOfWords(p0, spans), !out.contains(p) { out.append(p) }
+        }
+        return out.sorted()
+    }
+
+    /// 改行・分割してよい位置(文字の間の位置)と、読点の直後かどうか(Python の subtitles.allowed_breaks)
     public func allowedBreaks(_ text: String) -> [(pos: Int, comma: Bool)] {
         let a = Array(text)
         let spans = Self.protectedSpans(text)
         func inside(_ p: Int) -> Bool { spans.contains { $0.lowerBound < p && p < $0.upperBound } }
+        // 文節(BudouX の代わり)の境目を Q-32 の規則で直す
+        let nb = Self.noBreakSpans(text, rules: rules)
+        let bounds = Self.phraseBounds(phraser?(text) ?? Self.phrases(text), spans: nb, rules: rules)
         var out: [(Int, Bool)] = []
-        // 文節の境目の代わり + 長い文節の中の候補(Q-28。境目の代わりはひらがなだけの長い並びを区切らないので、各文節に当てる)
-        let bounds = Self.phraseBoundaries(a)
-        var cands: [Int] = []
-        for (x, y) in zip([0] + bounds, bounds + [a.count]) {
-            if y - x >= Self.longPhrase { cands += Self.innerBreaks(Array(a[x..<y])).map { x + $0 } }
-            if y < a.count { cands.append(y) }
-        }
-        for p0 in cands {
-            var p = p0
-            if p > 1, a[p - 1] == "と", ["いう", "いっ", "言う", "言っ"].contains(TextUtil.sub(a, p, p + 2)) {
-                p -= 1                                               // 「かどうかと/いう」→「かどうか/という」
+        // 直した境目 + 長い文節の中の候補(Q-28。境目の代わりはひらがなだけの長い並びを区切らないので、各文節に当てる)
+        let starts = [0] + bounds, ends = bounds + [a.count]
+        for k in starts.indices {
+            let x = starts[k], y = ends[k]
+            var cands = y - x >= Self.longPhrase ? Self.innerBreaks(Array(a[x..<y])).map { x + $0 } : []
+            if k < ends.count - 1 { cands.append(y) }
+            for p0 in cands {
+                guard var p = Self.shiftOutOfWords(p0, nb) else { continue }
+                if p > 1, a[p - 1] == "と", ["いう", "いっ", "言う", "言っ"].contains(TextUtil.sub(a, p, p + 2)) {
+                    p -= 1                                           // 「かどうかと/いう」→「かどうか/という」
+                }
+                if !inside(p) && !out.contains(where: { $0.0 == p }) { out.append((p, Self.commas.contains(a[p - 1]))) }
             }
-            if !inside(p) && !out.contains(where: { $0.0 == p }) { out.append((p, Self.commas.contains(a[p - 1]))) }
         }
         out.sort { $0.0 < $1.0 }
-        // 境目の無い長いまとまり(ひらがなだけの長い文など)は、保護範囲の外の任意の位置でも分けられるようにする
+        // 候補の無い長いまとまり(ひらがなだけの長い文など)で 1 行に収まらない所は、保護範囲の外の任意の位置でも分けられるようにする。
+        // 分けてはいけない範囲(Q-32)の外を選び、それが 1 つも無い所だけ範囲の内側も使う
         let pts = [0] + out.map { $0.0 } + [a.count]
         var extra: [(Int, Bool)] = []
         for (x, y) in zip(pts, pts.dropFirst()) where y - x > 1 && !fits(TextUtil.sub(a, x, y)) {
-            for p in (x + 1)..<y where !inside(p) { extra.append((p, false)) }
+            let free = ((x + 1)..<y).filter { !inside($0) }
+            let good = free.filter { Self.shiftOutOfWords($0, nb) == $0 }
+            extra += (good.isEmpty ? free : good).map { ($0, false) }
         }
         return (out + extra).sorted { $0.0 < $1.0 }.map { (pos: $0.0, comma: $0.1) }
     }
