@@ -43,6 +43,20 @@ final class LinebreakRulesTests: XCTestCase {
         XCTAssertEqual(r.words.count, try LinebreakRules.load(data).words.count)
     }
 
+    /// 同じリポジトリのエンジンに規則ファイルがあれば、バンドルのコピーとバイト単位で同じ(エンジン側だけ変わったときに気づく)。
+    /// このブランチのエンジンはまだ Q-32 の前なので、ファイルが無いときはスキップとして数える
+    func testBundledRulesMatchEngineFileWhenPresent() throws {
+        let engine = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("vae/rules/linebreak_rules.json")
+        guard FileManager.default.fileExists(atPath: engine.path) else {
+            throw XCTSkip("エンジンの規則ファイルがこのチェックアウトに無い: \(engine.path)")
+        }
+        let bundled = try Data(contentsOf: try XCTUnwrap(LinebreakRules.resourceURL))
+        XCTAssertEqual(try Data(contentsOf: engine), bundled, "エンジンの規則ファイルが変わった。ios/VAECore/Sources/VAECore/Resources にコピーし直し、SHA-256 の定数も変える")
+    }
+
     /// Python の test_hiragana_words_are_not_split と同じ 14 件
     func testHiraganaWordsAreNotSplit() {
         let cases: [([String], String)] = [
