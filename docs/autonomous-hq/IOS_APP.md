@@ -1,6 +1,6 @@
 # iOS アプリ「ツムギ - AI動画まとめ」(マイルストーン4 完了)
 
-最終更新: 2026-12-19(iOS エンジニア担当。字幕の改行の Q-32 をエンジンと同じ規則ファイルで移植。TestFlight を main なしで動かせるように変更。マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
+最終更新: 2026-12-20(iOS エンジニア担当。字幕の改行の位置の好み Q-33 を移植。2026-12-19: 字幕の改行の Q-32 をエンジンと同じ規則ファイルで移植。TestFlight を main なしで動かせるように変更。マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
 
 - **アプリ名(オーナー承認 2026-12-19「全部OK」)**: App Store の名前「ツムギ - AI動画まとめ」、ホーム画面の名前「ツムギ」(`CFBundleDisplayName`・`CFBundleName`)。バンドル ID は `jp.fuma.vae.aivideoedit` のまま。中の名前(`PRODUCT_NAME` = 実行ファイル・モジュール・スキーム・CI のパス)は利用者に見えないので `AIVideoEdit` のまま
 - **v1 は無料・アプリ内課金なし・日本のみ**(同じ承認)。アプリに StoreKit は無く、有料版・Pro を思わせる言葉も無い(テストで確認)。「このアプリについて」に「すべての機能を無料で使えます(アプリ内課金はありません)」と出す。配信国(日本のみ)と価格(無料)は App Store Connect で設定する(アプリのコードには無い)
@@ -31,7 +31,7 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
    - Python 版の「文の途中で切らない」(ASR の文の区切りへの寄せ)は、文の区間を会話の区間に含めることで代えている
 2. **字幕の焼き込み**(Q-25・Q-27) — 文字の処理は `VAECore`(`Fillers` / `Captions` / `SubtitleLayout` / `SubtitlePlanner`)に Python 版から移植。Python のテストと同じ確認を XCTest に
    - 言い淀み・合図・撮影の確認を出さない、1 行 16 文字・2 行まで、0.8 秒以上、8 字/秒まで(空きに延ばす → 声の 0.3 秒前から → 隣から譲ってもらう)、日付・時刻・数量の漢数字を算用数字に、字幕はカットをまたがない、確信度の低い文は出さない
-   - 改行の候補: Python は BudouX の文節。端末では BudouX を使わず、**ひらがな → 漢字・カタカナ・英数字の切り替わり(助詞の後)と句読点・かっこ**を文節の代わりにする。「と/いう」は分けない、数字・日付・英単語の中では分けない、境目の無い長いひらがなは任意の位置で分ける
+   - 改行の候補: Python は BudouX の文節。端末では BudouX を使わず、**ひらがな → 漢字・カタカナ・英数字の切り替わり(助詞の後)と句読点・かっこ**を文節の代わりにする。「と/いう」は分けない、数字・日付・英単語の中では分けない。境目の無い長いひらがなは、助詞の後 > 「て・で」の後 > 言い終わりの後 を好む(Q-33)。それでも収まらないときだけ任意の位置で分ける
    - Python 版との違い: 1 語に数が 2 つあるとき(「十四時十分」)、Python 版は前の変換を上書きしていた。Swift 版は両方変換する(端末の音声認識は語が長いことがあるため)
    - 確信度の下限は、端末の音声認識に合わせて平均 0.5・1 語 0.05(Python の Whisper 用は 0.7・0.1)。**実機の素材で未校正**
    - 描き方: 文字は書き出しの前に 1 回だけ画像(UIKit、システムのフォント = ヒラギノ角ゴ、太字、白、黒の縁取りと影)にし、合成(`VAECompositor`)の中で各コマに重ねる。下の中央、下から高さの 8%、字の大きさは短辺の 5%(最小 36)
@@ -68,16 +68,26 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - Q-28: ひらがなの多い長い文節(6 文字以上)の中の改行の候補(です・ます・ました の後、補助の言葉が続かない「〜て」の後、「〜たり」の後、引用の「と」+「おも」、「を」の後)。動画の終わりまで使う区間では、終わりを少し越える最後の語も字幕に入れる(0.06 秒の許容)
 - Q-30: 句読点の無い頭の「はい」「じゃあ」を出さない(後ろが漢字か「きょう・こちら・では」など話の始まりのとき、語の境目が合うときだけ。「はいる」「はいたつ」は残す)
 - Q-32(2026-12-19 移植): ひらがなの語の中で改行しない(下の「字幕の改行の規則ファイル」)
+- Q-33(2026-12-20 移植): 文節の境目が少ないとき(ひらがなだけの長い文)の改行の位置の好みと重み(下の「字幕の改行の位置の好み」)
 - Q-31: 頭の「えと」は言い淀みのとき(句読点・0.1 秒以上の間・伸ばし・「えっと/ええと/えーと」の書き方・すぐ後ろが漢字)だけ外す。「次も言い淀み」だけが理由の削除は、次も削除のときだけ(「えとうさん」が欠けない)。1 語の中の数をすべて直す。「十二分に」「十八番」・分数(「二十分の一」)は数にしない(時刻の続きなら数)。日付・時刻の 1 文字の数を揃える(「3月3日」「9時から10時」「1時間」「3分後」。「一時的」「十分です」「一月に」は残す)。「はい、チーズ」「はい、ポーズ」の「はい」と、指示語の「あれ、」を残す。時計が初期値(2000 年より前)の creationdate は使わない
 - 撮影日の時間帯: iPhone の creationdate(撮った場所の時刻と時差)を優先し、無ければ creation_time(UTC)を**この端末の時間帯**の日付にする(Python 版は既定 Asia/Tokyo。端末のアプリでは端末の時間帯が利用者の時間帯)。日本の 0〜9 時の撮影が前の日にならないことと、ロサンゼルスで撮った動画がその土地の日付になることをテストで確認
 
 ### 字幕の改行の規則ファイル(Q-32、2026-12-19)
 
-- **規則はエンジンと同じファイル**: `VAECore/Sources/VAECore/Resources/linebreak_rules.json` は、エンジンの `personal-side-projects/video-auto-edit/vae/rules/linebreak_rules.json`(ブランチ `claude/video-autoedit-q06-sports`、コミット 2b6fa31)を**バイト単位でそのままコピー**したもの。`Package.swift` の `resources: [.copy(...)]` で入れ、`LinebreakRules.shared` が `Bundle.module` から読む(正規表現は `NSRegularExpression` でそのまま)
+- **規則はエンジンと同じファイル**: `VAECore/Sources/VAECore/Resources/linebreak_rules.json` は、エンジンの `personal-side-projects/video-auto-edit/vae/rules/linebreak_rules.json`(ブランチ `claude/video-autoedit-q06-sports`。版 1 はコミット 2b6fa31、**今は版 2 = コミット 14c49b1(Q-33)、SHA-256 `b5512f90dfbf6171137aaab3abd3793a11a458f23b38b9880e7dd1bd2c6e73c2`**)を**バイト単位でそのままコピー**したもの。`Package.swift` の `resources: [.copy(...)]` で入れ、`LinebreakRules.shared` が `Bundle.module` から読む(正規表現は `NSRegularExpression` でそのまま)
 - **エンジン側の規則ファイルが変わったら、必ずファイルごとコピーし直し**、`LinebreakRules.expectedSHA256` を新しい SHA-256(`shasum -a 256`)に変える。手で書き写さない。`LinebreakRulesTests.testRuleFileIsBundledAndLoads` がバンドルのファイルの SHA-256 を定数と比べる。`testBundledRulesMatchEngineFileWhenPresent` は、同じチェックアウトにエンジンの規則ファイルがあればバイト単位で比べる(エンジン側だけ変わったら iOS の CI が落ちる)。**このブランチのエンジンはまだ Q-32 の前でファイルが無いので、このテストはスキップとして数える**(エンジンのブランチと合わさったら比べるようになる)
 - 移植した処理(`SubtitleLayout`、ENGINE_PORTING_SPEC.md §9): `noBreakSpans`(`words` の語の範囲 + `no_line_start` の文字の前後、重なる範囲だけまとめる)、`shiftOutOfWords`(範囲の内側の区切りは範囲の頭へ。頭が文の先頭なら捨てる)、`phraseBounds`(1 文字のひらがなの文節を前か次に付ける。判定は元の文節で 1 回だけ)、`allowedBreaks` で直した文節に Q-28 の候補を足して、それにも `shiftOutOfWords` → 「と/いう」の寄せ → 数字・英単語の保護
 - 端末の文節は BudouX ではなく文字の種類の切り替わり(`SubtitleLayout.phrases`)。規則はこの文節にもそのまま当てる(「公園/に/行く」→「公園に/行く」)。テストでは `SubtitleLayout.phraser` に決まった文節を入れて、Python の `test_linebreak_rules.py` と同じ入力・同じ答えを確かめる(14 件 + 文の頭に寄る区切り・「でしょう/でした」の中・端末の文節での 8 文)
-- **Python との違い**: Python は候補が 1 つも無いときだけ「任意の位置」を足す。Swift は前から、候補と候補の間が 1 行に収まらない所にも任意の位置を足す(文字の種類の文節では、ひらがなだけの長い文に候補が少ないため)。この任意の位置も分けてはいけない範囲の外を選び、外が無い所だけ内側も使う。また幅に収まる文には任意の位置を足さない(結果の行は同じ。`allowedBreaks` の一覧だけが違う)。ひらがなの判定(`isHiraOrLong`)を Python の `[ぁ-ゖー]` と同じ範囲(U+3041〜U+3096 とー)に揃えた
+- **Python との違い**: Python は候補が 1 つも無いときだけ「任意の位置」を足す。Swift は前から、候補と候補の間が 1 行に収まらない所にも任意の位置を足す(文字の種類の文節では、ひらがなだけの長い文に候補が少ないため)。この任意の位置も分けてはいけない範囲の外を選び、外が無い所だけ内側も使う。また幅に収まる文には任意の位置を足さない(結果の行は同じ。`allowedBreaks` の一覧だけが違う)。ひらがなの判定(`isHiraOrLong`)を Python の `[ぁ-ゖー]` と同じ範囲(U+3041〜U+3096 とー)に揃えた。**この違いは Q-33 で変えた**(次の節)
+
+### 字幕の改行の位置の好み(Q-33、2026-12-20)
+
+- 規則ファイルの版 2 の `preferred_break_after`(組 `particle`・`te`・`sentence_end` の順。各組は `before`/`after` の正規表現の組)と `break_penalty`(`preferred` 0・1・2、`boundary` 2、`inner` 3、`any` 6、`unit_like_comma` = `sentence_end`)を `LinebreakRules` が読む(`preferredBreakAfter`・`breakPenalty`)。キーが無い規則ファイル(版 1)は重みがすべて 0 で、Q-32 までの選び方と同じ。`preferred` の数が組より少ないファイルは読まない
+- 移植した処理(`SubtitleLayout`、ENGINE_PORTING_SPEC.md §9): `preferredRank(text, p)`(`before` を p の前の文字列の中で探し、`after` を p の後ろの頭に当てる。前の組から見て最初に当たった組。NSRegularExpression には文全体の NSString と範囲を渡す。既定の「範囲の端を ^・$ の端にする・範囲の外を見ない」で Python の `text[:p]`・`text[p:]` と同じ)、`rankedBreaks`(Python の `ranked_breaks`: 6 文字以上の文節の中で好みに当たり、分けてはいけない範囲の内側でない位置を足す。重みは 当たった組の値 / 文節の境目 = boundary / Q-28 の候補だけ = inner / 任意 = any。同じ位置が境目と文節の中の両方から来たら境目)、`splitLines`(文字数の差 +(読点 −4 / 重み)、同点は前)、`splitUnits`(表示の回数 > 読点以外で分ける回数 > 最も長い単位 + 重みの和。`sentence_end` の位置は読点の直後と同じに数える)
+- テスト(`PreferredBreaksTests` 8 件、作った文のみ): Python の Q-33 のテストのうち、`test_preferred_break_rules_are_plain_data_both_sides_can_read`・`test_preferred_rank`(24 件)・`test_long_hiragana_sentence_breaks_at_preferred_positions`(18 文。Python の `_Chunks` と同じ「句読点の後だけ」の文節と、端末の文節の両方で同じ答え)・`test_preferred_positions_beat_odd_phrase_bounds`(3 件、決まった文節と端末の文節)・`test_short_or_punctuated_text_keeps_old_behaviour`。実際の BudouX を通す `test_real_budoux_lines_avoid_odd_breaks` は、同じ 3 文を端末の文節で確かめる(`testDeviceLinesAvoidOddBreaks`)。ほかに重みと種類・版 1 のファイルの読み込みの 2 件。`test_hiragana_words_are_not_split` の答えが 1 件変わった(「まってください/いま/じゅんびです」)のも Python と同じに直した
+- **Python との違い(Q-33 で変えたこと)**: 前は Swift だけ、候補と候補の間が 1 行に収まらない所に**いつも**任意の位置を足していた。Q-33 で候補が増えると、この任意の位置(重み 6)で 1 回の表示に収めるほうが、Python の 2 回の表示より「表示の回数が少ない」で勝つことがあった(「くるまのなかでうたをうたい / ながら…」。Python は「くるまのなかでうたを | うたいながらやまの / ほうまで…」)。**仕様に合わせ、任意の位置は予備にした**: `splitUnits` はまず Python と同じ候補・同じ「2 行に収まるか」で分け、分け方が無いときだけ予備(`rankedBreaks(fallback: true)`)を使う。`splitLines` も同じ(Python と同じ候補で収まらないときだけ予備)。短い表示を隣とまとめるときは Python と同じ候補だけで見る。Python は分け方が無いとき 1 つの表示のまま(はみ出し)にするが、Swift は予備で収める(端末の文節はひらがなだけの文に境目が無いので)
+- 残る違い: 候補が 1 つも無いとき、Python は幅に関係なく任意の位置を足すが、Swift は 1 行に収まる文には足さない(分ける必要が無いので結果の行は同じ。`allowedBreaks` の一覧だけが違う)。予備の任意の位置の読点の判定は Python の任意の位置と同じ(前は常に「読点の後でない」)
+- 速さ: `rankedBreaks` は 1 回の呼び出しの中で位置ごとの好みを覚える(同じ位置を 2 回調べない)。表示の分け方は Python と同じく部分ごとに `rankedBreaks` をし直す。CI の `LinebreakRulesTests`・`PreferredBreaksTests` は 0.1 秒未満。**実機での字幕の作成時間は未測定**
 
 ## マイルストーン4で足したこと(2026-12-18)
 
@@ -160,7 +170,7 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - 会話の検出・字幕はマイルストーン2で追加(端末内の音声認識と音の分類)。Python 版の「文の途中で切らない」は、文の区間を会話の区間に含めることで代えている
 - **CLIP はなし**。場面の近さは Vision の特徴量(使えない端末では 8×8 の色の縮小画像)で代用。場面の種類は Vision の画像分類のキーワードから大まかに当てはめる
 - 地面ばかりの映像の検出(Q-17)なし。タイトル画面の検出は iOS 18 の「実用的な画像」判定で代用(iOS 17 では効かない)
-- 字幕の改行の候補は BudouX の代わりに、ひらがなの切り替わり + Q-28 の長い文節の中の候補。Q-32 の「分けてはいけない位置」の規則はエンジンと同じファイルを使う
+- 字幕の改行の候補は BudouX の代わりに、ひらがなの切り替わり + Q-28 の長い文節の中の候補 + Q-33 の位置の好み。Q-32 の「分けてはいけない位置」と Q-33 の好み・重みの規則はエンジンと同じファイルを使う
 - 書き出し後のトゥルーピークの確認なし(サンプルのピークで -3 dBFS 以下に抑えている)
 - ディゾルブの重ね部分が元の動画に足りないときは、Python 版のようにフレームを複製せず、その境目はディゾルブをやめて通常のカットにする
 
@@ -184,6 +194,7 @@ xcodebuild -project AIVideoEdit.xcodeproj -scheme AIVideoEdit \
 - CI の Xcode: **26.3 に固定**(17C529)、iOS シミュレーター SDK 26.2。XcodeGen は **2.49.1 に固定**(公式リリースの xcodegen.zip、SHA-256 を照合。取れないときだけ Homebrew にし、版が違えば止める)
 - 実機向けのビルド: `-destination 'generic/platform=iOS'`・`CODE_SIGNING_ALLOWED=NO` でビルドだけ(署名なし。テストはシミュレーター)
 - 並行処理の検査: `SWIFT_STRICT_CONCURRENCY=complete`(Swift 5 のモードなので警告)。CI の「Concurrency warnings」で一覧を出す
+- **Q-33 の移植の結果**(2026-12-20): コミット 5ba7104、run https://github.com/fuma-ono/my-project/actions/runs/50617950450 (push)と https://github.com/fuma-ono/my-project/actions/runs/50617958601 (PR)、どちらもすべて成功(エンジンの `video-auto-edit-ci` も push 50617950420・PR 50617958555 とも成功)。CI のログで確認: VAECore `swift test` **88 件実行、うち 1 件スキップ、失敗 0**(80 件 + `PreferredBreaksTests` 8 件。スキップは前と同じ `testBundledRulesMatchEngineFileWhenPresent`)。App `** BUILD SUCCEEDED **`・`** TEST SUCCEEDED **`、**39 件実行・2 件スキップ(前と同じ 2 件)・失敗 0**(push 約 1314 秒・PR 約 1202 秒)。実機向けのビルド `** BUILD SUCCEEDED **`。push の run のスクリーンショットのジョブも成功。アプリ本体の警告は前と同じ `usesCPUOnly` の非推奨 3 か所だけ
 - **Q-32 の移植の結果**(2026-12-19): コミット 52f24d2、run https://github.com/fuma-ono/my-project/actions/runs/50451251313 (push)と https://github.com/fuma-ono/my-project/actions/runs/50451255033 (PR)、どちらもすべて成功。CI のログで確認: VAECore `swift test` **80 件実行、うち 1 件スキップ、失敗 0**(72 件 + `LinebreakRulesTests` 8 件。スキップはエンジンの規則ファイルがこのブランチにまだ無いための `testBundledRulesMatchEngineFileWhenPresent`)。App `** BUILD SUCCEEDED **`・`** TEST SUCCEEDED **`、39 件実行・2 件スキップ(前と同じ 2 件)・失敗 0。実機向けのビルド `** BUILD SUCCEEDED **`。push の run のスクリーンショットのジョブも成功
 - **マイルストーン4の結果**: コミット be8828c、run https://github.com/fuma-ono/my-project/actions/runs/50422233474 (push)と https://github.com/fuma-ono/my-project/actions/runs/50422240044 (PR)、どちらもすべて成功。CI のログで確認:
   - VAECore: `swift test` **72 件実行、失敗 0**(マイルストーン3は 64 件。字幕を直す一覧の 8 件を追加)
