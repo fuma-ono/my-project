@@ -1,6 +1,6 @@
 # 編集エンジンの移植仕様(Python 参照実装 → iOS / Swift)
 
-最終更新: 2026-12-19(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-32 時点)
+最終更新: 2026-12-20(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-33 時点)
 
 Swift 版(`ios/VAECore`)が Python 版と同じ編集の判断をするための仕様。**数値は Python 版の定数そのもの**で、
 変えるときは Python 側で評価(7 セット)してから両方を変える。各項目に Python の関数と、振る舞いを固定している
@@ -171,7 +171,7 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 テスト: `test_finished_audio_is_brought_to_the_target_loudness`、`test_loud_peaks_are_held_below_the_ceiling_before_export`、
 `test_finished_video_never_exceeds_the_true_peak_limit`、`test_ambient_sound_overlaps_across_cuts_but_speech_is_left_alone`
 
-## 9. 字幕(Q-25 / Q-27 / Q-28)
+## 9. 字幕(Q-25 / Q-27 / Q-28 / Q-32 / Q-33)
 
 字幕は**区間ごと**に作り、カットをまたがない。順番:
 
@@ -192,14 +192,17 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
    分 = 後ろが `_DURATION_AFTER`(間・後・前・ほど・くらい・ぐらい・以内・以上・まで・から・経・待・弱・強)のとき、秒 = すべて。
    変えないもの: 分数(「分の」+数)、②でない「十二分(に|な)」「十八番」(後ろが 目・線・ホーム・乗り場・出口・窓口 なら変える)、日・人・回など他の 1 文字(「一緒」「一人」「十分です」「一日中」「三日月」「万一」「七五三」「五分五分」「二分する」「一時的」)
 5. **表示の分け方**(`subtitles.build_events`): 文末記号(。？！?!)で文に分ける。1 行 16 文字まで(`captions.LINE_CHARS`、末尾の句読点は数えない)かつ画面の幅(幅 − 左右 6%)に収める。1 回の表示は 2 行まで
-   - 表示単位(`split_units`、動的計画法): 優先順位は ①表示の回数が少ない ②読点の直後以外で分ける回数が少ない ③最も長い単位が短い
-   - 2 行への分け方(`split_lines`): 両方の行が収まる候補のうち、|行1 − 行2| の文字数 −(読点の直後なら 4)が最小
+   - 表示単位(`split_units`、動的計画法、後ろから): 優先順位は ①表示の回数が少ない ②読点の直後以外で分ける回数が少ない ③**最も長い単位の文字数 + 分けた位置の重みの和**が小さい(Q-33。各位置で残りの最良を 1 つだけ持ち、比べるのは ①②③ の組。重みは下の `ranked_breaks`。`break_penalty.unit_like_comma` の組(`sentence_end`)の位置は**読点の直後と同じに数え**、②に数えず重みも 0。文の最後(位置 = 文字数)も重み 0)
+   - 2 行への分け方(`split_lines`): 両方の行が収まる候補のうち、|行1 − 行2| の文字数 +(読点の直後なら −4、それ以外は位置の重み)が最小(同点は前の位置)
    - 改行の候補(`allowed_breaks`): BudouX の文節の境目を **`phrase_bounds` で直したもの**(Q-32、下記)。数字・日付・時刻・英単語の内側では分けない(`PROTECT`)。「と/いう」は「/という」に寄せる。
      **分けてはいけない位置(Q-32)**: 規則は **`personal-side-projects/video-auto-edit/vae/rules/linebreak_rules.json` を Swift 側もそのまま読む**(バンドルにコピーし、手で書き写さない。`version` が変わったら差し替える)。
      ①`no_break_spans`: `words` の各正規表現(NSRegularExpression でそのまま使える: 文字クラス・選択・固定長の否定の後読みだけ)に当たる範囲(長さ 2 以上)と、`no_line_start` の文字の位置 i ごとの範囲 [i−1, i+1)。範囲を開始位置で並べ、**重なる**範囲(次の開始 < 今の終わり。接するだけはまとめない)を 1 つにまとめる
      ②`shift_out_of_words(p)`: 区切り p がまとめた範囲 [a, b) の内側(a < p < b)なら a に寄せる。a = 0 なら区切りを捨てる
      ③`phrase_bounds`: 文節(BudouX、端末では文字の種類の切り替わり)のうち、ひらがな 1 文字だけの文節 k について、`single_kana_attach_previous` に入っていて k > 0 かつ前の文節の最後が句読点(、。,，?？!！)でなければ k−1 と k の境目を消す。そうでなく、次の文節がひらがなで始まるなら k と k+1 の境目を消す(判定は元の文節で 1 回だけ。消した後に作り直さない)。残った境目に ② を当てる(同じ位置は 1 つに)
-     ④直した文節ごとに、6 文字以上なら下の `inner_breaks` の候補を足し、その候補にも ② を当てる。⑤その後で「と/いう」の寄せと `PROTECT`。候補が 1 つも無いときは、`PROTECT` と ① の範囲の外の任意の位置(それも無ければ `PROTECT` の外の任意の位置)
+     ④直した文節ごとに、6 文字以上なら下の `inner_breaks` の候補と、**文節の中の位置 p(文節の頭から 2 文字目以降、終わりの 2 文字前まで)のうち `preferred_rank` が当たり、① の範囲の内側でない位置**(Q-33)を足し、その候補にも ② を当てる。⑤その後で「と/いう」の寄せと `PROTECT`。候補が 1 つも無いときは、`PROTECT` と ① の範囲の外の任意の位置(それも無ければ `PROTECT` の外の任意の位置)
+     **位置の好みと重み(Q-33、`ranked_breaks`)**: `preferred_break_after` は組(`particle`・`te`・`sentence_end`)の順の並び。各組の `patterns` は `before` と `after` の組で、位置 p が組 r に当たるのは、ある組で `before` が **text の 0〜p(p の前の文字列)の中に見つかり**(`$` で終わるので終わりに当たる)、かつ `after` が **text の p〜(後ろの文字列)の頭に当たる**(`^` で始まる)とき。前の組から順に見て、最初に当たった組が r(`preferred_rank`)。
+     候補の重み: r があれば `break_penalty.preferred[r]`(0・1・2)、無ければ 文節の境目(③ の境目)は `boundary`(2)、④の文節の中の候補だけなら `inner`(3)、任意の位置は `any`(6、任意の位置は好みを見ない)。同じ位置が文節の境目と文節の中の両方から来たら境目として扱う。正規表現は NSRegularExpression でそのまま使える(文字クラス・選択・否定の先読み・`$`・`^` だけ。後読み・繰り返し・\d などは使わない)
+     **規則ファイルの版 2 の SHA-256**: `b5512f90dfbf6171137aaab3abd3793a11a458f23b38b9880e7dd1bd2c6e73c2`(版 1 = Q-32 は `e8bec501…2d90`)。iOS のバンドルのコピーと `LinebreakRules.expectedSHA256` をこの値に差し替え、`preferred_break_after`・`break_penalty` を読む処理と上の重み付けを Swift に足す
      **6 文字以上の文節の中**には `inner_breaks` の候補を足す(Q-28): ①です・ます・ました・でした・ません の後(後ろが か・ね・よ・け・が・し・の・で・と・な・ら なら分けない)
      ②ひらがなの前に続く「て・で」の後で、後ろがひらがなで `TE_CONT`(いるおあくきもはほみたしすさゃにながかねよやのばんてで)以外、かつ「ます・まし・ませ」でない
      ③「たり・だり」の後(後ろがひらがな) ④「と」の後に「おも」「思」 ⑤「を」の後。どれも分けた両側が 2 文字以上
@@ -209,12 +212,13 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 テスト: `test_subtitles_only_for_confident_sentences`、`test_last_word_past_clip_end_is_kept`、`test_dedupe_repeats_removes_stutter_but_keeps_short_words`、
 `test_fillers_and_leading_cue_are_removed_but_content_words_stay`、`test_bare_leading_hai_is_removed_only_before_a_new_phrase`、`test_memo_like_utterances_are_skipped`、`test_dates_and_times_become_arabic_numerals`、
 `test_words_that_only_look_like_numbers_stay`、`test_leading_eto_that_starts_a_real_word_stays`、`test_leading_eto_filler_is_still_removed`、`test_every_numeral_in_one_word_token_is_converted`、`test_idioms_and_fractions_are_not_numbers`、`test_dates_and_times_use_one_style`、`test_leading_words_with_meaning_stay`、`test_long_sentence_is_split_into_short_displays`、`test_line_break_does_not_split_toiu`、
-`test_inner_breaks_in_long_hiragana_phrases`、`test_linebreak_rules.py` の全件(`test_hiragana_words_are_not_split` は BudouX の代わりの決まった文節を入力にしているので、Swift では同じ文節を入れて同じ結果になることを確かめる)、`test_fast_subtitle_is_extended_into_free_time`、`test_fast_subtitle_borrows_from_a_slow_neighbour`、
+`test_inner_breaks_in_long_hiragana_phrases`、`test_linebreak_rules.py` の全件(`test_hiragana_words_are_not_split` は BudouX の代わりの決まった文節を入力にしているので、Swift では同じ文節を入れて同じ結果になることを確かめる。Q-33 の `test_preferred_rank`・`test_long_hiragana_sentence_breaks_at_preferred_positions`(句読点の後だけを境目にした文節 = 端末の方式でひらがなだけの文と同じ)・`test_preferred_positions_beat_odd_phrase_bounds`・`test_short_or_punctuated_text_keeps_old_behaviour` も同じ。どれも 1 行 16 文字、幅は見ない)、`test_fast_subtitle_is_extended_into_free_time`、`test_fast_subtitle_borrows_from_a_slow_neighbour`、
 `test_fast_subtitle_does_not_cross_the_cut`、`test_ac_s2_no_break_inside_numbers`、`test_ac_s5_lines_fit_screen_width`
 
 **端末での注意**: BudouX が無い場合、Swift 版(`SubtitleLayout`)は文字の種類の切り替わり(ひらがな → 漢字・カタカナ・英数字)を文節の境目の代わりにしている。
 この代わりでは、ひらがなだけの長い並び(「おいしくてまたきたいと」)に候補がまったく無いので、**`inner_breaks` の規則は、文字の種類で作った各文節(6 文字以上)にもそのまま当てる**。
 Q-32 の `phrase_bounds` も文字の種類で作った文節にそのまま当てる(「公園/に/行く」の「に」は 1 文字の助詞なので「公園に/行く」になる)。
+Q-33 の位置の好みは、ひらがなだけの長い文(端末では 1 つの文節)で特に効く: 前は候補が無く任意の位置の均等で「ともだちとうみ/にいって」「あ/りがとう」と分かれていたのが、「ともだちとうみに/いって」「あそびに/きてくれてありがとう…」になる(QUALITY_REPORT の Q-33)。
 文末の補い(`transcribe.sentence_mark`): 発話(VAD の区切り)の終わりが `SENT_FINAL`(ます・です・ました・でした・ません・ましょう・でしょう・た・だ・ね・よ・か・わ・ぞ)なら「。」、それ以外は「、」。端末の音声認識が句読点を出さないときに使う
 
 ## 10. 冒頭のタイトル(`vae/highlight/title.py`、Q-26)

@@ -4,6 +4,7 @@
 2. 1回に表示する量: 最大2行。入りきらない文は意味の切れ目で複数回の表示に分ける(P9)
 3. 改行位置: BudouX の文節境界を候補にし、読点の直後を優先。
    数字・年月日・時刻・英単語の内側では区切らない(P8)。ひらがなの語の内側(BudouX の誤り)は vae/rules/linebreak_rules.json の規則で避ける(Q-32)
+   文節の境目が少ないとき(ひらがなだけの長い文)は、助詞の後 > 「て・で」の後 > 言い終わりの後 の順に好む(同じファイルの preferred_break_after、Q-33)
 4. はみ出し: IPAゴシック(太字・縁取り込み)の実寸で1行の幅を測り、画面幅から左右余白を引いた幅に収める
 5. 表示時間: 0.8秒未満の表示は隣とまとめるか、前後の空き時間に延ばす。次の表示と重ねない。
    短い空白(0.3秒未満)で表示が途切れてちらつかないよう、次の表示まで延ばす
@@ -109,6 +110,24 @@ LINEBREAK_RULES = json.loads((Path(__file__).parent / "rules" / "linebreak_rules
 NO_LINE_START = set(LINEBREAK_RULES["no_line_start"])
 SINGLE_ATTACH_PREV = set(LINEBREAK_RULES["single_kana_attach_previous"])
 NO_BREAK_WORDS = [re.compile(w) for w in LINEBREAK_RULES["words"]]
+# 改行の位置の好み(Q-33): 順に 助詞の後 > 「て・で」の後 > 言い終わりの後。各組は (前の正規表現, 後ろの正規表現) の並び
+PREFERRED_AFTER = [[(re.compile(q["before"]), re.compile(q["after"])) for q in g["patterns"]]
+                   for g in LINEBREAK_RULES["preferred_break_after"]]
+PENALTY = LINEBREAK_RULES["break_penalty"]
+
+
+GROUP_NAMES = [g["name"] for g in LINEBREAK_RULES["preferred_break_after"]]
+UNIT_LIKE_COMMA = set(PENALTY.get("unit_like_comma", []))
+
+
+def preferred_rank(text, p):
+    """位置 p が preferred_break_after の何番目の組に当たるか(当たらなければ None)。
+    前の正規表現は text[:p] の終わりに、後ろの正規表現は text[p:] の頭に当たること(Q-33)"""
+    a, b = text[:p], text[p:]
+    for r, pats in enumerate(PREFERRED_AFTER):
+        if any(bx.search(a) and ax.match(b) for bx, ax in pats):
+            return r
+    return None
 
 
 def no_break_spans(text):
@@ -166,33 +185,50 @@ def phrase_bounds(text):
     return sorted(out), spans
 
 
-def allowed_breaks(text):
-    """改行・分割してよい位置(文字の間の位置)と、読点直後かどうか"""
+def ranked_breaks(text):
+    """改行・分割してよい位置と、読点直後かどうかと、その位置の重み(小さいほど良い。`break_penalty`、Q-33)と、位置の種類
+    (`preferred_break_after` の組の名前、または boundary / inner / any)
+    候補: ①文節の境目(`phrase_bounds`) ②6 文字以上の文節の中の Q-28 の候補(`inner_breaks`) ③6 文字以上の文節の中で
+    `preferred_break_after` に当たる位置(分けた両側が 2 文字以上。分けてはいけない範囲・数字などの内側は除く、Q-33)。
+    重み: `preferred_break_after` に当たれば その順の値、当たらない文節の境目は boundary、②だけは inner"""
     spans = protected_spans(text)
     inside = lambda p: any(a < p < b for a, b in spans)
     bounds, nb_spans = phrase_bounds(text)
-    out = []
+    kind = {}                                                       # 位置 -> "boundary" / "inner"
     starts = [0] + bounds
     ends = bounds + [len(text)]
     for k, (s, e) in enumerate(zip(starts, ends)):
         ph = text[s:e]
-        cand = [s + q for q in inner_breaks(ph)] if len(ph) >= LONG_PHRASE else []
+        cand = []
+        if len(ph) >= LONG_PHRASE:
+            cand += [(s + q, "inner") for q in inner_breaks(ph)]
+            cand += [(p, "inner") for p in range(s + 2, e - 1)
+                     if preferred_rank(text, p) is not None and shift_out_of_words(p, nb_spans) == p]
         if k < len(ends) - 1:
-            cand.append(e)
-        for p in cand:
+            cand.append((e, "boundary"))
+        for p, kd in cand:
             p = shift_out_of_words(p, nb_spans)
             if p is None:
                 continue
             if text[p - 1] == "と" and text[p:p + 2] in ("いう", "いっ", "言う", "言っ") and p > 1:
                 p -= 1                                   # 「かどうかと/いう」→「かどうか/という」(引用の「という」を分けない)
-            if not inside(p) and p not in [q for q, _ in out]:
-                out.append((p, text[p - 1] in "、,，"))
-    out.sort()
-    if not out:  # 文節境界が無い長い語などは、保護範囲の外の任意の位置(分けてはいけない範囲の内側も避ける)
-        out = [(p, False) for p in range(1, len(text)) if not inside(p) and shift_out_of_words(p, nb_spans) == p]
-        if not out:
-            out = [(p, False) for p in range(1, len(text)) if not inside(p)]
+            if not inside(p) and (p not in kind or kd == "boundary"):
+                kind[p] = kd
+    if not kind:  # 文節境界が無い長い語などは、保護範囲の外の任意の位置(分けてはいけない範囲の内側も避ける)
+        kind = {p: "any" for p in range(1, len(text)) if not inside(p) and shift_out_of_words(p, nb_spans) == p}
+        if not kind:
+            kind = {p: "any" for p in range(1, len(text)) if not inside(p)}
+    out = []
+    for p in sorted(kind):
+        r = preferred_rank(text, p) if kind[p] != "any" else None
+        pen = PENALTY["preferred"][r] if r is not None else PENALTY[kind[p]]
+        out.append((p, text[p - 1] in "、,，", pen, GROUP_NAMES[r] if r is not None else kind[p]))
     return out
+
+
+def allowed_breaks(text):
+    """改行・分割してよい位置(文字の間の位置)と、読点直後かどうか"""
+    return [(p, c) for p, c, _, _ in ranked_breaks(text)]
 
 
 def split_lines(text, fits):
@@ -200,11 +236,11 @@ def split_lines(text, fits):
     if fits(text):
         return [text]
     best = None
-    for p, comma in allowed_breaks(text):
+    for p, comma, pen, _ in ranked_breaks(text):
         a, b = text[:p], text[p:]
         if fits(a) and fits(b):
-            # 読点の直後は4文字分の優遇。それ以上偏るなら均等な位置を選ぶ
-            score = (abs(len(a) - len(b)) - (4 if comma else 0),)
+            # 読点の直後は4文字分の優遇。それ以外は位置の重み(Q-33: 助詞の後 > て・での後 > 言い終わり > その他)を文字数の差に足す
+            score = (abs(len(a) - len(b)) + (-4 if comma else pen),)
             if best is None or score < best[0]:
                 best = (score, [a, b])
     return best[1] if best else None
@@ -212,22 +248,26 @@ def split_lines(text, fits):
 
 def split_units(text, fits2):
     """文を、2行に収まる表示単位に分ける(動的計画法)。
-    優先順位: 表示回数が少ない > 読点直後で分ける > 長さが均等"""
+    優先順位: 表示回数が少ない > 読点直後で分ける > 最も長い単位の長さ + 分けた位置の重みの和(Q-33)が小さい。
+    `unit_like_comma` の組(句読点の無い言い終わり「〜ました/」)は読点の直後と同じに数える(Q-33)"""
     if fits2(text):
         return [text]
     n = len(text)
-    br = {p: c for p, c in allowed_breaks(text)}
+    br = {p: (c or g in UNIT_LIKE_COMMA, pen) for p, c, pen, g in ranked_breaks(text)}
     pts = sorted(br) + [n]
-    best = {n: (0, 0, 0, [])}                      # 位置 -> (表示回数, 読点以外で分けた回数, 最大長, 分割)
+    best = {n: (0, 0, 0, 0, [])}                   # 位置 -> (表示回数, 読点以外で分けた回数, 最大長, 重みの和, 分割)
     for i in reversed([0] + sorted(br)):
         for j in pts:
             if j <= i or j not in best or not fits2(text[i:j]):
                 continue
-            c, nc, mx, rest = best[j]
-            cand = (c + 1, nc + (0 if j == n or br.get(j) else 1), max(mx, j - i), [text[i:j]] + rest)
-            if i not in best or cand[:3] < best[i][:3]:
+            c, nc, mx, pw, rest = best[j]
+            comma, pen = br.get(j, (True, 0))
+            cand = (c + 1, nc + (0 if j == n or comma else 1), max(mx, j - i), pw + (0 if j == n or comma else pen),
+                    [text[i:j]] + rest)
+            key = lambda x: (x[0], x[1], x[2] + x[3])
+            if i not in best or key(cand) < key(best[i]):
                 best[i] = cand
-    return best[0][3] if 0 in best else [text]   # 収まらない場合はそのまま(overflow として記録される)
+    return best[0][4] if 0 in best else [text]   # 収まらない場合はそのまま(overflow として記録される)
 
 
 def build_events(words, remap_snap, vw, font_size, outline, margin_lr, min_dur=0.8, gap=0.02, hold=0.3, font_path=None,
