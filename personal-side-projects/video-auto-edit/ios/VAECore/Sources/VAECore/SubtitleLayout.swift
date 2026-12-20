@@ -230,82 +230,175 @@ public struct SubtitleLayout {
         return out.sorted()
     }
 
-    /// 改行・分割してよい位置(文字の間の位置)と、読点の直後かどうか(Python の subtitles.allowed_breaks)
-    public func allowedBreaks(_ text: String) -> [(pos: Int, comma: Bool)] {
+    /// 改行の位置の好み(Q-33)を 1 つの文で何度も調べるための入れ物。正規表現は文全体の NSString に範囲を指定して当てる
+    /// (既定の「範囲の端を ^・$ の端にする」「範囲の外を見ない」で、Python の text[:p] / text[p:] に当てるのと同じ)
+    struct Ranker {
+        /// 文全体(NSString のまま持ち、正規表現に毎回同じものを渡す)
+        let s: String
+        /// 文字 k の前までの UTF-16 の長さ
+        let off: [Int]
+        let groups: [LinebreakRules.BreakPreference]
+
+        init(_ a: [Character], rules: LinebreakRules) {
+            s = NSString(string: String(a)) as String
+            var o = [0]
+            for c in a { o.append(o.last! + c.utf16.count) }
+            off = o
+            groups = rules.preferredBreakAfter
+        }
+
+        func rank(_ p: Int) -> Int? {
+            guard p > 0, p < off.count - 1 else { return nil }
+            let before = NSRange(location: 0, length: off[p]), after = NSRange(location: off[p], length: off[off.count - 1] - off[p])
+            for (r, g) in groups.enumerated()
+            where g.patterns.contains(where: { $0.before.firstMatch(in: s, range: before) != nil && $0.after.firstMatch(in: s, range: after) != nil }) {
+                return r
+            }
+            return nil
+        }
+    }
+
+    /// 位置 p が `preferred_break_after` の何番目の組に当たるか(当たらなければ nil)。Python の subtitles.preferred_rank(Q-33)
+    public static func preferredRank(_ text: String, _ p: Int, rules: LinebreakRules = .shared) -> Int? {
+        Ranker(Array(text), rules: rules).rank(p)
+    }
+
+    /// 改行・分割してよい位置と、読点の直後かどうかと、位置の重み(小さいほど良い。`break_penalty`)と、位置の種類
+    /// (`preferred_break_after` の組の名前、または boundary / inner / any)。Python の subtitles.ranked_breaks(Q-33)
+    /// 候補: 1. 文節の境目(`phraseBounds`) 2. 6 文字以上の文節の中の Q-28 の候補(`innerBreaks`)
+    /// 3. 6 文字以上の文節の中で `preferred_break_after` に当たる位置(分けた両側が 2 文字以上、分けてはいけない範囲の内側は除く)
+    /// 候補が 1 つも無く 1 行に収まらないときは、保護範囲・分けてはいけない範囲の外の任意の位置(それも無ければ保護範囲の外の任意の位置。重みは any、好みは見ない)。
+    /// `fallback` が true のとき(Swift だけ): 上の候補で 1 行・2 行に収まる分け方が無いときの予備として、候補と候補の間が
+    /// 1 行に収まらない所にも任意の位置を足す(分けてはいけない範囲の外を選び、外が無い所だけ内側も使う)
+    public func rankedBreaks(_ text: String, fallback: Bool = false) -> [(pos: Int, comma: Bool, penalty: Int, kind: String)] {
         let a = Array(text)
         let spans = Self.protectedSpans(text)
         func inside(_ p: Int) -> Bool { spans.contains { $0.lowerBound < p && p < $0.upperBound } }
         // 文節(BudouX の代わり)の境目を Q-32 の規則で直す
         let nb = Self.noBreakSpans(text, rules: rules)
         let bounds = Self.phraseBounds(phraser?(text) ?? Self.phrases(text), spans: nb, rules: rules)
-        var out: [(Int, Bool)] = []
-        // 直した境目 + 長い文節の中の候補(Q-28。境目の代わりはひらがなだけの長い並びを区切らないので、各文節に当てる)
+        let ranker = Ranker(a, rules: rules)
+        var memo: [Int: Int?] = [:]
+        func rank(_ p: Int) -> Int? {
+            if let r = memo[p] { return r }
+            let r = ranker.rank(p)
+            memo[p] = .some(r)
+            return r
+        }
+        var kind: [Int: String] = [:]                                  // 位置 -> "boundary" / "inner"
+        // 直した境目 + 長い文節の中の候補(Q-28・Q-33。境目の代わりはひらがなだけの長い並びを区切らないので、各文節に当てる)
         let starts = [0] + bounds, ends = bounds + [a.count]
         for k in starts.indices {
             let x = starts[k], y = ends[k]
-            var cands = y - x >= Self.longPhrase ? Self.innerBreaks(Array(a[x..<y])).map { x + $0 } : []
-            if k < ends.count - 1 { cands.append(y) }
-            for p0 in cands {
+            var cands: [(Int, String)] = []
+            if y - x >= Self.longPhrase {
+                cands += Self.innerBreaks(Array(a[x..<y])).map { (x + $0, "inner") }
+                if x + 2 < y - 1 {
+                    for p in (x + 2)..<(y - 1) where rank(p) != nil && Self.shiftOutOfWords(p, nb) == p { cands.append((p, "inner")) }
+                }
+            }
+            if k < ends.count - 1 { cands.append((y, "boundary")) }
+            for (p0, kd) in cands {
                 guard var p = Self.shiftOutOfWords(p0, nb) else { continue }
                 if p > 1, a[p - 1] == "と", ["いう", "いっ", "言う", "言っ"].contains(TextUtil.sub(a, p, p + 2)) {
                     p -= 1                                           // 「かどうかと/いう」→「かどうか/という」
                 }
-                if !inside(p) && !out.contains(where: { $0.0 == p }) { out.append((p, Self.commas.contains(a[p - 1]))) }
+                if !inside(p) && (kind[p] == nil || kd == "boundary") { kind[p] = kd }
             }
         }
-        out.sort { $0.0 < $1.0 }
-        // 候補の無い長いまとまり(ひらがなだけの長い文など)で 1 行に収まらない所は、保護範囲の外の任意の位置でも分けられるようにする。
-        // 分けてはいけない範囲(Q-32)の外を選び、それが 1 つも無い所だけ範囲の内側も使う
-        let pts = [0] + out.map { $0.0 } + [a.count]
-        var extra: [(Int, Bool)] = []
+        let pen = rules.breakPenalty
+        var out: [(pos: Int, comma: Bool, penalty: Int, kind: String)] = kind.keys.sorted().map { p -> (pos: Int, comma: Bool, penalty: Int, kind: String) in
+            let kd = kind[p]!
+            if let r = rank(p) {
+                return (p, Self.commas.contains(a[p - 1]), r < pen.preferred.count ? pen.preferred[r] : 0, rules.preferredBreakAfter[r].name)
+            }
+            return (p, Self.commas.contains(a[p - 1]), kd == "boundary" ? pen.boundary : pen.inner, kd)
+        }
+        func anyBreaks(_ ps: [Int]) -> [(pos: Int, comma: Bool, penalty: Int, kind: String)] {
+            ps.map { (pos: $0, comma: Self.commas.contains(a[$0 - 1]), penalty: pen.any, kind: "any") }
+        }
+        if out.isEmpty && !fallback {
+            // 文節の境目が無い長い語などは、保護範囲の外の任意の位置(分けてはいけない範囲の内側も避ける)。Python と同じ。
+            // ただし 1 行に収まる文には足さない(前からの Swift の決まり。分ける必要が無いので結果の行は同じ)
+            if fits(text) { return [] }
+            let free = a.count > 1 ? (1..<a.count).filter { !inside($0) } : []
+            let good = free.filter { Self.shiftOutOfWords($0, nb) == $0 }
+            return anyBreaks(good.isEmpty ? free : good)
+        }
+        guard fallback else { return out }
+        // 予備(Swift だけ): 候補の無い長いまとまりで 1 行に収まらない所は、保護範囲の外の任意の位置でも分けられるようにする。
+        // 分けてはいけない範囲(Q-32)の外を選び、それが 1 つも無い所だけ範囲の内側も使う。任意の位置の重みは any(好みは見ない)
+        let pts = [0] + out.map { $0.pos } + [a.count]
         for (x, y) in zip(pts, pts.dropFirst()) where y - x > 1 && !fits(TextUtil.sub(a, x, y)) {
             let free = ((x + 1)..<y).filter { !inside($0) }
             let good = free.filter { Self.shiftOutOfWords($0, nb) == $0 }
-            extra += (good.isEmpty ? free : good).map { ($0, false) }
+            out += anyBreaks(good.isEmpty ? free : good)
         }
-        return (out + extra).sorted { $0.0 < $1.0 }.map { (pos: $0.0, comma: $0.1) }
+        return out.sorted { $0.pos < $1.pos }
     }
 
-    /// 1 回の表示を最大 2 行に。収まらなければ nil
+    /// 改行・分割してよい位置(文字の間の位置)と、読点の直後かどうか(Python の subtitles.allowed_breaks)
+    public func allowedBreaks(_ text: String, fallback: Bool = false) -> [(pos: Int, comma: Bool)] {
+        rankedBreaks(text, fallback: fallback).map { (pos: $0.pos, comma: $0.comma) }
+    }
+
+    /// 1 回の表示を最大 2 行に。収まらなければ nil。
+    /// 選び方: 両方の行が収まる候補のうち、文字数の差 +(読点の直後なら −4、それ以外は位置の重み)が最小(同点は前の位置)。Q-33。
+    /// Python と同じ候補で収まらないときだけ、予備の任意の位置(`rankedBreaks(fallback: true)`)でも探す(Swift だけ)
     public func splitLines(_ text: String) -> [String]? {
+        splitLines(text, fallback: false) ?? splitLines(text, fallback: true)
+    }
+
+    /// Python の split_lines と同じ候補だけ(fallback = false)、または予備の任意の位置も含めて(true)
+    public func splitLines(_ text: String, fallback: Bool) -> [String]? {
         if fits(text) { return [text] }
         let a = Array(text)
         var best: (score: Int, lines: [String])?
-        for (p, comma) in allowedBreaks(text) {
-            let x = TextUtil.sub(a, 0, p), y = TextUtil.sub(a, p, a.count)
+        for b in rankedBreaks(text, fallback: fallback) {
+            let x = TextUtil.sub(a, 0, b.pos), y = TextUtil.sub(a, b.pos, a.count)
             if fits(x) && fits(y) {
-                let score = abs(x.count - y.count) - (comma ? 4 : 0)     // 読点の直後は 4 文字分の優遇
+                let score = abs(x.count - y.count) + (b.comma ? -4 : b.penalty)   // 読点の直後は 4 文字分の優遇。それ以外は位置の重み
                 if best == nil || score < best!.score { best = (score, [x, y]) }
             }
         }
         return best?.lines
     }
 
-    /// 文を、2 行に収まる表示単位に分ける(動的計画法)。優先: 表示回数が少ない > 読点の直後で分ける > 長さが均等
+    /// 文を、2 行に収まる表示単位に分ける(動的計画法、後ろから)。
+    /// 優先: 表示回数が少ない > 読点の直後以外で分ける回数が少ない > 最も長い単位の文字数 + 分けた位置の重みの和 が小さい(Q-33)。
+    /// `unit_like_comma` の組(句読点の無い言い終わり「〜ました/」)の位置は読点の直後と同じに数える(回数に数えず重みも 0)。
+    /// まず Python と同じ候補・同じ「2 行に収まるか」で分け、分け方が無いときだけ予備の任意の位置も使う(Swift だけ。Python はそのまま 1 つの表示で、はみ出しとして記録)
     public func splitUnits(_ text: String) -> [String] {
-        if fits2(text) { return [text] }
+        splitUnits(text, fallback: false) ?? splitUnits(text, fallback: true) ?? [text]
+    }
+
+    func splitUnits(_ text: String, fallback: Bool) -> [String]? {
+        if splitLines(text, fallback: fallback) != nil { return [text] }
         let a = Array(text)
         let n = a.count
-        var br: [Int: Bool] = [:]
-        for (p, c) in allowedBreaks(text) { br[p] = c }
+        let likeComma = rules.breakPenalty.unitLikeComma
+        var br: [Int: (comma: Bool, pen: Int)] = [:]
+        for b in rankedBreaks(text, fallback: fallback) { br[b.pos] = (b.comma || likeComma.contains(b.kind), b.penalty) }
         let sortedBr = br.keys.sorted()
         let pts = sortedBr + [n]
-        var best: [Int: (c: Int, nc: Int, mx: Int, parts: [String])] = [n: (0, 0, 0, [])]
+        var best: [Int: (c: Int, nc: Int, mx: Int, pw: Int, parts: [String])] = [n: (0, 0, 0, 0, [])]
         for i in ([0] + sortedBr).reversed() {
             for j in pts where j > i {
                 guard let rest = best[j] else { continue }
                 let piece = TextUtil.sub(a, i, j)
-                guard fits2(piece) else { continue }
-                let cand = (c: rest.c + 1, nc: rest.nc + ((j == n || br[j] == true) ? 0 : 1), mx: max(rest.mx, j - i),
+                guard splitLines(piece, fallback: fallback) != nil else { continue }
+                let (comma, pen) = br[j] ?? (true, 0)
+                let free = j == n || comma
+                let cand = (c: rest.c + 1, nc: rest.nc + (free ? 0 : 1), mx: max(rest.mx, j - i), pw: rest.pw + (free ? 0 : pen),
                             parts: [piece] + rest.parts)
                 if let cur = best[i] {
-                    if (cand.c, cand.nc, cand.mx) < (cur.c, cur.nc, cur.mx) { best[i] = cand }
+                    if (cand.c, cand.nc, cand.mx + cand.pw) < (cur.c, cur.nc, cur.mx + cur.pw) { best[i] = cand }
                 } else {
                     best[i] = cand
                 }
             }
         }
-        return best[0]?.parts ?? [text]
+        return best[0]?.parts
     }
 
     /// 語(drop の語は除く)から、字幕の表示を作る(Python の subtitles.build_events)
@@ -370,7 +463,7 @@ public struct SubtitleLayout {
         var merged: [SubtitleEvent] = []
         for ev in events {
             if let last = merged.last, (ev.e - ev.s < minDur || last.e - last.s < minDur), !last.sentenceEnd,
-               let lines = splitLines(last.lines.joined() + ev.lines.joined()) {
+               let lines = splitLines(last.lines.joined() + ev.lines.joined(), fallback: false) {   // Python と同じ候補で 2 行に収まるときだけ
                 merged[merged.count - 1].e = ev.e
                 merged[merged.count - 1].lines = lines
                 merged[merged.count - 1].srcE = ev.srcE

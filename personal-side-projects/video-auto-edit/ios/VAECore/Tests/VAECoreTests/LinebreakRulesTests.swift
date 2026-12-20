@@ -36,11 +36,17 @@ final class LinebreakRulesTests: XCTestCase {
         let hex = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         XCTAssertEqual(hex, LinebreakRules.expectedSHA256, "エンジンの規則ファイルと違う。エンジンからそのままコピーし直す")
         let r = LinebreakRules.shared
-        XCTAssertEqual(r.version, 1)
+        XCTAssertEqual(r.version, 2)
         XCTAssertFalse(r.words.isEmpty)
         XCTAssertTrue(r.noLineStart.contains("ゅ"))
         XCTAssertTrue(r.singleKanaAttachPrevious.contains("に"))
         XCTAssertEqual(r.words.count, try LinebreakRules.load(data).words.count)
+        // Q-33: 改行の位置の好み(順に 助詞 > て・で > 言い終わり)と重み
+        XCTAssertEqual(r.preferredBreakAfter.map { $0.name }, ["particle", "te", "sentence_end"])
+        XCTAssertTrue(r.preferredBreakAfter.allSatisfy { !$0.patterns.isEmpty })
+        XCTAssertEqual(r.breakPenalty.preferred, [0, 1, 2])
+        XCTAssertEqual([r.breakPenalty.boundary, r.breakPenalty.inner, r.breakPenalty.any], [2, 3, 6])
+        XCTAssertEqual(r.breakPenalty.unitLikeComma, ["sentence_end"])
     }
 
     /// 同じリポジトリのエンジンに規則ファイルがあれば、バンドルのコピーとバイト単位で同じ(エンジン側だけ変わったときに気づく)。
@@ -57,7 +63,7 @@ final class LinebreakRulesTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: engine), bundled, "エンジンの規則ファイルが変わった。ios/VAECore/Sources/VAECore/Resources にコピーし直し、SHA-256 の定数も変える")
     }
 
-    /// Python の test_hiragana_words_are_not_split と同じ 14 件
+    /// Python の test_hiragana_words_are_not_split と同じ 14 件(Q-33 で Python 側の答えが 1 件変わった:「まってください/いま」)
     func testHiraganaWordsAreNotSplit() {
         let cases: [([String], String)] = [
             (["あしたは", "あ", "そびに", "いきます"], "あしたは/あそびに/いきます"),                // 「あ/そびに」
@@ -67,7 +73,7 @@ final class LinebreakRulesTests: XCTestCase {
             (["かさを", "もってで", "かけました"], "かさを/もって/でかけました"),
             (["ぼくの", "ほうにと", "びついてきました"], "ぼくの/ほうに/とびついてきました"),
             (["いま", "じ", "ゅんびちゅう"], "いま/じゅんびちゅう"),                                 // 小さい仮名は行の頭に来ない
-            (["まってくださいいまじ", "ゅんびです"], "まってくださいいま/じゅんびです"),
+            (["まってくださいいまじ", "ゅんびです"], "まってください/いま/じゅんびです"),      // 「ください/」は Q-33 の言い終わりの候補
             (["は", "い", "山田です。"], "はい/山田です。"),                                            // 1 文字の文節は次に付ける
             (["公園で", "も", "あそんだ"], "公園でも/あそんだ"),                                       // 1 文字の助詞は前に付ける
             (["でもさい", "ごは", "たのしかった"], "でも/さいごは/たのしかった"),
@@ -84,13 +90,20 @@ final class LinebreakRulesTests: XCTestCase {
     func testShiftedBreakThatWouldStartTheSentenceIsDropped() {
         XCTAssertEqual(cut("あそびにきてくれて", ["あ", "そびに", "きてくれて"]), "あそびに/きてくれて")
         XCTAssertTrue(cut("ちょっとまって", ["ちょ", "っとまって"]).hasPrefix("ちょっと"))        // 「ちょ/っと」にしない
-        // 候補が 1 つも無いときの任意の位置(1 行に収まらないとき)も、Python と同じ「ちょっと/まっ/て」
+        // Q-33: 「ちょっと/まって」の「と」の後は助詞の後の候補なので、候補が 1 つあり、任意の位置は足さない(Python と同じ)。
+        // 1 行 2 文字でも同じ候補だけ(Python と同じ候補で収まらないときの予備は rankedBreaks(fallback: true) だけが足す)
         let narrow = SubtitleLayout(measure: SubtitleLayout.approxMeasure(fontSize: 54), maxWidth: 100_000, maxLineChars: 2)
-        XCTAssertEqual(cut("ちょっとまって", ["ちょ", "っとまって"], layout: narrow), "ちょっと/まっ/て")
+        XCTAssertEqual(cut("ちょっとまって", ["ちょ", "っとまって"]), "ちょっと/まって")
+        XCTAssertEqual(cut("ちょっとまって", ["ちょ", "っとまって"], layout: narrow), "ちょっと/まって")
+        // 予備の任意の位置(Swift だけ): 「まって」の中は分けてはいけない範囲の外(「まっ/て」)を選ぶ。「ちょっと」は範囲の外が無いので内側も使う
+        var nl = narrow
+        nl.phraser = { _ in ["ちょ", "っとまって"] }
+        let fb = nl.allowedBreaks("ちょっとまって", fallback: true).map { $0.pos }
+        XCTAssertEqual(fb, [1, 2, 3, 4, 6])
     }
 
     /// Python の test_polite_endings_are_not_split_even_without_phrase_bounds。文節の境目が無い断片は任意の位置で分けるが、
-    /// 「でしょう」「でした」の中は避ける(Swift の任意の位置は 1 行に収まらないときだけ足すので、1 行 2 文字の設定で確かめる)
+    /// 「でしょう」「でした」の中は避ける(候補が 1 つも無いときの任意の位置は Python と同じ。予備の任意の位置を足しても同じ答え)
     func testPoliteEndingsAreNotSplitEvenWithoutPhraseBounds() {
         let narrow = SubtitleLayout(measure: SubtitleLayout.approxMeasure(fontSize: 54), maxWidth: 100_000, maxLineChars: 2)
         let a = cut("どうでしょう", ["どうでしょう"], layout: narrow)
@@ -99,11 +112,14 @@ final class LinebreakRulesTests: XCTestCase {
         let b = cut("いちいでした", ["いちいでした"], layout: narrow)
         XCTAssertFalse(b.contains("で/し"), b)
         XCTAssertEqual(b, "い/ち/い/でした")
+        var nl = narrow
+        nl.phraser = { [$0] }
+        XCTAssertEqual(nl.allowedBreaks("どうでしょう", fallback: true).map { $0.pos }, [1, 2])
     }
 
     /// Python の test_real_budoux_does_not_split_inside_words と同じ文を、端末の文節(文字の種類の切り替わり)で。
-    /// 幅の制限なしでは語の内側に区切りの候補が無い(Python と同じ確認)。実際の画面(縦 1080 幅・横 1920 幅)では、
-    /// 1 行に収まらない所に足す任意の位置(Swift だけ)があるので、画面に出る行で語が分かれないことを確かめる
+    /// 幅の制限なしでは語の内側に区切りの候補が無い(Python と同じ確認)。実際の画面(縦 1080 幅・横 1920 幅)でも、
+    /// 画面に出る行で語が分かれないことを確かめる(Python と同じ候補で収まらないときの予備の任意の位置は Swift だけ)
     func testDeviceSegmentationDoesNotSplitInsideWords() {
         let cases: [(String, String)] = [
             ("あしたまでにしゅくだいをおわらせてからあそびにいきます", "あそび"),
