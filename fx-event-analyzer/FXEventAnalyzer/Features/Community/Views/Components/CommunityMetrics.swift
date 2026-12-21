@@ -27,7 +27,7 @@ enum CommunityMetrics {
     static let embeddedColumnInset: CGFloat = (V5P.W - 214) / 2
 
     /// 組み込み表示で、投稿の帯を下部タブの上に持ち上げる量(V5 単位)。帯が下部タブに重ならないようにする。
-    static let embeddedComposeLift: CGFloat = 14
+    static let embeddedComposeLift: CGFloat = 3
 
     /// 下の投稿の入口(帯)の左右の余白(見本 s1_01: 帯は左右 20px)。
     static func composeBarHorizontalInset(embedded: Bool) -> CGFloat {

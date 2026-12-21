@@ -432,6 +432,8 @@ struct StrategyAnalysisHubView: View {
                 StrategyAnalysisTabBar(selection: selectionBinding, tabs: container.availableTabs)
                 StrategyAnalysisSectionContent(tab: container.selection, builders: builders)
                     .frame(maxHeight: .infinity)
+                    // 下部タブの上の線(本体の下端より 9 上)で一覧を止める。カードが下部タブにかからないように(2026-12-21 オーナー指示)。
+                    .padding(.bottom, StrategyAnalysisLayout.ownScrollBottomInset)
             }
             .accessibilityIdentifier("strategyAnalysisHubContent")
         } else {
@@ -456,6 +458,9 @@ struct StrategyAnalysisHubView: View {
 /// 区分ごとのレイアウトの規則(純粋なロジック。テスト用に分けた)。
 enum StrategyAnalysisLayout {
     /// 中身が自分でスクロールする区分(外側のスクロールで包まない)。
+    /// 自前でスクロールする区分の下端を、下部タブの線より上で止めるための余白。
+    static let ownScrollBottomInset: CGFloat = 9
+
     static func usesOwnScroll(_ tab: StrategyAnalysisTab) -> Bool {
         tab == .communityAnalysis
     }
