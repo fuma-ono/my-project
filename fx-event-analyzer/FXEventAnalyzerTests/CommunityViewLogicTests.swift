@@ -516,9 +516,9 @@ final class CommunityEmbeddedLayoutTests: XCTestCase {
 
     func testEmbeddedFeedUsesMockCardWidth() {
         // 見本(s1_01)どおり、ハブ内でもカード幅 220(左右の余白はカードの余白)で並べる。
-        XCTAssertEqual(CommunityMetrics.feedHorizontalInset(embedded: true), CommunityMetrics.cardMargin)
+        XCTAssertEqual(CommunityMetrics.feedHorizontalInset(embedded: true), (V5P.W - 214) / 2)
         XCTAssertEqual(CommunityMetrics.feedHorizontalInset(embedded: false), CommunityMetrics.cardMargin)
-        XCTAssertEqual(CommunityMetrics.composeBarHorizontalInset(embedded: true), CommunityMetrics.u(20))
+        XCTAssertEqual(CommunityMetrics.composeBarHorizontalInset(embedded: true), (V5P.W - 214) / 2)
         XCTAssertGreaterThan(CommunityMetrics.composeBarHorizontalInset(embedded: false), 0)
         XCTAssertLessThan(CommunityMetrics.filterRowVerticalInsets(embedded: true).top, 1)
         XCTAssertGreaterThan(CommunityMetrics.filterRowVerticalInsets(embedded: false).top, 0)

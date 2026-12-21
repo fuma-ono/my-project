@@ -136,10 +136,14 @@ struct CommunityPollCardView: View {
                 HStack(alignment: .center, spacing: 0) {
                     optionsColumn
                         .frame(width: CommunityMetrics.u(478))
+                    Spacer(minLength: 0)
+                    // 「結果は投票後」の円の中心を、下の「投票する」ボタンの中心に揃える(2026-12-21 オーナー指示)。
                     trailingVisual
-                        .frame(maxWidth: .infinity)
+                        .frame(width: CommunityMetrics.u(233))
+                        .padding(.trailing, -3.1)
                 }
-                .padding(.top, -3.3)
+                // 設問と最初の選択肢の間に余白をあける(2026-12-21 オーナー指示)。
+                .padding(.top, 3)
             } else {
                 optionsColumn
             }

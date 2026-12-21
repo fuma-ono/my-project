@@ -19,12 +19,19 @@ enum CommunityMetrics {
     /// フィードの左右の余白。ハブ内の組み込み表示も、見本(s1_01)どおりカード幅 220(左右の余白 6.9)で並べる
     /// (214 の列より左右に 3 ずつはみ出す)。
     static func feedHorizontalInset(embedded: Bool) -> CGFloat {
-        cardMargin
+        // 2026-12-21 オーナー指示: 他の画面(価格帯分析など)と同じ横幅 214 に揃える(234 の置き場の左右 10)。
+        embedded ? embeddedColumnInset : cardMargin
     }
+
+    /// ハブの列(214)に揃えるための、234 の置き場の左右の余白。
+    static let embeddedColumnInset: CGFloat = (V5P.W - 214) / 2
+
+    /// 組み込み表示で、投稿の帯を下部タブの上に持ち上げる量(V5 単位)。帯が下部タブに重ならないようにする。
+    static let embeddedComposeLift: CGFloat = 12
 
     /// 下の投稿の入口(帯)の左右の余白(見本 s1_01: 帯は左右 20px)。
     static func composeBarHorizontalInset(embedded: Bool) -> CGFloat {
-        u(20)
+        embedded ? embeddedColumnInset : u(20)
     }
 
     /// 絞り込みの行の上下の余白(上, 下)。組み込み表示は見本 s1_01 の計測値:

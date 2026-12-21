@@ -107,12 +107,13 @@ struct CommunityFeedView: View {
                     }
                     .padding(.horizontal, CommunityMetrics.feedHorizontalInset(embedded: embedded))
                     .padding(.top, CommunityMetrics.u(12))
-                    .padding(.bottom, CommunityMetrics.u(CommunityComposeEntry.reservedBottomPx))
+                    .padding(.bottom, CommunityMetrics.u(CommunityComposeEntry.reservedBottomPx)
+                        + (embedded ? CommunityMetrics.embeddedComposeLift : 0))
                 }
                 .refreshable { await reloadAll() }
                 bottomEntry
                     .padding(.horizontal, CommunityMetrics.composeBarHorizontalInset(embedded: embedded))
-                    .padding(.bottom, CommunityMetrics.u(10))
+                    .padding(.bottom, CommunityMetrics.u(10) + (embedded ? CommunityMetrics.embeddedComposeLift : 0))
             }
         }
         .task {
