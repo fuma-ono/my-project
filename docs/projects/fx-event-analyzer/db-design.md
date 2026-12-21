@@ -220,7 +220,7 @@ IDX(user_id)
 | importance | text | NN, CHK: `importance IN ('LOW','MEDIUM','HIGH')` | **HQ確定**。3段階 |
 | description | text | nullable | SCR-006の「概要」。日本語1〜2文(v4.10で明記) |
 | key_points | text[] | nullable, CHK: `key_points IS NULL OR (cardinality(key_points) <= 6 AND array_position(key_points, NULL) IS NULL AND '' <> ALL (key_points))` | v4.10。SCR-006の「注目される理由」(日本語の短文、配列順 = 表示順、2〜4件程度)。NULL = 未登録(APIでは`[]`) |
-| frequency | text | NN, CHK: `frequency IN ('MONTHLY','QUARTERLY','IRREGULAR')` | |
+| frequency | text | NN, CHK: `frequency IN ('WEEKLY','MONTHLY','QUARTERLY','IRREGULAR')`(WEEKLY は migration 20261221000001 で追加) | |
 | unit | text | nullable | |
 | source | text | nullable | |
 | source_url | text | nullable | |

@@ -1,11 +1,7 @@
 import 'dotenv/config';
 import { loadEnv } from '../config/env.js';
 import { createSupabaseClient } from '../db/supabaseClient.js';
-import {
-  RETAIL_SALES_SCHEDULE_PROVIDER,
-  ingestRetailSalesSchedule,
-} from '../ingestion/pipelines/retailSalesSchedule.js';
-import { runIngestionJob } from '../ingestion/runner.js';
+import { runRetailSalesScheduleJob } from '../ingestion/scheduleJobs.js';
 import { createIngestionRepository } from '../repositories/ingestionRepository.js';
 
 /**
@@ -23,13 +19,7 @@ import { createIngestionRepository } from '../repositories/ingestionRepository.j
 async function main(): Promise<void> {
   const env = loadEnv();
   const store = createIngestionRepository(createSupabaseClient(env));
-  const result = await runIngestionJob(
-    store,
-    { provider: RETAIL_SALES_SCHEDULE_PROVIDER, dataType: 'ECONOMIC_EVENT', job: 'ingest:retail-sales-schedule' },
-    async (counters) => {
-      await ingestRetailSalesSchedule({ store }, counters);
-    },
-  );
+  const result = await runRetailSalesScheduleJob(store);
   const d = result.counters.details;
   console.log(
     JSON.stringify({

@@ -112,6 +112,8 @@ from (values
   ('EU_UNEMPLOYMENT_RATE', 'EURUSD', 1), ('EU_UNEMPLOYMENT_RATE', 'EURJPY', 2),
   -- 米国小売売上高(速報、migration 20261105000002)
   ('US_RETAIL_SALES', 'USDJPY', 1), ('US_RETAIL_SALES', 'EURUSD', 2),
+  -- 米新規失業保険申請件数(週次、migration 20261221000001)
+  ('US_INITIAL_CLAIMS', 'USDJPY', 1), ('US_INITIAL_CLAIMS', 'EURUSD', 2),
   -- 英国・豪州・カナダ(migration 20261110000002、HQ指示 2026-11-10「6地域の経済指標拡張」)
   ('GB_CPI', 'GBPUSD', 1), ('GB_CPI', 'GBPJPY', 2),
   ('GB_CORE_CPI', 'GBPUSD', 1), ('GB_CORE_CPI', 'GBPJPY', 2),

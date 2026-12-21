@@ -568,3 +568,25 @@ export function createIngestionRepository(supabase: SupabaseClient): IngestionSt
     },
   };
 }
+
+/** Reads ingestion_logs for the in-process scheduler (kept off IngestionStore: only the scheduler needs it). */
+export function createIngestionLogReader(supabase: SupabaseClient): {
+  /** completed_at (ISO) of the latest SUCCESS row of `job`, or null. */
+  latestSuccessAt(job: string): Promise<string | null>;
+} {
+  return {
+    async latestSuccessAt(job: string): Promise<string | null> {
+      const { data, error } = await supabase
+        .from('ingestion_logs')
+        .select('completed_at')
+        .eq('job', job)
+        .eq('status', 'SUCCESS')
+        .order('completed_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      const at = (data as { completed_at?: string | null } | null)?.completed_at;
+      return at ? new Date(at).toISOString() : null;
+    },
+  };
+}

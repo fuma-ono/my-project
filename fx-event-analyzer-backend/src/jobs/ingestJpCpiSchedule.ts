@@ -1,9 +1,10 @@
 import 'dotenv/config';
 import { loadEnv } from '../config/env.js';
 import { createSupabaseClient } from '../db/supabaseClient.js';
-import { JP_CPI_SCHEDULE_PROVIDER, ingestJpCpiSchedule } from '../ingestion/pipelines/jpCpiSchedule.js';
+import { ingestJpCpiSchedule } from '../ingestion/pipelines/jpCpiSchedule.js';
 import { readOnlyIngestionStore } from '../ingestion/pipelines/blsCalendar.js';
-import { JobCounters, runIngestionJob } from '../ingestion/runner.js';
+import { JobCounters } from '../ingestion/runner.js';
+import { runJpCpiScheduleJob } from '../ingestion/scheduleJobs.js';
 import { createIngestionRepository } from '../repositories/ingestionRepository.js';
 
 /**
@@ -40,13 +41,7 @@ async function main(): Promise<void> {
     process.exitCode = counters.errors > 0 ? 1 : 0;
     return;
   }
-  const result = await runIngestionJob(
-    store,
-    { provider: JP_CPI_SCHEDULE_PROVIDER, dataType: 'ECONOMIC_EVENT', job: 'ingest:jp-cpi-schedule' },
-    async (counters) => {
-      await ingestJpCpiSchedule({ store }, counters);
-    },
-  );
+  const result = await runJpCpiScheduleJob(store);
   const d = result.counters.details;
   console.log(
     JSON.stringify({

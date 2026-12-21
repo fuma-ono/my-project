@@ -1,13 +1,7 @@
 import 'dotenv/config';
 import { loadEnv } from '../config/env.js';
 import { createSupabaseClient } from '../db/supabaseClient.js';
-import { fetchFrbFomcMinutes } from '../ingestion/adapters/frbCalendar.js';
-import {
-  FOMC_SCHEDULE_PROVIDER,
-  ingestFomcMinutesSchedule,
-  ingestFomcSchedule,
-} from '../ingestion/pipelines/fomcSchedule.js';
-import { JobCounters, runIngestionJob } from '../ingestion/runner.js';
+import { runFomcScheduleJob } from '../ingestion/scheduleJobs.js';
 import { createIngestionRepository } from '../repositories/ingestionRepository.js';
 
 /**
@@ -34,27 +28,7 @@ import { createIngestionRepository } from '../repositories/ingestionRepository.j
 async function main(): Promise<void> {
   const env = loadEnv();
   const store = createIngestionRepository(createSupabaseClient(env));
-  const result = await runIngestionJob(
-    store,
-    { provider: FOMC_SCHEDULE_PROVIDER, dataType: 'ECONOMIC_EVENT', job: 'ingest:fomc-schedule' },
-    async (counters) => {
-      await ingestFomcSchedule({ store }, counters);
-      const minutesCounters = new JobCounters();
-      const minutes = await ingestFomcMinutesSchedule(
-        { store, fetchMinutes: () => fetchFrbFomcMinutes() },
-        minutesCounters,
-      );
-      counters.fetched += minutesCounters.fetched;
-      counters.success += minutesCounters.success;
-      for (const message of minutesCounters.errorMessages) counters.error(`minutes: ${message}`);
-      counters.details.minutes = {
-        ...minutes,
-        skipped: minutesCounters.skipReasons,
-        official_feed: minutesCounters.details.official_feed,
-        official_feed_conflicts: minutesCounters.details.official_feed_conflicts ?? [],
-      };
-    },
-  );
+  const result = await runFomcScheduleJob(store);
   const d = result.counters.details;
   console.log(
     JSON.stringify({

@@ -4,7 +4,8 @@ import { createSupabaseClient } from '../db/supabaseClient.js';
 import { GB_AU_CA_SCHEDULES } from '../ingestion/mappings/gbAuCaSchedule.js';
 import { readOnlyIngestionStore } from '../ingestion/pipelines/blsCalendar.js';
 import { ingestOfficialScheduleTables } from '../ingestion/pipelines/officialScheduleTable.js';
-import { JobCounters, runIngestionJob } from '../ingestion/runner.js';
+import { JobCounters } from '../ingestion/runner.js';
+import { runGbAuCaSchedulesJob } from '../ingestion/scheduleJobs.js';
 import { createIngestionRepository } from '../repositories/ingestionRepository.js';
 
 /**
@@ -45,13 +46,7 @@ async function main(): Promise<void> {
     process.exitCode = counters.errors > 0 ? 1 : 0;
     return;
   }
-  const result = await runIngestionJob(
-    store,
-    { provider: 'official_schedule_tables', dataType: 'ECONOMIC_EVENT', job: 'ingest:gb-au-ca-schedules' },
-    async (counters) => {
-      await ingestOfficialScheduleTables({ store, tables: GB_AU_CA_SCHEDULES }, counters);
-    },
-  );
+  const result = await runGbAuCaSchedulesJob(store);
   const d = result.counters.details;
   console.log(
     JSON.stringify({

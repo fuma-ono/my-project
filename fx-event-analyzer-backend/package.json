@@ -26,6 +26,7 @@
     "ingest:fomc-policy-rate": "tsx src/jobs/ingestFomcPolicyRates.ts",
     "ingest:policy-rates": "tsx src/jobs/ingestPolicyRates.ts",
     "ingest:retail-sales-schedule": "tsx src/jobs/ingestRetailSalesSchedule.ts",
+    "ingest:initial-claims-schedule": "tsx src/jobs/ingestInitialClaimsSchedule.ts",
     "ingest:jp-cpi-schedule": "tsx src/jobs/ingestJpCpiSchedule.ts",
     "ingest:gb-au-ca-schedules": "tsx src/jobs/ingestGbAuCaSchedules.ts",
     "ingest:boj-ecb-schedule": "tsx src/jobs/ingestBojEcbSchedule.ts",
