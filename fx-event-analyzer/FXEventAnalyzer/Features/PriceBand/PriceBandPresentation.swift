@@ -136,6 +136,33 @@ enum PriceBandText {
     static let userBandNote = "自分の帯は端末内だけに保存され、サーバーには送られません。(仮)"
     static let sampleEditNote = "見本表示のため、編集は保存されません。(仮)"
 
+    static let legendResistance = "抵抗帯"
+    static let legendSupport = "支持帯"
+    static let legendUser = "自分の帯"
+    static let estimateLimitNote = "AI推定・実データの帯は、発表の前後2時間以内の値動きだけが対象です。(仮)"
+    static let userBandHint = "ドラッグで移動・端で幅を変更。数値でも修正できます"
+
+    static func timeframePreparing(_ label: String) -> String { "\(label)は準備中です(データなし)" }
+
+    /// 帯 1 本の読み上げ。種類・価格範囲・現在価格からの距離(pips)。
+    static func bandAccessibilityLabel(level: PriceBandLevel, currentPrice: Double, symbol: String) -> String {
+        let name = level.isUser ? "\(userBandName)(\(kindName(level.kind)))" : kindName(level.kind)
+        let range = PriceBandMath.formatRange(lower: level.lower, upper: level.upper, symbol: symbol)
+        let pips = PriceBandMath.signedPips(level: level, currentPrice: currentPrice, symbol: symbol)
+        let distance = pips == 0 ? "現在価格を含みます" : "現在価格から\(PriceBandMath.formatPips(pips))pips"
+        return "\(name) \(range)、\(distance)"
+    }
+
+    /// チャート全体の読み上げ(通貨ペア・時間足・現在価格・帯の数)。
+    static func chartAccessibilityLabel(
+        symbolName: String, timeframeLabel: String, currentPrice: Double, symbol: String, levels: [PriceBandLevel]
+    ) -> String {
+        let price = PriceBandMath.formatPrice(currentPrice, symbol: symbol)
+        let userCount = levels.filter { $0.isUser }.count
+        let estimatedCount = levels.count - userCount
+        return "\(symbolName) \(timeframeLabel)のローソク足チャート。現在価格 \(price)。推定の価格帯 \(estimatedCount)本、自分の帯 \(userCount)本"
+    }
+
     static func kindName(_ kind: PriceBandKind) -> String {
         switch kind {
         case .support: return supportName

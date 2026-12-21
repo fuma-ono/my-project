@@ -27,7 +27,7 @@ struct PriceBandRootView: View {
 
     static let innerWidth: CGFloat = 198
     /// 分析ハブの中身は高さ 398(上余白 8、4 区分 約 43、間隔 7)。1 画面に収めるためチャートは低くする。
-    static let chartHeight: CGFloat = 116
+    static let chartHeight: CGFloat = 104
 
     @StateObject private var viewModel: PriceBandViewModel
     private let mode: Mode
@@ -36,6 +36,8 @@ struct PriceBandRootView: View {
     @State private var editor: EditorMode? = nil
     @State private var selectedUserBandID: UUID? = nil
     @State private var pendingAction: BandAction? = nil
+    /// 根拠を出している帯(チャートでタップ・ドラッグした帯。未選択は最も近い帯)。
+    @State private var selectedLevelID: String? = nil
 
     enum BandAction { case edit, delete }
 
@@ -43,6 +45,7 @@ struct PriceBandRootView: View {
         dataSource: PriceBandDataSource? = nil,
         mode: Mode = .sample,
         symbol: String? = nil,
+        initialTimeframe: PriceBandTimeframe = .m15,
         onSelectSymbol: ((String) -> Void)? = nil
     ) {
         self.mode = mode
@@ -63,18 +66,18 @@ struct PriceBandRootView: View {
         case .sample:
             _viewModel = StateObject(wrappedValue: PriceBandViewModel(
                 dataSource: source,
-                initialTimeframe: .m15,
+                initialTimeframe: initialTimeframe,
                 userBandsSymbol: "sample-" + resolved,
-                unsupportedTimeframes: [.weekly],
+                unsupportedTimeframes: [.daily, .weekly],
                 persistsUserBands: false,
                 initialUserBands: PriceBandSampleData.demoUserBands(symbol: resolved)
             ))
         case .real(let value):
             _viewModel = StateObject(wrappedValue: PriceBandViewModel(
                 dataSource: source,
-                initialTimeframe: .m15,
+                initialTimeframe: initialTimeframe,
                 userBandsSymbol: value,
-                unsupportedTimeframes: [.daily, .weekly]
+                unsupportedTimeframes: [.h1, .daily, .weekly]
             ))
         }
     }
@@ -170,12 +173,12 @@ struct PriceBandRootView: View {
     }
 
     private var timeframeChips: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             ForEach(viewModel.timeframeOptions, id: \.self) { timeframe in
                 let selected = timeframe == viewModel.selectedTimeframe
-                NotoText.text(timeframe.label, size: 8)
+                NotoText.text(timeframe.label, size: 7.5)
                     .foregroundStyle(selected ? Color.white : SettingsCardStyle.subtitleColor)
-                    .frame(width: 34)
+                    .frame(width: 28)
                     .padding(.vertical, 3)
                     .background(
                         RoundedRectangle(cornerRadius: 7)
@@ -187,7 +190,10 @@ struct PriceBandRootView: View {
                     )
                     .contentShape(Rectangle())
                     .onTapGesture { viewModel.select(timeframe) }
-                    .accessibilityAddTraits(.isButton)
+                    .accessibilityElement()
+                    .accessibilityLabel("\(timeframe.label)足")
+                    .accessibilityValue(viewModel.unsupportedTimeframes.contains(timeframe) || !timeframe.isSupportedByServer ? "準備中" : "")
+                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                     .accessibilityIdentifier("priceBandTimeframe_\(timeframe.rawValue)")
             }
         }
@@ -199,7 +205,7 @@ struct PriceBandRootView: View {
     private var content: some View {
         switch viewModel.state {
         case .preparing(let reason):
-            placeholder(reason == .timeframeNotSupported ? "この時間足は準備中です" : "分析データ準備中")
+            placeholder(reason == .timeframeNotSupported ? PriceBandText.timeframePreparing(viewModel.selectedTimeframe.label) : "分析データ準備中")
         case .loading:
             placeholder("読み込み中…")
         case .loaded(let snapshot):
@@ -232,14 +238,28 @@ struct PriceBandRootView: View {
         let levels = PriceBandLevel.levels(bands: snapshot.bands, userBands: viewModel.userBands, currentPrice: current)
         let summary = PriceBandSummary.make(levels: levels, currentPrice: current, symbol: symbol)
         let events: [Date] = (viewModel.context?.events ?? []).map { $0.releaseAt }
+        var commitHandler: ((UUID, Double, Double) -> Void)? = nil
+        if viewModel.userBandsEnabled { commitHandler = commitUserBand }
         return VStack(alignment: .leading, spacing: 5) {
             PriceBandChartView(
                 snapshot: snapshot, symbol: symbol, levels: levels, summary: summary,
-                selectedUserBandID: effectiveSelectedUserBand?.id, eventTimes: events,
+                selectedUserBandID: effectiveSelectedUserBand?.id,
+                selectedLevelID: (selectedLevel(in: levels) ?? summary.nearest)?.id,
+                eventTimes: events, timeframeLabel: viewModel.selectedTimeframe.label,
+                onSelectLevel: { id in
+                    selectedLevelID = id
+                    if let uuid = UUID(uuidString: id) { selectedUserBandID = uuid }
+                },
+                onCommitUserBand: commitHandler,
+                onEditUserBand: { id in
+                    selectedUserBandID = id
+                    editor = .edit(id)
+                },
                 height: Self.chartHeight
             )
+            legendRow
             distanceCard(summary)
-            basisCard(summary)
+            basisCard(selectedLevel(in: levels) ?? summary.nearest)
             editCard()
             pointCard(summary: summary, currentPrice: current)
         }
@@ -290,9 +310,53 @@ struct PriceBandRootView: View {
         .accessibilityIdentifier(id)
     }
 
-    private func basisCard(_ summary: PriceBandSummary) -> some View {
-        let lines = PriceBandText.basisLines(level: summary.nearest)
-        return card(PriceBandText.basisTitle, id: "priceBandBasis") {
+    /// チャートでドラッグし終えた利用者の帯を保存する(見本は保存しない。値の検証は `UserPriceBandEditor`)。
+    private func commitUserBand(id: UUID, lower: Double, upper: Double) {
+        selectedUserBandID = id
+        selectedLevelID = id.uuidString
+        viewModel.resizeUserBand(id: id, lower: lower, upper: upper)
+    }
+
+    private func selectedLevel(in levels: [PriceBandLevel]) -> PriceBandLevel? {
+        guard let id = selectedLevelID else { return nil }
+        return levels.first { $0.id == id }
+    }
+
+    /// 凡例(抵抗帯・支持帯・自分の帯の色)。1 行に収める。
+    private var legendRow: some View {
+        HStack(spacing: 8) {
+            legendItem(color: V5P.red, text: PriceBandText.legendResistance, dashed: false)
+            legendItem(color: V5P.green, text: PriceBandText.legendSupport, dashed: false)
+            legendItem(color: V5P.green, text: PriceBandText.legendUser, dashed: true)
+            Spacer(minLength: 0)
+        }
+        .frame(width: Self.innerWidth, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("凡例。赤は抵抗帯、緑は支持帯、破線の枠は自分の帯")
+        .accessibilityIdentifier("priceBandLegend")
+    }
+
+    private func legendItem(color: Color, text: String, dashed: Bool) -> some View {
+        HStack(spacing: 3) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(color.opacity(dashed ? 0.10 : 0.45))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .stroke(color.opacity(0.9), style: StrokeStyle(lineWidth: 0.7, dash: dashed ? [2, 1.5] : []))
+                )
+                .frame(width: 10, height: 6)
+            NotoText.text(text, size: 6.5).foregroundStyle(SettingsCardStyle.subtitleColor)
+        }
+    }
+
+    private func basisCard(_ level: PriceBandLevel?) -> some View {
+        let lines = PriceBandText.basisLines(level: level)
+        let title: String = {
+            guard let level else { return PriceBandText.basisTitle }
+            let name = level.isUser ? PriceBandText.userBandName : PriceBandText.kindName(level.kind)
+            return "\(PriceBandText.basisTitle)・\(name)"
+        }()
+        return card(title, id: "priceBandBasis") {
             ForEach(lines, id: \.self) { line in
                 HStack(alignment: .top, spacing: 4) {
                     Circle().fill(V5P.blue).frame(width: 4, height: 4).padding(.top, 3.5)
@@ -303,6 +367,11 @@ struct PriceBandRootView: View {
                     Spacer(minLength: 0)
                 }
             }
+            NotoText.text(PriceBandText.estimateLimitNote, size: 6)
+                .foregroundStyle(SettingsCardStyle.subtitleColor)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("priceBandEstimateLimit")
         }
     }
 

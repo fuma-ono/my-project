@@ -40,7 +40,7 @@ final class PriceBandTests: XCTestCase {
     // MARK: - 時間足
 
     func testTimeframeOptionsAreTheThreeCandidates() {
-        XCTAssertEqual(PriceBandTimeframe.allCases, [.daily, .weekly, .m15])
+        XCTAssertEqual(PriceBandTimeframe.allCases, [.m15, .h1, .daily, .weekly])
         XCTAssertEqual(PriceBandTimeframe.initial, .daily)
         XCTAssertEqual(PriceBandTimeframe.daily.apiTimeframe, .d1)
         XCTAssertEqual(PriceBandTimeframe.m15.apiTimeframe, .m15)
@@ -384,7 +384,7 @@ final class PriceBandTests: XCTestCase {
         let viewModel = PriceBandViewModel(dataSource: MockPriceBandDataSource())
         XCTAssertEqual(viewModel.state, .preparing(.notLoaded))
         XCTAssertEqual(viewModel.selectedTimeframe, .daily)
-        XCTAssertEqual(viewModel.timeframeOptions, [.daily, .weekly, .m15])
+        XCTAssertEqual(viewModel.timeframeOptions, [.m15, .h1, .daily, .weekly])
     }
 
     func testFetchSuccess() async {

@@ -9,7 +9,26 @@ struct PriceBandChartView: View {
     let levels: [PriceBandLevel]
     let summary: PriceBandSummary
     var selectedUserBandID: UUID? = nil
+    /// 詳細(根拠)に出している帯の id(推定の帯・利用者の帯どちらも)。
+    var selectedLevelID: String? = nil
     var eventTimes: [Date] = []
+    var timeframeLabel: String = PriceBandTimeframe.m15.label
+    /// 帯をタップしたとき(詳細に根拠を出す)。
+    var onSelectLevel: ((String) -> Void)? = nil
+    /// 利用者の帯をドラッグし終えたとき(新しい下限・上限。1 pip 単位に丸め済み)。nil ならドラッグ不可。
+    var onCommitUserBand: ((UUID, Double, Double) -> Void)? = nil
+    /// VoiceOver の「数値で修正」(ドラッグの代替)。
+    var onEditUserBand: ((UUID) -> Void)? = nil
+
+    /// ドラッグ中の帯。開始時の縦軸の範囲を固定して、指の下で目盛りが動かないようにする。
+    private struct DragState: Equatable {
+        let id: String
+        let start: PriceBandSpan
+        var current: PriceBandSpan
+        let rangeLow: Double
+        let rangeHigh: Double
+    }
+    @State private var drag: DragState? = nil
 
     private static let width: CGFloat = 198
     var height: CGFloat = 168
@@ -25,11 +44,33 @@ struct PriceBandChartView: View {
         }
     }
 
+    /// ドラッグ中の位置を反映した帯。
+    private var shownLevels: [PriceBandLevel] {
+        guard let drag else { return levels }
+        return levels.map { level in
+            guard level.id == drag.id else { return level }
+            return PriceBandLevel(
+                id: level.id, kind: level.kind, lower: drag.current.lower, upper: drag.current.upper,
+                source: level.source, band: level.band
+            )
+        }
+    }
+
     private var geometry: PriceBandChartGeometry? {
         let candles = snapshot.chart.candles
-        guard let range = PriceBandChartScale.displayRange(candles: candles, levels: levels) else { return nil }
+        var low: Double
+        var high: Double
+        if let drag {
+            low = drag.rangeLow
+            high = drag.rangeHigh
+        } else if let range = PriceBandChartScale.displayRange(candles: candles, levels: levels) {
+            low = range.low
+            high = range.high
+        } else {
+            return nil
+        }
         return PriceBandChartGeometry(
-            low: range.low, high: range.high,
+            low: low, high: high,
             plotTop: Self.topMargin,
             plotHeight: height - Self.topMargin - Self.bottomMargin,
             plotWidth: Self.width - Self.axisWidth,
@@ -46,6 +87,11 @@ struct PriceBandChartView: View {
             }
         }
         .frame(width: Self.width, height: height)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(PriceBandText.chartAccessibilityLabel(
+            symbolName: FXPairSymbol.displayName(symbol), timeframeLabel: timeframeLabel,
+            currentPrice: snapshot.currentPrice, symbol: symbol, levels: levels
+        ))
         .accessibilityIdentifier("priceBandChart")
     }
 
@@ -54,7 +100,7 @@ struct PriceBandChartView: View {
         let ticks = PriceBandChartScale.ticks(low: geo.low, high: geo.high, minStep: PriceBandMath.pipSize(symbol: symbol))
         let currentY = geo.y(snapshot.currentPrice)
         let markerIndexes: [Int] = eventTimes.compactMap { PriceBandChartScale.markerIndex(time: $0, candles: candles) }
-        let visibleLevels = levels.filter { $0.upper >= geo.low && $0.lower <= geo.high }
+        let visibleLevels = shownLevels.filter { $0.upper >= geo.low && $0.lower <= geo.high }
         let labeledIDs: [String] = [summary.resistance?.id, summary.support?.id].compactMap { $0 }
         return ZStack(alignment: .topLeading) {
             Canvas { context, size in
@@ -89,6 +135,11 @@ struct PriceBandChartView: View {
                 bandLabel(level: level, geo: geo, showRange: labeledIDs.contains(level.id))
             }
 
+            // 操作の面(タップで根拠、利用者の帯はドラッグ)。読み上げの要素も兼ねる。
+            ForEach(visibleLevels) { level in
+                interactionLayer(level: level, geo: geo)
+            }
+
             // 発表時刻のタグ。
             if let index = markerIndexes.last {
                 let tagX = min(max(geo.x(index: index) - 22, 0), geo.plotWidth - 44)
@@ -101,6 +152,96 @@ struct PriceBandChartView: View {
             }
         }
         .frame(width: Self.width, height: height, alignment: .topLeading)
+    }
+
+    // MARK: - 操作・読み上げ
+
+    private static let edgeHit: CGFloat = 14
+
+    @ViewBuilder
+    private func interactionLayer(level: PriceBandLevel, geo: PriceBandChartGeometry) -> some View {
+        let top = geo.y(level.upper)
+        let bottom = geo.y(level.lower)
+        let bandHeight = max(bottom - top, 1)
+        let label = PriceBandText.bandAccessibilityLabel(level: level, currentPrice: snapshot.currentPrice, symbol: symbol)
+        let editable = level.isUser && onCommitUserBand != nil
+        let selected = level.id == selectedLevelID
+        ZStack(alignment: .topLeading) {
+            Color.clear
+                .frame(width: geo.plotWidth, height: bandHeight)
+                .contentShape(Rectangle())
+                .onTapGesture { onSelectLevel?(level.id) }
+                .modifier(OptionalBandDrag(enabled: editable, gesture: dragGesture(level: level, handle: .body, geo: geo)))
+                .offset(x: 0, y: top)
+                .accessibilityElement()
+                .accessibilityLabel(label)
+                .accessibilityValue(selected ? "選択中" : "")
+                .accessibilityHint(editable ? PriceBandText.userBandHint : "タップで根拠を表示")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAdjustableAction { direction in
+                    guard editable, case let id? = UUID(uuidString: level.id) else { return }
+                    let step = PriceBandMath.pipSize(symbol: symbol)
+                    let delta = direction == .increment ? step : -step
+                    let next = PriceBandDragMath.apply(
+                        handle: .body, start: PriceBandSpan(lower: level.lower, upper: level.upper), deltaPrice: delta,
+                        symbol: symbol, bounds: PriceBandSpan(lower: geo.low, upper: geo.high), others: otherUserSpans(excluding: level.id)
+                    )
+                    onCommitUserBand?(id, next.lower, next.upper)
+                }
+                .accessibilityAction(named: "数値で修正") {
+                    if editable, let id = UUID(uuidString: level.id) { onEditUserBand?(id) }
+                }
+                .accessibilityIdentifier("priceBandLevel_\(level.id)")
+            if editable {
+                edgeHandle(level: level, handle: .upperEdge, y: top, geo: geo)
+                edgeHandle(level: level, handle: .lowerEdge, y: bottom, geo: geo)
+            }
+        }
+        .frame(width: Self.width, height: height, alignment: .topLeading)
+    }
+
+    private func edgeHandle(
+        level: PriceBandLevel, handle: PriceBandDragHandle, y: CGFloat, geo: PriceBandChartGeometry
+    ) -> some View {
+        Color.clear
+            .frame(width: geo.plotWidth, height: Self.edgeHit)
+            .contentShape(Rectangle())
+            .gesture(dragGesture(level: level, handle: handle, geo: geo))
+            .offset(x: 0, y: y - Self.edgeHit / 2)
+            .accessibilityHidden(true)
+    }
+
+    private func otherUserSpans(excluding id: String) -> [PriceBandSpan] {
+        levels.filter { $0.isUser && $0.id != id }.map { PriceBandSpan(lower: $0.lower, upper: $0.upper) }
+    }
+
+    private func dragGesture(level: PriceBandLevel, handle: PriceBandDragHandle, geo: PriceBandChartGeometry) -> some Gesture {
+        DragGesture(minimumDistance: 2)
+            .onChanged { value in
+                if drag == nil {
+                    let start = PriceBandSpan(lower: level.lower, upper: level.upper)
+                    drag = DragState(id: level.id, start: start, current: start, rangeLow: geo.low, rangeHigh: geo.high)
+                    onSelectLevel?(level.id)
+                }
+                guard let state = drag, state.id == level.id else { return }
+                let delta = PriceBandDragMath.priceDelta(
+                    translationY: Double(value.translation.height), plotHeight: Double(geo.plotHeight),
+                    low: state.rangeLow, high: state.rangeHigh
+                )
+                var next = state
+                next.current = PriceBandDragMath.apply(
+                    handle: handle, start: state.start, deltaPrice: delta, symbol: symbol,
+                    bounds: PriceBandSpan(lower: state.rangeLow, upper: state.rangeHigh),
+                    others: otherUserSpans(excluding: level.id)
+                )
+                drag = next
+            }
+            .onEnded { _ in
+                defer { drag = nil }
+                guard let state = drag, state.id == level.id, state.current != state.start,
+                      let id = UUID(uuidString: level.id) else { return }
+                onCommitUserBand?(id, state.current.lower, state.current.upper)
+            }
     }
 
     // MARK: - ラベル
@@ -159,7 +300,7 @@ struct PriceBandChartView: View {
             let rect = CGRect(x: 0, y: top, width: geo.plotWidth, height: max(bottom - top, 1))
             let tint = Self.tint(for: level.kind)
             if level.isUser {
-                let selected = level.id == selectedUserBandID?.uuidString
+                let selected = level.id == selectedUserBandID?.uuidString || level.id == drag?.id
                 context.fill(Path(rect), with: .color(tint.opacity(0.10)))
                 context.stroke(
                     Path(rect), with: .color(tint.opacity(0.9)),
@@ -205,5 +346,19 @@ struct PriceBandChartView: View {
         line.move(to: CGPoint(x: geo.x(index: max(lastIndex, 0)), y: y))
         line.addLine(to: CGPoint(x: geo.plotWidth, y: y))
         context.stroke(line, with: .color(V5P.blue.opacity(0.8)), style: StrokeStyle(lineWidth: 0.6, dash: [2, 2]))
+    }
+}
+
+/// 条件つきでドラッグを付ける(編集できない帯には付けない)。
+private struct OptionalBandDrag<G: Gesture>: ViewModifier {
+    let enabled: Bool
+    let gesture: G
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.gesture(gesture)
+        } else {
+            content
+        }
     }
 }

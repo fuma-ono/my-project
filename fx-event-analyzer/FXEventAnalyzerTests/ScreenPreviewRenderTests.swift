@@ -110,6 +110,18 @@ final class ScreenPreviewRenderTests: XCTestCase {
         }
     }
 
+    func testRenderPriceBandDailyPreparing() throws {
+        try render(name: "priceband-daily-preparing") {
+            PriceBandRootView(mode: .sample, initialTimeframe: .daily)
+        }
+    }
+
+    func testRenderPriceBandHourly() throws {
+        try render(name: "priceband-hourly") {
+            PriceBandRootView(mode: .sample, initialTimeframe: .h1)
+        }
+    }
+
     func testRenderMarketAnalysisUSDJPY() throws {
         let result = try MarketFixtures.comparison(MarketFixtures.usdjpy)
         try render(name: "market-usdjpy") {
