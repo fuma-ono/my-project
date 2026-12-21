@@ -270,9 +270,9 @@ final class ScreenPreviewRenderTests: XCTestCase {
         let flow = CommunityPostFlowViewModel(access: access, apiClient: client)
         await flow.startIfNeeded()
         await flow.agree()
-        flow.draftName = "為替ウォッチャー"
+        flow.draftName = "ユーザー4821"
         try renderFullScreen(name: "community-displayname", settle: 2.0) {
-            CommunityFlowChrome(title: "分析を投稿", onBack: {}) {
+            CommunityFlowChrome(title: "分析・予想を投稿", dimmed: true, onBack: {}) {
                 CommunityDisplayNameStepView(flow: flow)
             }
         }

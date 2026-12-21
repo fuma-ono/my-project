@@ -15,7 +15,7 @@ enum CommunityPollText {
     static let voted = CommunityDraftText(text: "投票済み", gate: .ungated)
     static let closedBadge = CommunityDraftText(text: "締切", gate: .ungated)
     static let myChoice = CommunityDraftText(text: "あなたの選択", gate: .ungated)
-    static let resultsAfterVote = CommunityDraftText(text: "投票すると結果が表示されます。", gate: .ungated)
+    static let resultsAfterVote = CommunityDraftText(text: "投票すると結果が表示されます", gate: .ungated)
     static let smallSample = CommunityDraftText(text: "投票数が少ないため、割合は表示していません。", gate: .ungated)
     static let alreadyVoted = CommunityDraftText(text: "このアンケートにはすでに投票しています", gate: .ungated)
     static let pollClosed = CommunityDraftText(text: "このアンケートは締め切られました", gate: .ungated)

@@ -35,8 +35,8 @@ private struct CommunityPollHeaderRow: View {
 
     var body: some View {
         HStack(spacing: CommunityMetrics.u(16) - 0.2) {
-            Image(systemName: "megaphone.fill")
-                .font(.system(size: CommunityMetrics.u(44)))
+            CommunityMegaphoneIcon()
+                .frame(width: CommunityMetrics.u(49), height: CommunityMetrics.u(40))
                 .foregroundStyle(Color.white)
                 .accessibilityHidden(true)
             CommunityFont.text(CommunityViewText.pollHeader.text, px: 28)
@@ -558,6 +558,62 @@ struct CommunityPollSectionView: View {
                     )
                 }
             }
+        }
+    }
+}
+
+/// 見本のメガホン(持ち手・ラッパ・音の波)。49×40 の見本の px 座標で描く。
+struct CommunityMegaphoneIcon: View {
+    var body: some View {
+        GeometryReader { proxy in
+            let k = proxy.size.width / 49
+            ZStack {
+                MegaphoneBody().fill(style: FillStyle(eoFill: true))
+                MegaphoneWave().stroke(style: StrokeStyle(lineWidth: 3 * k, lineCap: .round))
+            }
+        }
+    }
+
+    private struct MegaphoneBody: Shape {
+        func path(in rect: CGRect) -> Path {
+            let k = rect.width / 49
+            func r(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
+                CGRect(x: rect.minX + x * k, y: rect.minY + y * k, width: w * k, height: h * k)
+            }
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: rect.minX + x * k, y: rect.minY + y * k)
+            }
+            var path = Path()
+            path.addRoundedRect(in: r(1, 10, 14, 14), cornerSize: CGSize(width: 4 * k, height: 4 * k))
+            path.move(to: pt(17, 10))
+            path.addLine(to: pt(38, 0))
+            path.addLine(to: pt(39, 1))
+            path.addLine(to: pt(39, 36))
+            path.addLine(to: pt(38, 37))
+            path.addLine(to: pt(17, 27))
+            path.closeSubpath()
+            path.addRoundedRect(in: r(33, 5, 3, 20), cornerSize: CGSize(width: 1.5 * k, height: 1.5 * k))
+            path.move(to: pt(7, 28))
+            path.addLine(to: pt(14, 28))
+            path.addLine(to: pt(18, 38))
+            path.addLine(to: pt(11, 38))
+            path.closeSubpath()
+            return path
+        }
+    }
+
+    private struct MegaphoneWave: Shape {
+        func path(in rect: CGRect) -> Path {
+            let k = rect.width / 49
+            var path = Path()
+            path.addArc(
+                center: CGPoint(x: rect.minX + 40 * k, y: rect.minY + 19 * k),
+                radius: 7 * k,
+                startAngle: .degrees(-50),
+                endAngle: .degrees(50),
+                clockwise: false
+            )
+            return path
         }
     }
 }

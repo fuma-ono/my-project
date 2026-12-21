@@ -27,10 +27,11 @@ enum CommunityPostFlowText {
     ]
     static let termsLink = CommunityDraftText(text: "利用規約を読む", gate: .c1)
     static let privacyLink = CommunityDraftText(text: "プライバシーポリシーを読む", gate: .c1)
-    static let agree = CommunityDraftText(text: "同意して次へ", gate: .c1)
+    static let agree = CommunityDraftText(text: "同意して投稿する", gate: .c1)
     static let agreeReconsent = CommunityDraftText(text: "同意する", gate: .c1)
+    static let consentCheckbox = CommunityDraftText(text: "上記に同意します", gate: .c1)
     static let agreeing = CommunityDraftText(text: "送信しています...", gate: .ungated)
-    static let decline = CommunityDraftText(text: "同意しない", gate: .c1)
+    static let decline = CommunityDraftText(text: "キャンセル", gate: .c1)
     static let declineNote = CommunityDraftText(text: "同意しない場合も、投稿の閲覧はご利用いただけます。", gate: .c1)
     static let reconsentLead = CommunityDraftText(text: "規約が更新されました。投稿を続けるには、あらためての同意が必要です。", gate: .c1)
 
@@ -38,9 +39,9 @@ enum CommunityPostFlowText {
 
     static let nameTitle = CommunityDraftText(text: "表示名の設定", gate: .ungated)
     static let nameLead = CommunityDraftText(text: "投稿に表示される名前です。あとから変更できます。", gate: .ungated)
-    static let nameSave = CommunityDraftText(text: "保存して投稿へ進む", gate: .ungated)
+    static let nameSave = CommunityDraftText(text: "保存して続ける", gate: .ungated)
     static let nameSaving = CommunityDraftText(text: "保存しています...", gate: .ungated)
-    static let nameKeepCurrent = CommunityDraftText(text: "今の名前のまま進む", gate: .ungated)
+    static let nameKeepCurrent = CommunityDraftText(text: "自動の名前のままにする", gate: .ungated)
     static let nameConsentNote = CommunityDraftText(text: "保存すると、先ほどの同意が記録されます。", gate: .c1)
 
     // MARK: 3. 作成
@@ -49,13 +50,15 @@ enum CommunityPostFlowText {
     static let titlePlaceholder = CommunityDraftText(text: "タイトル(40 文字まで)", gate: .ungated)
     static let bodyPlaceholder = CommunityDraftText(text: "あなたの分析を書いてください(400 文字まで)", gate: .ungated)
     static let tagsHeading = CommunityDraftText(text: "タグ(任意)", gate: .ungated)
-    static let pairLabel = CommunityDraftText(text: "通貨ペア", gate: .ungated)
-    static let eventLabel = CommunityDraftText(text: "イベント", gate: .ungated)
+    static let pairLabel = CommunityDraftText(text: "通貨ペア(任意)", gate: .ungated)
+    static let eventLabel = CommunityDraftText(text: "イベント(任意)", gate: .ungated)
     static let tagNone = CommunityDraftText(text: "選ばない", gate: .ungated)
     static let tagsLoading = CommunityDraftText(text: "候補を読み込んでいます...", gate: .ungated)
     static let tagsLoadFailed = CommunityDraftText(text: "候補を読み込めませんでした。タグなしでも投稿できます。", gate: .ungated)
     static let tagsEmpty = CommunityDraftText(text: "選べる候補がありません", gate: .ungated)
     /// 予想の入力欄(フラグ ON のときだけ出る枠)。第 1 版は OFF のため出ない。
+    /// 作成画面の注意の枠。文言は同意画面の要約(既存・法務確認前)の最後の項目と同じ。
+    static var composeNotice: String { guidelineItems[guidelineItems.count - 1].text }
     static let predictionSlot = CommunityDraftText(text: "予想の入力", gate: .ungated)
     static let publishedTitle = CommunityDraftText(text: "投稿しました", gate: .ungated)
     static let heldTitle = CommunityDraftText(text: "投稿を受け付けました", gate: .c14)
@@ -121,7 +124,7 @@ enum CommunityPostFlowText {
 
     static let all: [CommunityDraftText] = [
         checkingCaption, retry, close, ok, dialogTitle, checkFailed,
-        consentTitle, consentLead, guidelineHeading, termsLink, privacyLink, agree, agreeReconsent, agreeing, decline,
+        consentTitle, consentLead, guidelineHeading, termsLink, privacyLink, agree, agreeReconsent, agreeing, decline, consentCheckbox,
         declineNote, reconsentLead,
         nameTitle, nameLead, nameSave, nameSaving, nameKeepCurrent, nameConsentNote,
         composeTitle, titlePlaceholder, bodyPlaceholder, tagsHeading, pairLabel, eventLabel, tagNone, tagsLoading,

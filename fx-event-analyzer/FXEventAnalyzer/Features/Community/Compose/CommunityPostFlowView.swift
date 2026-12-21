@@ -38,6 +38,7 @@ struct CommunityPostFlowView: View {
         CommunityFlowChrome(
             title: Self.headerTitle(predictionsEnabled: options.predictionsEnabled),
             isBackEnabled: !flow.isWorking,
+            dimmed: flow.step == .consent || flow.step == .displayName,
             onBack: { onFinished(.cancelled) }
         ) {
             stepContent
