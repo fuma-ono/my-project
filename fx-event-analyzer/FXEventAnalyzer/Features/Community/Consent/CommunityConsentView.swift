@@ -1,58 +1,99 @@
 import SwiftUI
 
-/// 1. ガイドライン・規約への同意の画面。【仮】構造だけ(最終の文言・見た目・法務の確認は未了)。
+/// 1. ガイドライン・規約への同意の画面。【仮】文言は法務の確認前のまま(既存の文言を使う)。見本 s1_20 の構造:
+/// 暗くした画面の中央に、見出し・要約・全文へのリンク・「上記に同意します」のチェック・「キャンセル」「同意して投稿する」を持つカード。
 /// 利用規約・プライバシーポリシーは既存のアプリ内の文書(`LegalDocuments`)をシートで開く。
-/// 「同意する」「同意しない」は `CommunityPostFlowViewModel` に渡すだけ(同意しない = 閲覧専用で閉じる)。
+/// 「同意する」「キャンセル(同意しない)」は `CommunityPostFlowViewModel` に渡すだけ(同意しない = 閲覧専用で閉じる)。
 struct CommunityConsentView: View {
     @ObservedObject var flow: CommunityPostFlowViewModel
+    @Environment(\.flowUnit) private var k
     @State private var legalDocument: LegalDocument?
+    @State private var isChecked = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(CommunityPostFlowText.consentTitle.text)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.white)
-                CommunityFlowCaption(text: leadText)
+            card
+                .padding(.horizontal, 60 * k)
+                .padding(.top, (380 - 181) * k)
+                .padding(.bottom, 24 * k)
+        }
+        .sheet(item: $legalDocument) { document in
+            LegalDocumentSheet(document: document)
+        }
+        .accessibilityIdentifier("community.consent")
+    }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(CommunityPostFlowText.guidelineHeading.text)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(V5P.cyan)
-                    ForEach(CommunityPostFlowText.guidelineItems.indices, id: \.self) { index in
-                        HStack(alignment: .top, spacing: 8) {
-                            Text("・").foregroundStyle(V5P.cyan)
-                            Text(CommunityPostFlowText.guidelineItems[index].text)
-                                .font(.footnote)
-                                .foregroundStyle(Color.white)
-                                .fixedSize(horizontal: false, vertical: true)
+    private var card: some View {
+        let shape = RoundedRectangle(cornerRadius: 36 * k, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            FlowText.text(CommunityPostFlowText.consentTitle.text, px: 32)
+                .foregroundStyle(Color.white)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 45 * k)
+            FlowText.text(leadText, px: 20)
+                .foregroundStyle(CommunityPalette.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 14 * k)
+
+            VStack(alignment: .leading, spacing: 23 * k) {
+                ForEach(CommunityPostFlowText.guidelineItems.indices, id: \.self) { index in
+                    HStack(alignment: .top, spacing: 0) {
+                        FlowText.text("・", px: 23)
+                        FlowText.text(CommunityPostFlowText.guidelineItems[index].text, px: 23)
+                            .lineSpacing(0)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(CommunityPalette.textBody)
+                }
+            }
+            .padding(.top, 44 * k)
+
+            VStack(alignment: .leading, spacing: 10 * k) {
+                linkButton(CommunityPostFlowText.termsLink.text, id: "community.consent.terms") {
+                    legalDocument = LegalDocuments.terms
+                }
+                linkButton(CommunityPostFlowText.privacyLink.text, id: "community.consent.privacy") {
+                    legalDocument = LegalDocuments.privacy
+                }
+            }
+            .padding(.top, 30 * k)
+
+            Button {
+                isChecked.toggle()
+            } label: {
+                HStack(spacing: 20 * k) {
+                    RoundedRectangle(cornerRadius: 8 * k)
+                        .stroke(CommunityPalette.accent, lineWidth: 2 * k)
+                        .background(RoundedRectangle(cornerRadius: 8 * k).fill(CommunityPalette.accent.opacity(isChecked ? 0.12 : 0)))
+                        .frame(width: 40 * k, height: 40 * k)
+                        .overlay {
+                            if isChecked {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 24 * k, weight: .bold))
+                                    .foregroundStyle(CommunityPalette.accent)
+                            }
                         }
-                    }
+                    FlowText.text(CommunityPostFlowText.consentCheckbox.text, px: 24)
+                        .foregroundStyle(Color.white)
+                    Spacer(minLength: 0)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(AccountCardBackground())
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(flow.isWorking)
+            .padding(.top, 38 * k)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isChecked ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier("community.consent.check")
 
-                VStack(alignment: .leading, spacing: 8) {
-                    linkButton(CommunityPostFlowText.termsLink.text, id: "community.consent.terms") {
-                        legalDocument = LegalDocuments.terms
-                    }
-                    linkButton(CommunityPostFlowText.privacyLink.text, id: "community.consent.privacy") {
-                        legalDocument = LegalDocuments.privacy
-                    }
-                }
+            if let message = flow.consentErrorMessage {
+                CommunityFlowErrorText(text: message, accessibilityId: "community.consent.error")
+                    .padding(.top, 20 * k)
+            }
 
-                if let message = flow.consentErrorMessage {
-                    CommunityFlowErrorText(text: message, accessibilityId: "community.consent.error")
-                }
-
-                CommunityFlowPrimaryButton(
-                    title: flow.isReconsent ? CommunityPostFlowText.agreeReconsent.text : CommunityPostFlowText.agree.text,
-                    isLoading: flow.isWorking,
-                    accessibilityId: "community.consent.agree"
-                ) {
-                    Task { await flow.agree() }
-                }
+            HStack(spacing: 20 * k) {
                 CommunityFlowSecondaryButton(
                     title: CommunityPostFlowText.decline.text,
                     isEnabled: !flow.isWorking,
@@ -60,14 +101,33 @@ struct CommunityConsentView: View {
                 ) {
                     flow.decline()
                 }
-                CommunityFlowCaption(text: CommunityPostFlowText.declineNote.text)
+                .frame(width: 290 * k)
+                CommunityFlowPrimaryButton(
+                    title: flow.isReconsent ? CommunityPostFlowText.agreeReconsent.text : CommunityPostFlowText.agree.text,
+                    isLoading: flow.isWorking,
+                    isEnabled: isChecked,
+                    accessibilityId: "community.consent.agree"
+                ) {
+                    Task { await flow.agree() }
+                }
             }
-            .padding(20)
+            .padding(.top, 60 * k)
+
+            FlowText.text(CommunityPostFlowText.declineNote.text, px: 18)
+                .foregroundStyle(CommunityPalette.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 36 * k)
         }
-        .sheet(item: $legalDocument) { document in
-            LegalDocumentSheet(document: document)
-        }
-        .accessibilityIdentifier("community.consent")
+        .padding(.horizontal, 40 * k)
+        .padding(.bottom, 62 * k)
+        .background(
+            shape
+                .fill(LinearGradient(colors: [CommunityPalette.sheetTop, CommunityPalette.sheetBottom], startPoint: .top, endPoint: .bottom))
+                .overlay(shape.stroke(CommunityPalette.outlineBorder, lineWidth: 2 * k))
+                .shadow(color: Color(red: 0, green: 100 / 255, blue: 220 / 255).opacity(0.4), radius: 20 * k)
+        )
     }
 
     private var leadText: String {
@@ -76,16 +136,14 @@ struct CommunityConsentView: View {
 
     private func linkButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack {
-                Text(title)
-                    .font(.subheadline)
-                    .foregroundStyle(V5P.cyan)
-                Spacer()
+            HStack(spacing: 6 * k) {
+                FlowText.text(title, px: 22)
+                    .foregroundStyle(CommunityPalette.link)
                 Image(systemName: "chevron.right")
-                    .font(.footnote)
-                    .foregroundStyle(SettingsCardStyle.chevronColor)
+                    .font(.system(size: 16 * k, weight: .semibold))
+                    .foregroundStyle(CommunityPalette.link)
+                Spacer(minLength: 0)
             }
-            .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

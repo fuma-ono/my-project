@@ -11,6 +11,7 @@ struct CommunityComposeView: View {
     @StateObject private var tagOptions: CommunityComposeOptionsViewModel
     @State private var dialogMessage: String?
     @State private var reportedResult = false
+    @Environment(\.flowUnit) private var unit
 
     private let options: CommunityComposeOptions
     private let onPosted: (CommunityPost) -> Void
@@ -68,50 +69,76 @@ struct CommunityComposeView: View {
 
     // MARK: 入力
 
-    /// 見本 s1_07 の並び: 項目の見出し(右に文字数)→ 入力欄 → … → 下に「キャンセル」「投稿する」を横並び。
+    /// 見本 s1_07 の並び: 通貨ペア(ピル)→ イベント(1 行の選択)→ [予想: フラグ ON のときだけ]→ タイトル → 本文(見出しの右に文字数)
+    /// → 注意の枠 → 下に「キャンセル」「投稿する」を横並び。
     private var form: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 0) {
                     tagSection
 
                     if options.predictionsEnabled {
                         // 予想の入力欄の枠(フラグ ON のときだけ。第 1 版は OFF で出ない)。入力の中身は予想の機能の担当。
                         CommunityFlowCaption(text: CommunityPostFlowText.predictionSlot.text)
                             .accessibilityIdentifier("community.compose.predictionSlot")
+                            .flowGap(24)
                     }
 
                     fieldLabelRow(title: CommunityFeedText.fieldTitle.text, count: composer.titleCount,
                                   limit: CommunityComposerLimits.titleMaxLength, id: "community.compose.titleCounter")
-                    TextField(CommunityPostFlowText.titlePlaceholder.text, text: $composer.draftTitle)
-                        .disabled(isSubmitting)
-                        .communityFlowField()
-                        .accessibilityIdentifier("community.compose.title")
+                        .flowGap(28)
+                    ZStack(alignment: .leading) {
+                        if composer.draftTitle.isEmpty {
+                            FlowText.text(CommunityPostFlowText.titlePlaceholder.text, px: 24)
+                                .foregroundStyle(CommunityPalette.textPlaceholder)
+                                .allowsHitTesting(false)
+                        }
+                        TextField("", text: $composer.draftTitle)
+                            .flowFont(px: 24)
+                            .disabled(isSubmitting)
+                            .accessibilityIdentifier("community.compose.title")
+                    }
+                    .frame(height: 64 * unit)
+                    .padding(.horizontal, 26 * unit)
+                    .foregroundStyle(Color.white)
+                    .background(fieldBackground(radius: 20))
+                    .flowGap(6)
 
                     fieldLabelRow(title: CommunityFeedText.fieldBody.text, count: composer.bodyCount,
                                   limit: CommunityComposerLimits.bodyMaxLength, id: "community.compose.bodyCounter")
+                        .flowGap(10)
                     ZStack(alignment: .topLeading) {
                         TextEditor(text: $composer.draftBody)
                             .scrollContentBackground(.hidden)
-                            .frame(minHeight: 160)
+                            .flowFont(px: 22)
+                            .foregroundStyle(CommunityPalette.textBody)
                             .disabled(isSubmitting)
+                            .padding(.horizontal, -5)
+                            .padding(.vertical, -8)
                             .accessibilityIdentifier("community.compose.body")
                         if composer.draftBody.isEmpty {
-                            Text(CommunityPostFlowText.bodyPlaceholder.text)
-                                .font(.body)
+                            FlowText.text(CommunityPostFlowText.bodyPlaceholder.text, px: 22)
                                 .foregroundStyle(CommunityPalette.textPlaceholder)
-                                .padding(.top, 8)
-                                .padding(.leading, 5)
                                 .allowsHitTesting(false)
                         }
                     }
-                    .communityFlowField()
+                    .padding(.horizontal, 26 * unit)
+                    .padding(.vertical, 16 * unit)
+                    .frame(height: 250 * unit, alignment: .topLeading)
+                    .background(fieldBackground(radius: 20))
+                    .flowGap(6)
+
+                    noticeBox
+                        .flowGap(26)
 
                     failureSection
+                        .flowGap(16)
                 }
-                .padding(20)
+                .padding(.horizontal, 40 * unit)
+                .padding(.top, 25 * unit)
+                .padding(.bottom, 24 * unit)
             }
-            HStack(spacing: 14) {
+            HStack(spacing: 30 * unit) {
                 CommunityFlowSecondaryButton(
                     title: CommunityFeedText.cancel.text,
                     isEnabled: !isSubmitting,
@@ -119,6 +146,7 @@ struct CommunityComposeView: View {
                 ) {
                     onClose(.cancelled)
                 }
+                .frame(width: 360 * unit)
                 CommunityFlowPrimaryButton(
                     title: isSubmitting ? CommunityFeedText.submitting.text : CommunityFeedText.submit.text,
                     isLoading: isSubmitting,
@@ -128,57 +156,107 @@ struct CommunityComposeView: View {
                     Task { _ = await composer.submit() }
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 32)
+            .padding(.horizontal, 40 * unit)
+            .padding(.bottom, 181 * unit)
         }
     }
 
     private var isSubmitting: Bool { composer.state == .submitting }
 
+    private func fieldBackground(radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius * unit, style: .continuous)
+            .fill(CommunityPalette.optionFill)
+            .overlay(RoundedRectangle(cornerRadius: radius * unit, style: .continuous).stroke(CommunityPalette.optionBorder, lineWidth: 2 * unit))
+    }
+
+    private func sectionLabel(_ text: String) -> some View {
+        FlowText.text(text, px: 22)
+            .foregroundStyle(CommunityPalette.textSecondary)
+            .frame(height: 32 * unit)
+    }
+
     private func fieldLabelRow(title: String, count: Int, limit: Int, id: String) -> some View {
         HStack {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(CommunityPalette.textBody)
+            sectionLabel(title)
             Spacer()
-            Text(CommunityFeedText.counter(count: count, max: limit))
-                .font(.caption)
+            FlowText.text(CommunityFeedText.counter(count: count, max: limit), px: 19)
                 .foregroundStyle(count > limit ? V5P.red : CommunityPalette.textSecondary)
                 .accessibilityIdentifier(id)
         }
     }
 
+    /// 注意の枠(見本の琥珀色)。文言は同意画面の要約の既存の項目。
+    private var noticeBox: some View {
+        FlowText.text(CommunityPostFlowText.composeNotice, px: 19)
+            .foregroundStyle(CommunityPalette.eventText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 22 * unit)
+            .padding(.vertical, 18 * unit)
+            .background(
+                RoundedRectangle(cornerRadius: 16 * unit, style: .continuous)
+                    .fill(CommunityPalette.eventText.opacity(0.10))
+                    .overlay(RoundedRectangle(cornerRadius: 16 * unit, style: .continuous)
+                        .stroke(CommunityPalette.eventText.opacity(0.4), lineWidth: 2 * unit))
+            )
+            .accessibilityIdentifier("community.compose.notice")
+    }
+
     // MARK: タグ
 
     @ViewBuilder private var tagSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(CommunityPostFlowText.tagsHeading.text)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(CommunityPalette.textBody)
+        VStack(alignment: .leading, spacing: 0) {
+            sectionLabel(CommunityPostFlowText.pairLabel.text)
             if tagOptions.hasLoadError {
                 CommunityFlowCaption(text: CommunityPostFlowText.tagsLoadFailed.text)
             }
-            HStack(spacing: 10) {
-                pairMenu
-                eventMenu
-            }
+            pairPills
+                .flowGap(4)
+            sectionLabel(CommunityPostFlowText.eventLabel.text)
+                .flowGap(22)
+            eventMenu
+                .flowGap(2)
         }
     }
 
-    private var pairMenu: some View {
-        Menu {
-            Button(CommunityPostFlowText.tagNone.text) { composer.selectedPairId = nil }
-            ForEach(tagOptions.pairs) { item in
-                Button(item.symbol) { composer.selectedPairId = item.fxPairId }
+    private var pairPills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12 * unit) {
+                ForEach(tagOptions.pairs) { item in
+                    let selected = composer.selectedPairId == item.fxPairId
+                    Button {
+                        composer.selectedPairId = selected ? nil : item.fxPairId
+                    } label: {
+                        FlowText.text(item.symbol, px: 21)
+                            .foregroundStyle(selected ? Color.white : CommunityPalette.textSecondary)
+                            .padding(.horizontal, 20 * unit)
+                            .frame(height: 52 * unit)
+                            .background(pillBackground(selected: selected))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSubmitting)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
             }
-        } label: {
-            tagLabel(
-                title: CommunityPostFlowText.pairLabel.text,
-                value: tagOptions.symbol(forPairId: composer.selectedPairId)
-            )
+            .padding(.vertical, 8 * unit)
+            .padding(.horizontal, 4 * unit)
         }
-        .disabled(isSubmitting)
+        .padding(.horizontal, -4 * unit)
+        .padding(.vertical, -8 * unit)
+        .frame(height: 52 * unit)
         .accessibilityIdentifier("community.compose.pair")
+    }
+
+    @ViewBuilder private func pillBackground(selected: Bool) -> some View {
+        if selected {
+            Capsule()
+                .fill(LinearGradient(colors: [CommunityPalette.pillSelectedTop, CommunityPalette.pillSelectedBottom], startPoint: .top, endPoint: .bottom))
+                .shadow(color: Color(red: 0, green: 150 / 255, blue: 1).opacity(0.75), radius: 7 * unit)
+        } else {
+            Capsule()
+                .fill(CommunityPalette.pillFill)
+                .overlay(Capsule().stroke(CommunityPalette.pillBorder, lineWidth: 2 * unit))
+        }
     }
 
     private var eventMenu: some View {
@@ -188,32 +266,26 @@ struct CommunityComposeView: View {
                 Button(item.name) { composer.selectedEventId = item.eventId }
             }
         } label: {
-            tagLabel(
-                title: CommunityPostFlowText.eventLabel.text,
-                value: tagOptions.eventName(forEventId: composer.selectedEventId)
+            let value = tagOptions.eventName(forEventId: composer.selectedEventId)
+            HStack(spacing: 8 * unit) {
+                FlowText.text(value ?? CommunityPostFlowText.tagNone.text, px: 22)
+                    .foregroundStyle(value == nil ? CommunityPalette.textSecondary : Color.white)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 18 * unit, weight: .semibold))
+                    .foregroundStyle(CommunityPalette.hex(0x00B4EC))
+            }
+            .padding(.horizontal, 26 * unit)
+            .frame(height: 58 * unit)
+            .background(
+                Capsule()
+                    .fill(CommunityPalette.optionFill)
+                    .overlay(Capsule().stroke(CommunityPalette.optionBorder, lineWidth: 2 * unit))
             )
         }
         .disabled(isSubmitting)
         .accessibilityIdentifier("community.compose.event")
-    }
-
-    private func tagLabel(title: String, value: String?) -> some View {
-        HStack(spacing: 6) {
-            Text(value ?? title)
-                .font(.footnote)
-                .foregroundStyle(value == nil ? SettingsCardStyle.subtitleColor : Color.white)
-                .lineLimit(1)
-            Image(systemName: "chevron.down")
-                .font(.caption2)
-                .foregroundStyle(SettingsCardStyle.chevronColor)
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 36)
-        .background(
-            Capsule()
-                .fill(Color.white.opacity(0.06))
-                .overlay(Capsule().stroke(SettingsCardStyle.cardBorder, lineWidth: 1))
-        )
     }
 
     // MARK: 失敗

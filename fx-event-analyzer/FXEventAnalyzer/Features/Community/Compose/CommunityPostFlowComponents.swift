@@ -5,6 +5,7 @@ import SwiftUI
 
 /// 主ボタン(青)。通信中はスピナー。
 struct CommunityFlowPrimaryButton: View {
+    @Environment(\.flowUnit) private var k
     let title: String
     var isLoading = false
     var isEnabled = true
@@ -17,16 +18,17 @@ struct CommunityFlowPrimaryButton: View {
                 if isLoading {
                     ProgressView().tint(.white)
                 } else {
-                    Text(title)
-                        .font(.body.weight(.semibold))
+                    FlowText.text(title, px: 26)
                         .foregroundStyle(Color.white)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .frame(maxWidth: .infinity)
+            .frame(height: 76 * k)
             .background(
                 Capsule()
                     .fill(CommunityPalette.primaryGradient)
-                    .overlay(Capsule().stroke(CommunityPalette.primaryBorder, lineWidth: 1.2))
+                    .overlay(Capsule().stroke(CommunityPalette.primaryBorder, lineWidth: 2 * k))
+                    .shadow(color: Color(red: 0, green: 120 / 255, blue: 1).opacity(0.5), radius: 7 * k)
             )
             .opacity(isEnabled || isLoading ? 1 : 0.4)
             .contentShape(Rectangle())
@@ -39,6 +41,7 @@ struct CommunityFlowPrimaryButton: View {
 
 /// 副ボタン(枠線)。
 struct CommunityFlowSecondaryButton: View {
+    @Environment(\.flowUnit) private var k
     let title: String
     var isEnabled = true
     var accessibilityId = "community.flow.secondary"
@@ -46,14 +49,14 @@ struct CommunityFlowSecondaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.body)
-                .foregroundStyle(Color.white)
-                .frame(maxWidth: .infinity, minHeight: 52)
+            FlowText.text(title, px: 26)
+                .foregroundStyle(CommunityPalette.linkLight)
+                .frame(maxWidth: .infinity)
+                .frame(height: 76 * k)
                 .background(
                     Capsule()
                         .fill(CommunityPalette.outlineFill)
-                        .overlay(Capsule().stroke(CommunityPalette.outlineBorder, lineWidth: 1.2))
+                        .overlay(Capsule().stroke(CommunityPalette.outlineBorder, lineWidth: 2 * k))
                 )
                 .opacity(isEnabled ? 1 : 0.4)
                 .contentShape(Rectangle())
@@ -66,14 +69,16 @@ struct CommunityFlowSecondaryButton: View {
 
 /// 入力欄の見た目(角丸・紺の塗り・枠)。
 struct CommunityFlowFieldStyle: ViewModifier {
+    @Environment(\.flowUnit) private var k
     func body(content: Content) -> some View {
         content
             .foregroundStyle(Color.white)
-            .padding(12)
+            .padding(.horizontal, 24 * k)
+            .padding(.vertical, 12 * k)
             .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 20 * k, style: .continuous)
                     .fill(CommunityPalette.optionFill)
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(CommunityPalette.outlineBorder, lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 20 * k, style: .continuous).stroke(CommunityPalette.optionBorder, lineWidth: 2 * k))
             )
     }
 }
@@ -88,11 +93,12 @@ extension View {
 struct CommunityFlowErrorText: View {
     let text: String
     var accessibilityId = "community.flow.error"
+    @Environment(\.flowUnit) private var k
 
     var body: some View {
-        Text(text)
-            .font(.footnote)
+        FlowText.text(text, px: 19)
             .foregroundStyle(V5P.red)
+            .lineSpacing(0)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier(accessibilityId)
@@ -102,57 +108,115 @@ struct CommunityFlowErrorText: View {
 /// 補足の一文(淡い青)。
 struct CommunityFlowCaption: View {
     let text: String
+    var px: CGFloat = 19
 
     var body: some View {
-        Text(text)
-            .font(.footnote)
+        FlowText.text(text, px: px)
             .foregroundStyle(CommunityPalette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
+/// 投稿の流れの画面は実寸(pt)で組む。見本は 852px 幅なので、1px = 画面の幅 / 852 pt。`CommunityFlowChrome` が環境に入れる。
+private struct FlowUnitKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 393.0 / 852.0
+}
+
+extension EnvironmentValues {
+    var flowUnit: CGFloat {
+        get { self[FlowUnitKey.self] }
+        set { self[FlowUnitKey.self] = newValue }
+    }
+}
+
+/// 見本の px で指定する文字(`NotoText` 経由。表示設定の倍率が効く)。
+struct FlowText: View {
+    @Environment(\.flowUnit) private var k
+    let string: String
+    let px: CGFloat
+
+    static func text(_ string: String, px: CGFloat) -> FlowText { FlowText(string: string, px: px) }
+
+    var body: some View {
+        NotoText.text(string, size: px * k)
+    }
+}
+
+/// 見本の px で指定する入力欄用のフォント。
+struct FlowFontModifier: ViewModifier {
+    @Environment(\.flowUnit) private var k
+    let px: CGFloat
+    func body(content: Content) -> some View {
+        content.font(.custom("NotoSansJP-SemiBold", fixedSize: px * k * NotoText.scale))
+    }
+}
+
+extension View {
+    func flowFont(px: CGFloat) -> some View { modifier(FlowFontModifier(px: px)) }
+    /// 見本の px を pt にした縦の余白。
+    func flowGap(_ px: CGFloat) -> some View { modifier(FlowGapModifier(px: px)) }
+}
+
+private struct FlowGapModifier: ViewModifier {
+    @Environment(\.flowUnit) private var k
+    let px: CGFloat
+    func body(content: Content) -> some View { content.padding(.top, px * k) }
+}
+
 /// 投稿の流れの画面の枠(見本 s1_07・s1_20・s1_27 と同じ背景・見出し)。V5 の光の背景に、
 /// 左に水色の「‹ 戻る」、中央に題名を置く。戻るは流れの取り消し(キャンセル)と同じ。
+/// 見出しは見本の位置(帯の上端 118px・高さ 63px)に置き、`dimmed` のとき(同意・表示名の上に重ねる画面)は暗くする。
 struct CommunityFlowChrome<Content: View>: View {
     let title: String
     var isBackEnabled = true
+    var dimmed = false
     let onBack: () -> Void
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                NotoText.text(title, size: 20)
-                    .foregroundStyle(Color.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                HStack {
-                    Button(action: onBack) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold))
-                            NotoText.text("戻る", size: 17)
+        GeometryReader { proxy in
+            let k = proxy.size.width / 852
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 118 * k)
+                ZStack {
+                    NotoText.text(title, size: 43.59 * k)
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                    HStack(spacing: 0) {
+                        Button(action: onBack) {
+                            HStack(spacing: 19 * k) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 40 * k, weight: .bold))
+                                NotoText.text("戻る", size: 34.96 * k)
+                            }
+                            .foregroundStyle(V5P.cyan)
+                            .padding(.leading, 35 * k)
                         }
-                        .foregroundStyle(V5P.cyan)
+                        .buttonStyle(.plain)
+                        .disabled(!isBackEnabled)
+                        .accessibilityIdentifier("community.postFlow.cancel")
+                        Spacer()
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!isBackEnabled)
-                    .accessibilityIdentifier("community.postFlow.cancel")
-                    Spacer()
                 }
+                .frame(height: 63 * k)
+                .opacity(dimmed ? 0.4 : 1)
+                content()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            content()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+            .environment(\.flowUnit, k)
         }
         .background(
             ZStack {
                 DesignTokens.Colors.backgroundPrimary
                 V5GlowBackground()
+                if dimmed { Color.black.opacity(0.4) }
             }
             .ignoresSafeArea()
         )
+        .ignoresSafeArea(.container, edges: .top)
     }
 }
