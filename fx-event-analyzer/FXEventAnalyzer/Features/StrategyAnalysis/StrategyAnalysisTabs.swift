@@ -412,6 +412,8 @@ struct StrategyAnalysisHubView: View {
             hubBody
                 .frame(width: 214)
                 .frame(width: V5P.W, height: Self.bodyBottom - Self.bodyTop, alignment: .top)
+                // 下部タブの上で切る(一覧のカードが下部タブに重ならないように。2026-12-21 オーナー指示)。
+                .clipped()
                 .position(x: V5P.W / 2, y: (Self.bodyTop + Self.bodyBottom) / 2)
             V5BottomBar(selected: $tabSelection)
         }
