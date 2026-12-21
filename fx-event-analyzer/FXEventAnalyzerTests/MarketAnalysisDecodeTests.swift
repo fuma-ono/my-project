@@ -122,19 +122,66 @@ final class MarketAnalysisDecodeTests: XCTestCase {
         XCTAssertEqual(us.preparingMacro.count + us.detailedMacro.count, us.macro.count)
     }
 
-    func testMacroLineIsCompactAndNeverShowsZeroForMissing() throws {
+    func testMacroLineIsOneLineAndNeverShowsZeroForMissing() throws {
         let us = try usdjpy().countries[0]
         let cpi = MarketAnalysisFormat.macroLine(try XCTUnwrap(us.macro.first { $0.key == "CPI" }))
         XCTAssertEqual(cpi.value, "3%")
-        XCTAssertEqual(cpi.context, "(前回 2.9%・↑ +0.1%・対象 2026-10)")
-        XCTAssertNil(cpi.missingNote)
+        XCTAssertFalse(cpi.isMissing)
+        XCTAssertEqual(cpi.change, "↑ +0.1%")
+        XCTAssertEqual(cpi.detail, "前回 2.9%・対象 2026-10")
+        XCTAssertEqual(cpi.nextRelease, "次回 12/10 22:30")
         let core = MarketAnalysisFormat.macroLine(try XCTUnwrap(us.macro.first { $0.key == "CORE_CPI" }))
         XCTAssertEqual(core.value, "3.2%")
-        XCTAssertNil(core.context)
-        XCTAssertEqual(core.missingNote, "前回・変化: " + MarketAnalysisText.missingText(MarketMissingReason(code: .insufficientHistory)))
+        XCTAssertEqual(core.change, MarketAnalysisText.shortMissingText(MarketMissingReason(code: .insufficientHistory)))
+        XCTAssertNil(core.detail)
+        XCTAssertNil(core.nextRelease)
         let unemployment = MarketAnalysisFormat.macroLine(try XCTUnwrap(us.macro.first { $0.key == "UNEMPLOYMENT" }))
-        XCTAssertEqual(unemployment.value, MarketAnalysisText.missingText(MarketMissingReason(code: .noReleaseYet)))
-        XCTAssertNil(unemployment.context)
+        XCTAssertEqual(unemployment.value, MarketAnalysisText.shortMissingText(MarketMissingReason(code: .noReleaseYet)))
+        XCTAssertTrue(unemployment.isMissing)
+        XCTAssertNil(unemployment.change)
+        XCTAssertEqual(unemployment.nextRelease, "次回 12/23 22:30", "値が未取込でも次回の予定は出せる")
+        for key in ["CPI", "CORE_CPI", "UNEMPLOYMENT", "EMPLOYMENT", "GDP"] {
+            let line = MarketAnalysisFormat.macroLine(try XCTUnwrap(us.macro.first { $0.key == key }))
+            XCTAssertFalse(line.value.contains("\n"))
+            XCTAssertFalse((line.change ?? "").contains("\n"))
+        }
+    }
+
+    func testNextReleaseFormatsInTokyoTimeAndDateOnlyAndProvisional() {
+        XCTAssertEqual(MarketAnalysisFormat.nextRelease(MarketNextRelease(releaseAt: "2026-12-23T13:30:00.000Z")), "次回 12/23 22:30")
+        XCTAssertEqual(
+            MarketAnalysisFormat.nextRelease(MarketNextRelease(releaseAt: "2026-12-23T13:30:00.000Z", releasePrecision: "DATE_ONLY")),
+            "次回 12/23"
+        )
+        XCTAssertEqual(
+            MarketAnalysisFormat.nextRelease(MarketNextRelease(releaseAt: "2026-12-23T13:30:00.000Z", isProvisional: true)),
+            "次回 12/23 22:30(暫定)"
+        )
+        XCTAssertNil(MarketAnalysisFormat.nextRelease(MarketNextRelease(releaseAt: "garbage")))
+    }
+
+    func testMissingNextReleaseKeyDecodesAsNoSchedule() throws {
+        let json = #"{"key":"CPI","label":"CPI","indicator_code":"US_CPI","reading":"# + MarketFixtures.missing("NO_RELEASE_YET") + "}"
+        let row = try MarketFixtures.decode(MarketMacroRow.self, json)
+        XCTAssertEqual(row.nextRelease.missingReason?.code, .noScheduledMeeting)
+        XCTAssertNil(MarketAnalysisFormat.macroLine(row).nextRelease)
+    }
+
+    func testGbpUsdPolicyRateIsPreparingWithReasonNotInvented() throws {
+        let result = try MarketFixtures.comparison(MarketFixtures.gbpusd)
+        XCTAssertEqual(result.pairSymbol, "GBPUSD")
+        let gb = result.countries[0]
+        XCTAssertEqual(gb.knownRegion, .gb)
+        XCTAssertEqual(gb.displayName, "英国")
+        XCTAssertEqual(gb.policyRate.current.missingReason?.code, .notIngested)
+        XCTAssertFalse(try XCTUnwrap(gb.policyRate.current.missingReason).message.isEmpty)
+        XCTAssertNil(gb.policyRate.current.value)
+        XCTAssertEqual(gb.policyRate.nextMeeting.missingReason?.code, .indicatorNotRegistered)
+        let cpi = MarketAnalysisFormat.macroLine(try XCTUnwrap(gb.macro.first { $0.key == "CPI" }))
+        XCTAssertEqual(cpi.value, "3.4%")
+        XCTAssertEqual(cpi.change, "↓ -0.2%")
+        XCTAssertEqual(cpi.nextRelease, "次回 12/17 16:00")
+        XCTAssertEqual(gb.preparingMacro.map { $0.key }, ["CORE_CPI"])
     }
 
     // MARK: 欠損の理由コード(9 種)
@@ -260,7 +307,10 @@ final class MarketAnalysisDecodeTests: XCTestCase {
     func testPairMapping() throws {
         XCTAssertEqual(MarketPair(symbol: "usdjpy")?.base, .us)
         XCTAssertEqual(MarketPair(symbol: "EURUSD")?.quote, .us)
-        XCTAssertNil(MarketPair(symbol: "GBPUSD"))
+        XCTAssertNil(MarketPair(symbol: "NZDUSD"))
+        XCTAssertEqual(MarketPair(symbol: "GBPUSD")?.base, .gb)
+        XCTAssertEqual(MarketPair(symbol: "AUDUSD")?.base, .au)
+        XCTAssertEqual(MarketPair(symbol: "USDCAD")?.quote, .ca)
         XCTAssertNil(MarketPair(symbol: "USDUSD"))
         XCTAssertNil(MarketPair(symbol: "USD"))
     }

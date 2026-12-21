@@ -8,8 +8,8 @@ struct MarketAnalysisRootView: View {
     private let service: MarketAnalysisProviding
     @State private var pairSymbol: String
 
-    /// 第 1 版で選べるペア(米・日・欧の 3 か国の組み合わせ)。
-    static let pairOptions = ["USDJPY", "EURUSD", "EURJPY"]
+    /// 選べるペア(米・日・欧・英・豪・加。backend の対応ペアと同じ)。
+    static let pairOptions = ["USDJPY", "EURUSD", "EURJPY", "GBPUSD", "AUDUSD", "USDCAD"]
 
     init(service: MarketAnalysisProviding, initialPair: String = "USDJPY") {
         self.service = service
@@ -32,7 +32,8 @@ struct MarketAnalysisRootView: View {
     }
 
     private var pairPicker: some View {
-        HStack(spacing: 4) {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
+        return LazyVGrid(columns: columns, spacing: 2) {
             ForEach(Self.pairOptions, id: \.self) { symbol in
                 let selected = symbol == pairSymbol
                 NotoText.text(symbol, size: 7.5)
@@ -137,23 +138,32 @@ struct MarketCountryCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 NotoText.text(policy.label, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
                 Spacer(minLength: 0)
-                NotoText.text(currentText, size: section.policyRate.current.isAvailable ? 14 : 7)
-                    .foregroundStyle(.white).multilineTextAlignment(.trailing)
+                NotoText.text(currentText, size: policy.current.isAvailable ? 14 : 7.5)
+                    .foregroundStyle(policy.current.isAvailable ? Color.white : V5P.cyan)
+                    .multilineTextAlignment(.trailing)
                     .accessibilityIdentifier("marketPolicyValue_\(section.region)")
             }
             if let note = policy.note {
                 NotoText.text(note, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
                     .accessibilityIdentifier("marketPolicyNote_\(section.region)")
             }
-            keyRow(MarketAnalysisText.lastChangeLabel, lastChangeText)
-            historyLines
+            if let reason = policy.current.missingReason {
+                // 政策金利が未取り込みの国: 直近の変更・履歴は同じ理由なので出さず、理由を 1 か所に書く。
+                NotoText.text(reason.message.isEmpty ? MarketAnalysisText.missingText(reason) : reason.message, size: 6)
+                    .foregroundStyle(SettingsCardStyle.subtitleColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("marketPolicyReason_\(section.region)")
+            } else {
+                keyRow(MarketAnalysisText.lastChangeLabel, lastChangeText)
+                historyLines
+            }
         }
     }
 
     private var currentText: String {
         switch section.policyRate.current {
         case .available(let point): return MarketAnalysisFormat.policyValue(point.value)
-        case .missing(let reason): return MarketAnalysisText.missingText(reason)
+        case .missing(let reason): return MarketAnalysisText.shortMissingText(reason)
         }
     }
 
@@ -209,20 +219,31 @@ struct MarketCountryCard: View {
         .padding(.top, 2)
     }
 
+    /// 1 指標 = 1 行(折り返さない)。ラベル・値・変化を左に、次回の発表予定を右に置く。
     private func macroLine(_ macroRow: MarketMacroRow) -> some View {
         let line = MarketAnalysisFormat.macroLine(macroRow)
         return VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 NotoText.text(line.label, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(width: 62, alignment: .leading)
+                NotoText.text(line.value, size: line.isMissing ? 6.5 : 8)
+                    .foregroundStyle(line.isMissing ? SettingsCardStyle.subtitleColor : Color.white)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                if let change = line.change {
+                    NotoText.text(change, size: 6.5).foregroundStyle(SettingsCardStyle.subtitleColor)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
                 Spacer(minLength: 0)
-                (Text(verbatim: line.value).font(.custom("NotoSansJP-SemiBold", fixedSize: 8 * NotoText.scale)).foregroundColor(.white)
-                    + Text(verbatim: line.context.map { " " + $0 } ?? "").font(.custom("NotoSansJP-SemiBold", fixedSize: 6.5 * NotoText.scale)).foregroundColor(SettingsCardStyle.subtitleColor))
-                    .multilineTextAlignment(.trailing)
-            }
-            if let note = line.missingNote {
-                NotoText.text(note, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
+                if let next = line.nextRelease {
+                    NotoText.text(next, size: 6).foregroundStyle(V5P.cyan)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("marketMacroLine_\(section.region)_\(macroRow.key)")
+        .accessibilityValue(line.detail ?? "")
     }
 
     // MARK: 出典

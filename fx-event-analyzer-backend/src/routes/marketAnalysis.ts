@@ -3,6 +3,9 @@ import { FEATURE_CODES } from '../authorization/entitlements.js';
 import { requireEntitlementAndResolvePlan } from '../authorization/plan.js';
 import {
   buildMacroRow,
+  buildNextRelease,
+  type MacroRow,
+  type NextRelease,
   buildNextMeeting,
   buildPolicyHistory,
   type CountrySection,
@@ -26,6 +29,7 @@ import {
   getIndicatorBriefs,
   getLatestReleasedReading,
   getNextMeetingEvent,
+  getNextScheduledRelease,
   getPolicyRateRows,
   type IndicatorBrief,
 } from '../repositories/marketAnalysisRepository.js';
@@ -76,9 +80,28 @@ async function buildPolicySection(
     async () =>
       brief
         ? buildNextMeeting(await getNextMeetingEvent(supabase, brief, now), now)
-        : missing('INDICATOR_NOT_REGISTERED', `${region.meetingIndicatorCode} はこの環境に登録がありません。`),
+        : missing(
+            'INDICATOR_NOT_REGISTERED',
+            region.meetingIndicatorCode
+              ? `${region.meetingIndicatorCode} はこの環境に登録がありません。`
+              : `${region.centralBank}の会合日程は、まだ登録がありません。`,
+          ),
     () => missing(UNAVAILABLE.code, UNAVAILABLE.message),
   );
+
+  if (policy.kind === 'NOT_INGESTED') {
+    const notIngested = () => missing<never>('NOT_INGESTED', policy.message);
+    return {
+      label: policy.label,
+      rate_type: policy.rateType,
+      history_kind: 'CHANGES',
+      note: null,
+      current: notIngested(),
+      last_change: notIngested(),
+      history: notIngested(),
+      next_meeting: nextMeeting,
+    };
+  }
 
   if (policy.kind === 'FOMC_RANGE') {
     const history = await guarded(
@@ -166,23 +189,39 @@ async function buildCountry(
         label: slot.label,
         indicator_code: slot.indicatorCode,
         reading: missing<never>(UNAVAILABLE.code, UNAVAILABLE.message),
+        next_release: missing<never>(UNAVAILABLE.code, UNAVAILABLE.message),
       });
       if (slot.indicatorCode === null) return buildMacroRow(slot, null, options);
       const brief = briefs.get(slot.indicatorCode);
       if (!brief) return buildMacroRow(slot, 'NOT_FOUND', options);
-      return guarded(
+      const row: MacroRow = await guarded(
         log,
         `${region.code}.macro.${slot.indicatorCode}`,
         async () => buildMacroRow(slot, await getLatestReleasedReading(app.supabase, brief), options),
         fallback,
       );
+      // 次回の発表予定は値の有無と別に読む(値が未取り込みでも予定は出せる)。
+      row.next_release = await guarded<Field<NextRelease>>(
+        log,
+        `${region.code}.next_release.${slot.indicatorCode}`,
+        async () => buildNextRelease(await getNextScheduledRelease(app.supabase, brief, now), now),
+        () => missing(UNAVAILABLE.code, UNAVAILABLE.message),
+      );
+      return row;
     }),
   );
   return {
     region: region.code,
     currency: region.currency,
     central_bank: region.centralBank,
-    policy_rate: await buildPolicySection(app, region, briefs.get(region.meetingIndicatorCode), plan, now, log),
+    policy_rate: await buildPolicySection(
+      app,
+      region,
+      region.meetingIndicatorCode ? briefs.get(region.meetingIndicatorCode) : undefined,
+      plan,
+      now,
+      log,
+    ),
     macro,
   };
 }
@@ -212,7 +251,7 @@ export async function buildMarketAnalysis(
   log: Logger,
 ): Promise<MarketAnalysisResponse> {
   const codes = [pair.base, pair.quote].flatMap((region) => [
-    region.meetingIndicatorCode,
+    ...(region.meetingIndicatorCode ? [region.meetingIndicatorCode] : []),
     ...region.macro.flatMap((slot) => (slot.indicatorCode ? [slot.indicatorCode] : [])),
   ]);
   const briefs = await getIndicatorBriefs(app.supabase, codes);

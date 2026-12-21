@@ -77,6 +77,31 @@ export async function getLatestReleasedReading(supabase: SupabaseClient, brief: 
   };
 }
 
+/** 経済指標の次回の発表予定(SCHEDULED で今以降の最も近い 1 件)。無ければ null。 */
+export async function getNextScheduledRelease(
+  supabase: SupabaseClient,
+  brief: IndicatorBrief,
+  now: Date,
+): Promise<{ releaseDatetime: string; precision: string; isProvisional: boolean } | null> {
+  const { data, error } = await supabase
+    .from('economic_events')
+    .select('release_datetime, release_datetime_precision, is_provisional')
+    .eq('indicator_id', brief.id)
+    .eq('status', 'SCHEDULED')
+    .gte('release_datetime', now.toISOString())
+    .order('release_datetime', { ascending: true })
+    .limit(1);
+  if (error) throw error;
+  const row = (data ?? [])[0] as
+    { release_datetime: string; release_datetime_precision: string | null; is_provisional: boolean | null } | undefined;
+  if (!row) return null;
+  return {
+    releaseDatetime: row.release_datetime,
+    precision: row.release_datetime_precision ?? 'EXACT',
+    isProvisional: row.is_provisional === true,
+  };
+}
+
 /** 次の会合(予定の状態で、今以降で最も近いもの)。日銀・ECB は会合の期間も読む。 */
 export async function getNextMeetingEvent(
   supabase: SupabaseClient,

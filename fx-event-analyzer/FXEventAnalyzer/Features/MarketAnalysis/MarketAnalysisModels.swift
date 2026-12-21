@@ -6,17 +6,23 @@ import Foundation
 // 欠損は 0 や空文字で埋めず、`MarketField.missing(理由コード)` で表す。
 // 未知のキーは無視し、未知の理由コード・読めない項目は `.unknown` / 欠損として扱う(画面を壊さない)。
 
-/// 比較の対象にする国・地域(米・日・欧)。
+/// 比較の対象にする国・地域(米・日・欧・英・豪・加)。
 enum MarketRegion: String, CaseIterable, Equatable {
     case us = "US"
     case jp = "JP"
     case eu = "EU"
+    case gb = "GB"
+    case au = "AU"
+    case ca = "CA"
 
     var currencyCode: String {
         switch self {
         case .us: return "USD"
         case .jp: return "JPY"
         case .eu: return "EUR"
+        case .gb: return "GBP"
+        case .au: return "AUD"
+        case .ca: return "CAD"
         }
     }
 
@@ -25,6 +31,9 @@ enum MarketRegion: String, CaseIterable, Equatable {
         case .us: return "米国"
         case .jp: return "日本"
         case .eu: return "ユーロ圏"
+        case .gb: return "英国"
+        case .au: return "豪州"
+        case .ca: return "カナダ"
         }
     }
 
@@ -34,6 +43,9 @@ enum MarketRegion: String, CaseIterable, Equatable {
         case .us: return "America/New_York"
         case .jp: return "Asia/Tokyo"
         case .eu: return "Europe/Frankfurt"
+        case .gb: return "Europe/London"
+        case .au: return "Australia/Sydney"
+        case .ca: return "America/Toronto"
         }
     }
 
@@ -363,13 +375,53 @@ struct MarketMacroReading: Decodable, Equatable {
     }
 }
 
+/// 経済指標の次回の発表予定(economic_events の予定の日時だけ。予想値ではない)。
+struct MarketNextRelease: Decodable, Equatable {
+    /// ISO(UTC)。
+    let releaseAt: String
+    /// `DATE_ONLY` なら日付だけが公式(時刻は基準値)。
+    let releasePrecision: String
+    let isProvisional: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case releaseAt = "release_at", releasePrecision = "release_precision", isProvisional = "is_provisional"
+    }
+
+    init(releaseAt: String, releasePrecision: String = "EXACT", isProvisional: Bool = false) {
+        self.releaseAt = releaseAt
+        self.releasePrecision = releasePrecision
+        self.isProvisional = isProvisional
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        releaseAt = try c.decode(String.self, forKey: .releaseAt)
+        releasePrecision = (try? c.decode(String.self, forKey: .releasePrecision)) ?? ""
+        isProvisional = (try? c.decode(Bool.self, forKey: .isProvisional)) ?? false
+    }
+}
+
 struct MarketMacroRow: Decodable, Equatable {
     let key: String
     let label: String
     let indicatorCode: String?
     let reading: MarketField<MarketMacroReading>
+    /// 次回の発表予定。古い応答(キーなし)は「予定なし」として扱う。
+    let nextRelease: MarketField<MarketNextRelease>
 
-    private enum CodingKeys: String, CodingKey { case key, label, indicatorCode = "indicator_code", reading }
+    private enum CodingKeys: String, CodingKey {
+        case key, label, indicatorCode = "indicator_code", reading, nextRelease = "next_release"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try c.decode(String.self, forKey: .key)
+        label = try c.decode(String.self, forKey: .label)
+        indicatorCode = try c.decodeIfPresent(String.self, forKey: .indicatorCode)
+        reading = try c.decode(MarketField<MarketMacroReading>.self, forKey: .reading)
+        nextRelease = (try? c.decodeIfPresent(MarketField<MarketNextRelease>.self, forKey: .nextRelease))
+            ?? .missing(MarketMissingReason(code: .noScheduledMeeting))
+    }
 
     /// 欠損の理由が「指標が未登録」「取り込み前」のどちらか(まとめて「準備中の指標」に出す対象)。
     var isPreparing: Bool {
@@ -381,7 +433,7 @@ struct MarketMacroRow: Decodable, Equatable {
 // MARK: - 1 か国分・2 か国の比較
 
 struct MarketCountrySection: Decodable, Equatable {
-    /// `US` / `JP` / `EU`(将来の追加で未知の値が来ても読める)。
+    /// `US` / `JP` / `EU` / `GB` / `AU` / `CA`(将来の追加で未知の値が来ても読める)。
     let region: String
     let currency: String
     let centralBank: String

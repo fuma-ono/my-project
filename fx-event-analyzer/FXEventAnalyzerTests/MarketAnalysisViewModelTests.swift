@@ -50,7 +50,7 @@ final class MarketAnalysisViewModelTests: XCTestCase {
     }
 
     func testUnsupportedPairIsPreparingWithoutCallingTheService() async {
-        let viewModel = MarketAnalysisViewModel(pairSymbol: "GBPUSD", service: StubProvider(outcome: .failure(APIError.notConfigured)))
+        let viewModel = MarketAnalysisViewModel(pairSymbol: "NZDUSD", service: StubProvider(outcome: .failure(APIError.notConfigured)))
         await viewModel.load()
         XCTAssertEqual(viewModel.state, .preparing(.unsupportedPair))
     }

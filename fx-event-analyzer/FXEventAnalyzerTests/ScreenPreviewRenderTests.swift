@@ -129,6 +129,13 @@ final class ScreenPreviewRenderTests: XCTestCase {
         }
     }
 
+    func testRenderMarketAnalysisGBPUSD() throws {
+        let result = try MarketFixtures.comparison(MarketFixtures.gbpusd)
+        try render(name: "market-gbpusd") {
+            MarketAnalysisRootView(service: PreviewStubProvider(outcome: .success(result)), initialPair: "GBPUSD")
+        }
+    }
+
     func testRenderMarketAnalysisEURJPY() throws {
         let result = try MarketFixtures.comparison(MarketFixtures.eurjpy)
         try render(name: "market-eurjpy") {

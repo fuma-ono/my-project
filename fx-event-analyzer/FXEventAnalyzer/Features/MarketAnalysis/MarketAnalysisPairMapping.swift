@@ -1,8 +1,9 @@
 import Foundation
 
 /// 通貨ペア(例 `USDJPY`)→ 2 通貨 → 2 か国・地域の対応表(画面側の事前確認用。実際の比較は backend が返す)。
-/// 文書(screen_market_analysis_spec.txt の M3 推奨)で決まっている範囲=米・日・欧の 3 か国だけ。
-/// 未決(記録のみ): GB・AU・CA を含めるか(M3)、EUR を「ユーロ圏」1 つとして扱ってよいか(ドイツ等の国別指標は扱わない)。
+/// 対象は米・日・欧・英・豪・加の 6 か国・地域(英・豪・加は、登録済みの経済指標がある項目だけ。政策金利は準備中)。
+/// 未決(記録のみ): EUR を「ユーロ圏」1 つとして扱ってよいか(ドイツ等の国別指標は扱わない)。
+/// 画面が選ばせるペアは `MarketAnalysisRootView.pairOptions`。backend が対応しないペアは 404 → 準備中になる。
 /// 範囲外の通貨を含むペアは `MarketPair(symbol:)` が nil を返す(= 準備中。架空の対応を作らない)。
 struct MarketPair: Equatable {
     let symbol: String
