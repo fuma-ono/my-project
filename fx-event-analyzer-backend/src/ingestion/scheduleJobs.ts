@@ -14,6 +14,7 @@ import { JP_CPI_SCHEDULE_PROVIDER, ingestJpCpiSchedule } from './pipelines/jpCpi
 import { ingestOfficialScheduleTables } from './pipelines/officialScheduleTable.js';
 import { RETAIL_SALES_SCHEDULE_PROVIDER, ingestRetailSalesSchedule } from './pipelines/retailSalesSchedule.js';
 import { INITIAL_CLAIMS_SCHEDULE_PROVIDER } from './mappings/initialClaimsSchedule.js';
+import { usMoreScheduleTables } from './mappings/usMoreSchedules.js';
 import { JobCounters, runIngestionJob, type JobResult } from './runner.js';
 import type { IngestionStore } from './store.js';
 
@@ -91,6 +92,19 @@ export async function runInitialClaimsScheduleJob(store: IngestionStore): Promis
   );
 }
 
+export const US_MORE_SCHEDULES_PROVIDER = 'official_us_more_schedules';
+
+/** ISM manufacturing / services (rule), BEA GDP / PCE / core PCE and Census durable goods (tables). */
+export async function runUsMoreSchedulesJob(store: IngestionStore): Promise<JobResult> {
+  return runIngestionJob(
+    store,
+    { provider: US_MORE_SCHEDULES_PROVIDER, dataType: 'ECONOMIC_EVENT', job: 'ingest:us-more-schedules' },
+    async (counters) => {
+      await ingestOfficialScheduleTables({ store, tables: usMoreScheduleTables(new Date()) }, counters);
+    },
+  );
+}
+
 export interface ScheduledJobDef {
   /** ingestion_logs.job — also what the "recent success" check looks up. */
   job: string;
@@ -105,4 +119,5 @@ export const SCHEDULE_JOBS: readonly ScheduledJobDef[] = [
   { job: 'ingest:jp-cpi-schedule', run: runJpCpiScheduleJob },
   { job: 'ingest:gb-au-ca-schedules', run: runGbAuCaSchedulesJob },
   { job: 'ingest:initial-claims-schedule', run: runInitialClaimsScheduleJob },
+  { job: 'ingest:us-more-schedules', run: runUsMoreSchedulesJob },
 ];

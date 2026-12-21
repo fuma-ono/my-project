@@ -192,6 +192,7 @@ describe('in-process scheduler', () => {
       'ingest:jp-cpi-schedule',
       'ingest:gb-au-ca-schedules',
       'ingest:initial-claims-schedule',
+      'ingest:us-more-schedules',
     ]);
   });
 });

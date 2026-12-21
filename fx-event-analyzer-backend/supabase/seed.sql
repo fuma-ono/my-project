@@ -114,6 +114,13 @@ from (values
   ('US_RETAIL_SALES', 'USDJPY', 1), ('US_RETAIL_SALES', 'EURUSD', 2),
   -- 米新規失業保険申請件数(週次、migration 20261221000001)
   ('US_INITIAL_CLAIMS', 'USDJPY', 1), ('US_INITIAL_CLAIMS', 'EURUSD', 2),
+  -- 米国の追加指標(ISM・GDP・PCE・耐久財、migration 20261222000001)
+  ('US_ISM_MANUFACTURING', 'USDJPY', 1), ('US_ISM_MANUFACTURING', 'EURUSD', 2),
+  ('US_ISM_SERVICES', 'USDJPY', 1), ('US_ISM_SERVICES', 'EURUSD', 2),
+  ('US_GDP', 'USDJPY', 1), ('US_GDP', 'EURUSD', 2),
+  ('US_PCE', 'USDJPY', 1), ('US_PCE', 'EURUSD', 2),
+  ('US_CORE_PCE', 'USDJPY', 1), ('US_CORE_PCE', 'EURUSD', 2),
+  ('US_DURABLE_GOODS', 'USDJPY', 1), ('US_DURABLE_GOODS', 'EURUSD', 2),
   -- 英国・豪州・カナダ(migration 20261110000002、HQ指示 2026-11-10「6地域の経済指標拡張」)
   ('GB_CPI', 'GBPUSD', 1), ('GB_CPI', 'GBPJPY', 2),
   ('GB_CORE_CPI', 'GBPUSD', 1), ('GB_CORE_CPI', 'GBPJPY', 2),
