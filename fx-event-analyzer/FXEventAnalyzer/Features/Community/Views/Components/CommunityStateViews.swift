@@ -170,7 +170,7 @@ struct CommunityComposeEntry: View {
     let title: String
     let subtitle: String
     let isEnabled: Bool
-    /// 右下の丸い + を出すか。帯と同じ操作なので出さない(2026-12-16 オーナー指示で一本化)。
+    /// 右下の丸い + を出すか(出さない既定)。帯と同じ操作なので出さない(2026-12-16 オーナー指示で一本化)。
     var showsFab: Bool = false
     let action: () -> Void
 
