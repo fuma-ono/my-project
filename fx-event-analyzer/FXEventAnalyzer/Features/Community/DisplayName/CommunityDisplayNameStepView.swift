@@ -13,6 +13,7 @@ struct CommunityDisplayNameStepView: View {
             Spacer(minLength: 0)
             sheet
         }
+        .ignoresSafeArea(.container, edges: .bottom)
         .accessibilityIdentifier("community.name")
     }
 
