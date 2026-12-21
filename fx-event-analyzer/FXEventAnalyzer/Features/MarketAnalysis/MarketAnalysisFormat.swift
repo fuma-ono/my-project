@@ -73,45 +73,51 @@ enum MarketAnalysisFormat {
         return "\(dates)(\(remaining))" + (meeting.isProvisional ? MarketAnalysisText.provisionalMeeting : "")
     }
 
-    /// 経済指標 1 件のコンパクト表示。値(大きめ)・前回と変化(1 行)・値が出せない項目の理由(別行)。
+    /// 次回の発表予定の表示。日本時間で `12/23 22:30`(DATE_ONLY は日付だけ)。暫定なら印を添える。読めなければ nil。
+    static func nextRelease(_ release: MarketNextRelease) -> String? {
+        guard let date = BackendDate.parse(release.releaseAt) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo") ?? TimeZone(secondsFromGMT: 9 * 3600) ?? .current
+        let parts = calendar.dateComponents([.month, .day, .hour, .minute], from: date)
+        var text = "\(parts.month ?? 0)/\(parts.day ?? 0)"
+        if release.releasePrecision != "DATE_ONLY" {
+            text += String(format: " %02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        }
+        return MarketAnalysisText.nextReleaseLabel + " " + text + (release.isProvisional ? MarketAnalysisText.provisionalReleaseMark : "")
+    }
+
+    /// 経済指標 1 件の 1 行表示。ラベル・値・変化・次回の発表予定をそれぞれ 1 行に収める(折り返さない)。
     struct MacroLine: Equatable {
         let label: String
+        /// 値。出せない項目は短い理由(0 で埋めない)。
         let value: String
-        /// 例 `(前回 2.9%・↑ +0.1%・対象 2026-10)`。出せる項目だけを並べる。無ければ nil。
-        let context: String?
-        /// 前回値・変化が無い理由(0 で埋めない)。両方が同じ理由なら 1 つにまとめる。
-        let missingNote: String?
+        /// 値が出せない項目か(表示の色を変える)。
+        let isMissing: Bool
+        /// 前回値からの変化(例 `↑ +0.1%`)。出せないときは短い理由。値が無い項目は nil。
+        let change: String?
+        /// 前回値・対象期間(画面では出さず、読み上げ用)。
+        let detail: String?
+        /// 次回の発表予定(例 `次回 12/23 22:30`)。予定が無ければ nil。
+        let nextRelease: String?
     }
 
     static func macroLine(_ row: MarketMacroRow) -> MacroLine {
+        let next: String? = row.nextRelease.value.flatMap { nextRelease($0) }
         switch row.reading {
         case .missing(let reason):
-            return MacroLine(label: row.label, value: MarketAnalysisText.missingText(reason), context: nil, missingNote: nil)
+            return MacroLine(label: row.label, value: MarketAnalysisText.shortMissingText(reason), isMissing: true,
+                             change: nil, detail: MarketAnalysisText.missingText(reason), nextRelease: next)
         case .available(let reading):
-            var parts: [String] = []
-            var notes: [String] = []
-            switch reading.previous {
-            case .available(let number): parts.append("前回 " + macroValue(number.value, unit: reading.unit))
-            case .missing(let reason): notes.append("前回: " + MarketAnalysisText.missingText(reason))
-            }
+            var details: [String] = []
+            if let previous = reading.previous.value { details.append("前回 " + macroValue(previous.value, unit: reading.unit)) }
+            if let period = reading.referencePeriod { details.append("対象 " + period) }
+            let changeText: String
             switch reading.change {
-            case .available(let value): parts.append(change(value, unit: reading.unit))
-            case .missing(let reason): notes.append("変化: " + MarketAnalysisText.missingText(reason))
+            case .available(let value): changeText = change(value, unit: reading.unit)
+            case .missing(let reason): changeText = MarketAnalysisText.shortMissingText(reason)
             }
-            if let period = reading.referencePeriod { parts.append("対象 " + period) }
-            var note: String? = nil
-            if let previousReason = reading.previous.missingReason, let changeReason = reading.change.missingReason,
-               previousReason.code == changeReason.code {
-                note = "前回・変化: " + MarketAnalysisText.missingText(previousReason)
-            } else if !notes.isEmpty {
-                note = notes.joined(separator: "\n")
-            }
-            return MacroLine(
-                label: row.label,
-                value: macroValue(reading.value, unit: reading.unit),
-                context: parts.isEmpty ? nil : "(" + parts.joined(separator: "・") + ")",
-                missingNote: note
-            )
+            return MacroLine(label: row.label, value: macroValue(reading.value, unit: reading.unit), isMissing: false,
+                             change: changeText, detail: details.isEmpty ? nil : details.joined(separator: "・"), nextRelease: next)
         }
     }
 }

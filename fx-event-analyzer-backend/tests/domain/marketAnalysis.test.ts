@@ -40,8 +40,13 @@ describe('resolveMarketPair', () => {
     expect(resolveMarketPair('EURUSD')).toMatchObject({ base: { code: 'EU' }, quote: { code: 'US' } });
     expect(resolveMarketPair('EURJPY')).toMatchObject({ base: { code: 'EU' }, quote: { code: 'JP' } });
   });
+  it('maps GBPUSD / AUDUSD / USDCAD to GB / AU / CA with the US', () => {
+    expect(resolveMarketPair('GBPUSD')).toMatchObject({ base: { code: 'GB' }, quote: { code: 'US' } });
+    expect(resolveMarketPair('audusd')).toMatchObject({ base: { code: 'AU' }, quote: { code: 'US' } });
+    expect(resolveMarketPair('USDCAD')).toMatchObject({ base: { code: 'US' }, quote: { code: 'CA' } });
+  });
   it('does not invent a mapping for anything else', () => {
-    for (const symbol of ['GBPUSD', 'USDUSD', 'USD', '', 'XXXYYY', 'USDJPY ; drop']) {
+    for (const symbol of ['GBPJPY', 'USDUSD', 'USD', '', 'XXXYYY', 'USDJPY ; drop']) {
       expect(resolveMarketPair(symbol), symbol).toBeNull();
     }
   });

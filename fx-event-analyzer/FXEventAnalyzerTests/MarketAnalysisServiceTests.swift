@@ -16,10 +16,10 @@ final class MarketAnalysisServiceTests: XCTestCase {
     func testUnsupportedPairThrowsWithoutRequests() async {
         let client = MockAPIClient()
         do {
-            _ = try await MarketAnalysisService(apiClient: client).loadComparison(pairSymbol: "GBPUSD")
+            _ = try await MarketAnalysisService(apiClient: client).loadComparison(pairSymbol: "NZDUSD")
             XCTFail("expected an error")
         } catch {
-            XCTAssertEqual(error as? MarketAnalysisServiceError, .unsupportedPair("GBPUSD"))
+            XCTAssertEqual(error as? MarketAnalysisServiceError, .unsupportedPair("NZDUSD"))
         }
         XCTAssertTrue(client.requestedPaths.isEmpty)
     }

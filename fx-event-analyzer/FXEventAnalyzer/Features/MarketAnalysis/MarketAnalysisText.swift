@@ -29,6 +29,25 @@ enum MarketAnalysisText {
         }
     }
 
+    /// 経済指標の 1 行表示用の短い文言(1 行に収める。理由は種別ごとに区別する。0 や空欄で埋めない)。
+    static func shortMissingText(_ reason: MarketMissingReason) -> String {
+        switch reason.code {
+        case .indicatorNotRegistered: return "未登録"
+        case .notIngested: return "準備中(未取込)"
+        case .noReleaseYet: return "準備中(値は未取込)"
+        case .valueNotPublished: return "値なし"
+        case .insufficientHistory: return "履歴不足"
+        case .ambiguousDirection: return "判定なし"
+        case .noScheduledMeeting: return "予定なし"
+        case .planLocked: return "プラン上限"
+        case .temporarilyUnavailable: return "取得失敗"
+        case .unknown: return "データなし"
+        }
+    }
+
+    static let nextReleaseLabel = "次回"
+    static let provisionalReleaseMark = "(暫定)"
+
     /// 未登録・取り込み前の指標を 1 行にまとめた文言。例 `準備中の指標: PCE・失業率・GDP`。
     static func preparingIndicators(_ labels: [String]) -> String {
         "準備中の指標: " + labels.joined(separator: "・")

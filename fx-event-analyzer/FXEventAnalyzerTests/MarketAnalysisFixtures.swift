@@ -36,9 +36,12 @@ enum MarketFixtures {
         #"{"effective_on":"\#(effective)","value":\#(value),"provenance":\#(provenance(asOf: effective, stale: stale, attribution: attribution))}"#
     }
 
-    static func macroRow(key: String, label: String, code: String?, reading: String) -> String {
+    /// `nextRelease` = 次回の発表予定(ISO)。nil のときは `next_release` を MISSING にする。
+    static func macroRow(key: String, label: String, code: String?, reading: String, nextRelease: String? = nil) -> String {
         let codeText = code.map { "\"\($0)\"" } ?? "null"
-        return #"{"key":"\#(key)","label":"\#(label)","indicator_code":\#(codeText),"reading":\#(reading)}"#
+        let next = nextRelease.map { available(#"{"release_at":"\#($0)","release_precision":"EXACT","is_provisional":false}"#) }
+            ?? missing("NO_SCHEDULED_MEETING")
+        return #"{"key":"\#(key)","label":"\#(label)","indicator_code":\#(codeText),"reading":\#(reading),"next_release":\#(next)}"#
     }
 
     static func macroReading(value: Double, previous: String, change: String, period: String? = "2026-10") -> String {
@@ -59,14 +62,17 @@ enum MarketFixtures {
         let meeting = #"{"release_at":"2026-12-10T19:00:00.000Z","release_precision":"EXACT","is_provisional":false,"meeting":null,"days_until":3,"provenance":\#(provenance(asOf: "2026-12-10T19:00:00.000Z"))}"#
         let macro = [
             macroRow(key: "CPI", label: "CPI", code: "US_CPI",
-                     reading: available(macroReading(value: 3.0, previous: available("2.9"), change: changeUp))),
+                     reading: available(macroReading(value: 3.0, previous: available("2.9"), change: changeUp)),
+                     nextRelease: "2026-12-10T13:30:00.000Z"),
             macroRow(key: "CORE_CPI", label: "コアCPI", code: "US_CORE_CPI",
                      reading: available(macroReading(value: 3.2, previous: missing("INSUFFICIENT_HISTORY"),
                                                       change: missing("INSUFFICIENT_HISTORY"), period: nil))),
             macroRow(key: "PCE", label: "PCE", code: nil, reading: missing("INDICATOR_NOT_REGISTERED")),
-            macroRow(key: "UNEMPLOYMENT", label: "失業率", code: "US_UNEMPLOYMENT_RATE", reading: missing("NO_RELEASE_YET")),
+            macroRow(key: "UNEMPLOYMENT", label: "失業率", code: "US_UNEMPLOYMENT_RATE", reading: missing("NO_RELEASE_YET"),
+                     nextRelease: "2026-12-23T13:30:00.000Z"),
             macroRow(key: "EMPLOYMENT", label: "非農業部門雇用者数", code: "US_NFP", reading: missing("VALUE_NOT_PUBLISHED")),
-            macroRow(key: "GDP", label: "GDP", code: nil, reading: missing("PLAN_LOCKED")),
+            macroRow(key: "GDP", label: "GDP", code: nil, reading: missing("PLAN_LOCKED"),
+                     nextRelease: "2026-12-23T13:30:00.000Z"),
         ].joined(separator: ",")
         return #"{"region":"US","currency":"USD","central_bank":"米連邦準備制度理事会(FRB)","policy_rate":{"label":"FF金利誘導目標レンジ(FOMC)","rate_type":"TARGET_RANGE","history_kind":"DECISIONS","note":null,"current":\#(available(current)),"last_change":\#(available(change)),"history":\#(available(#"{"points":[\#(current),\#(older)],"locked_older_count":3}"#)),"next_meeting":\#(available(meeting))},"macro":[\#(macro)]}"#
     }
@@ -94,12 +100,30 @@ enum MarketFixtures {
         return #"{"region":"EU","currency":"EUR","central_bank":"欧州中央銀行(ECB)","policy_rate":{"label":"ECB預金ファシリティ金利","rate_type":"DFR","history_kind":"CHANGES","note":null,"current":\#(available(current)),"last_change":\#(missing("AMBIGUOUS_DIRECTION")),"history":\#(missing("TEMPORARILY_UNAVAILABLE")),"next_meeting":\#(missing("NO_SCHEDULED_MEETING"))},"macro":[\#(macro)]}"#
     }
 
+    /// 英国: 政策金利は未取り込み(NOT_INGESTED・理由つき)。経済指標は登録済みの項目だけ。会合の日程は未登録。
+    static var gbSection: String {
+        let notIngested = missing("NOT_INGESTED", "イングランド銀行の政策金利は、取得元を準備中のため未取り込みです。")
+        let macro = [
+            macroRow(key: "CPI", label: "CPI", code: "GB_CPI",
+                     reading: available(macroReading(value: 3.4, previous: available("3.6"),
+                                                      change: available(#"{"absolute":-0.2,"direction":"DOWN","is_derived":true}"#))),
+                     nextRelease: "2026-12-17T07:00:00.000Z"),
+            macroRow(key: "UNEMPLOYMENT", label: "失業率", code: "GB_UNEMPLOYMENT_RATE", reading: missing("NO_RELEASE_YET"),
+                     nextRelease: "2026-12-16T07:00:00.000Z"),
+            macroRow(key: "GDP", label: "GDP(前月比)", code: "GB_GDP_MOM", reading: missing("NO_RELEASE_YET")),
+            macroRow(key: "CORE_CPI", label: "コアCPI", code: nil, reading: missing("INDICATOR_NOT_REGISTERED")),
+        ].joined(separator: ",")
+        return #"{"region":"GB","currency":"GBP","central_bank":"イングランド銀行(BoE)","policy_rate":{"label":"BoE 政策金利(Bank Rate)","rate_type":"BANK_RATE","history_kind":"CHANGES","note":null,"current":\#(notIngested),"last_change":\#(notIngested),"history":\#(notIngested),"next_meeting":\#(missing("INDICATOR_NOT_REGISTERED", "イングランド銀行の会合日程は、まだ登録がありません。"))},"macro":[\#(macro)]}"#
+    }
+
     static func response(symbol: String, base: String, quote: String, countries: [String], extraKey: String = #","future_key":{"x":1}"#) -> String {
         #"{"data":{"pair":{"symbol":"\#(symbol)","base_currency":"\#(base)","quote_currency":"\#(quote)"},"countries":[\#(countries.joined(separator: ","))],"meta":{"generated_at":"2026-12-07T00:00:00.000Z","contains_estimates":false,"contains_probabilities":false,"contains_ai_generated_text":false,"contains_price_derived_values":false,"plan":"FREE"},"cache":{"client_max_age_seconds":300,"server_ttl_seconds":60}\#(extraKey)}}"#
     }
 
     static var usdjpy: String { response(symbol: "USDJPY", base: "USD", quote: "JPY", countries: [usSection, jpSection]) }
     static var eurjpy: String { response(symbol: "EURJPY", base: "EUR", quote: "JPY", countries: [euSection, jpSection]) }
+
+    static var gbpusd: String { response(symbol: "GBPUSD", base: "GBP", quote: "USD", countries: [gbSection, usSection]) }
 
     static func comparison(_ json: String) throws -> MarketComparison {
         try decode(MarketAnalysisResponse.self, json).data

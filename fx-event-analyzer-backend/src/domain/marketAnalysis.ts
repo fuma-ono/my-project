@@ -13,25 +13,40 @@ import { type Attribution, ECB_ATTRIBUTION, nyFedAttribution, attributionForIndi
 // ---------------------------------------------------------------------------
 // ペア → 2 か国・地域
 // ---------------------------------------------------------------------------
-export type MarketRegionCode = 'US' | 'JP' | 'EU';
+export type MarketRegionCode = 'US' | 'JP' | 'EU' | 'GB' | 'AU' | 'CA';
 
 /** 比較の 1 行(指標の種類)。indicatorCode が null = 指標が未登録(取り込みも無い)。 */
 export interface MacroSlot {
-  key: 'CPI' | 'CORE_CPI' | 'PCE' | 'UNEMPLOYMENT' | 'EMPLOYMENT' | 'GDP';
+  key:
+    | 'CPI'
+    | 'CORE_CPI'
+    | 'CPI_TRIM'
+    | 'CPI_MEDIAN'
+    | 'PCE'
+    | 'CORE_PCE'
+    | 'UNEMPLOYMENT'
+    | 'EMPLOYMENT'
+    | 'GDP'
+    | 'RETAIL_SALES'
+    | 'WAGES'
+    | 'ISM_MANUFACTURING'
+    | 'ISM_SERVICES';
   label: string;
   indicatorCode: string | null;
 }
 
 export type PolicySourceKind =
   | { kind: 'FOMC_RANGE' }
-  | { kind: 'POLICY_RATES_TABLE'; countryCode: string; rateType: string; label: string; note: string | null };
+  | { kind: 'POLICY_RATES_TABLE'; countryCode: string; rateType: string; label: string; note: string | null }
+  /** 政策金利の保存先(policy_rates)に、この国の系列が無い。値は作らず、理由つきの「準備中」にする。 */
+  | { kind: 'NOT_INGESTED'; rateType: string; label: string; message: string };
 
 export interface MarketRegion {
   code: MarketRegionCode;
   currency: string;
   centralBank: string;
-  /** 次回会合(economic_events)の指標コード。 */
-  meetingIndicatorCode: string;
+  /** 次回会合(economic_events)の指標コード。null = 会合の予定が未登録。 */
+  meetingIndicatorCode: string | null;
   policy: PolicySourceKind;
   macro: readonly MacroSlot[];
 }
@@ -51,10 +66,13 @@ export const MARKET_REGIONS: Readonly<Record<MarketRegionCode, MarketRegion>> = 
     macro: [
       { key: 'CPI', label: 'CPI', indicatorCode: 'US_CPI' },
       { key: 'CORE_CPI', label: 'コアCPI', indicatorCode: 'US_CORE_CPI' },
-      NOT_REGISTERED_SLOTS.PCE,
+      { key: 'PCE', label: 'PCE', indicatorCode: 'US_PCE' },
+      { key: 'CORE_PCE', label: 'コアPCE', indicatorCode: 'US_CORE_PCE' },
       { key: 'UNEMPLOYMENT', label: '失業率', indicatorCode: 'US_UNEMPLOYMENT_RATE' },
-      { key: 'EMPLOYMENT', label: '非農業部門雇用者数', indicatorCode: 'US_NFP' },
-      NOT_REGISTERED_SLOTS.GDP,
+      { key: 'EMPLOYMENT', label: '非農業雇用者数', indicatorCode: 'US_NFP' },
+      { key: 'GDP', label: 'GDP', indicatorCode: 'US_GDP' },
+      { key: 'ISM_MANUFACTURING', label: 'ISM製造業', indicatorCode: 'US_ISM_MANUFACTURING' },
+      { key: 'ISM_SERVICES', label: 'ISMサービス業', indicatorCode: 'US_ISM_SERVICES' },
     ],
   },
   JP: {
@@ -95,12 +113,73 @@ export const MARKET_REGIONS: Readonly<Record<MarketRegionCode, MarketRegion>> = 
       NOT_REGISTERED_SLOTS.GDP,
     ],
   },
+  GB: {
+    code: 'GB',
+    currency: 'GBP',
+    centralBank: 'イングランド銀行(BoE)',
+    meetingIndicatorCode: null,
+    policy: {
+      kind: 'NOT_INGESTED',
+      rateType: 'BANK_RATE',
+      label: 'BoE 政策金利(Bank Rate)',
+      message: 'イングランド銀行の政策金利は、取得元を準備中のため未取り込みです。',
+    },
+    macro: [
+      { key: 'CPI', label: 'CPI', indicatorCode: 'GB_CPI' },
+      { key: 'CORE_CPI', label: 'コアCPI', indicatorCode: 'GB_CORE_CPI' },
+      { key: 'UNEMPLOYMENT', label: '失業率', indicatorCode: 'GB_UNEMPLOYMENT_RATE' },
+      { key: 'GDP', label: 'GDP(前月比)', indicatorCode: 'GB_GDP_MOM' },
+      { key: 'RETAIL_SALES', label: '小売売上高(前月比)', indicatorCode: 'GB_RETAIL_SALES_MOM' },
+    ],
+  },
+  AU: {
+    code: 'AU',
+    currency: 'AUD',
+    centralBank: 'オーストラリア準備銀行(RBA)',
+    meetingIndicatorCode: null,
+    policy: {
+      kind: 'NOT_INGESTED',
+      rateType: 'CASH_RATE_TARGET',
+      label: 'RBA キャッシュレート',
+      message: 'オーストラリア準備銀行の政策金利は、取得元を準備中のため未取り込みです。',
+    },
+    macro: [
+      { key: 'CPI', label: 'CPI', indicatorCode: 'AU_CPI' },
+      { key: 'UNEMPLOYMENT', label: '失業率', indicatorCode: 'AU_UNEMPLOYMENT_RATE' },
+      { key: 'WAGES', label: '賃金指数(前期比)', indicatorCode: 'AU_WPI_QOQ' },
+    ],
+  },
+  CA: {
+    code: 'CA',
+    currency: 'CAD',
+    centralBank: 'カナダ銀行(BoC)',
+    meetingIndicatorCode: null,
+    policy: {
+      kind: 'NOT_INGESTED',
+      rateType: 'OVERNIGHT_RATE_TARGET',
+      label: 'BoC 翌日物金利',
+      message: 'カナダ銀行の政策金利は、取得元を準備中のため未取り込みです。',
+    },
+    macro: [
+      { key: 'CPI', label: 'CPI', indicatorCode: 'CA_CPI' },
+      { key: 'CPI_TRIM', label: 'CPI トリム', indicatorCode: 'CA_CPI_TRIM' },
+      { key: 'CPI_MEDIAN', label: 'CPI 中央値', indicatorCode: 'CA_CPI_MEDIAN' },
+      { key: 'UNEMPLOYMENT', label: '失業率', indicatorCode: 'CA_UNEMPLOYMENT_RATE' },
+    ],
+  },
 };
 
-const CURRENCY_TO_REGION: Readonly<Record<string, MarketRegionCode>> = { USD: 'US', JPY: 'JP', EUR: 'EU' };
+const CURRENCY_TO_REGION: Readonly<Record<string, MarketRegionCode>> = {
+  USD: 'US',
+  JPY: 'JP',
+  EUR: 'EU',
+  GBP: 'GB',
+  AUD: 'AU',
+  CAD: 'CA',
+};
 
 /** 対応するペア。足すときは通貨が CURRENCY_TO_REGION にあればよい(新しい国は MARKET_REGIONS と上の表に足す)。 */
-export const MARKET_PAIR_SYMBOLS = ['USDJPY', 'EURUSD', 'EURJPY'] as const;
+export const MARKET_PAIR_SYMBOLS = ['USDJPY', 'EURUSD', 'EURJPY', 'GBPUSD', 'AUDUSD', 'USDCAD'] as const;
 
 export interface MarketPair {
   symbol: string;
@@ -213,11 +292,20 @@ export interface MacroReading {
   provenance: Provenance;
 }
 
+/** 次回の発表予定(economic_events の SCHEDULED。予想値ではなく予定の日時だけ)。 */
+export interface NextRelease {
+  release_at: string;
+  /** DATE_ONLY のときは日付だけが公式(時刻は基準値)。 */
+  release_precision: string;
+  is_provisional: boolean;
+}
+
 export interface MacroRow {
   key: MacroSlot['key'];
   label: string;
   indicator_code: string | null;
   reading: Field<MacroReading>;
+  next_release: Field<NextRelease>;
 }
 
 export interface CountrySection {
@@ -408,6 +496,18 @@ export function buildNextMeeting(
 // ---------------------------------------------------------------------------
 // 経済指標
 // ---------------------------------------------------------------------------
+export function buildNextRelease(
+  event: { releaseDatetime: string; precision: string; isProvisional: boolean } | null,
+  now: Date,
+): Field<NextRelease> {
+  if (!event) return missing('NO_SCHEDULED_MEETING', '次回の発表予定が登録されていません。');
+  return available({
+    release_at: event.releaseDatetime,
+    release_precision: event.precision,
+    is_provisional: event.isProvisional && Date.parse(event.releaseDatetime) > now.getTime(),
+  });
+}
+
 export interface MacroInput {
   indicatorCode: string;
   unit: string | null;
@@ -430,7 +530,13 @@ export function buildMacroRow(
   input: MacroInput | 'NOT_FOUND' | null,
   options: { now: Date; latestVisible: boolean; previousVisible: boolean },
 ): MacroRow {
-  const base = { key: slot.key, label: slot.label, indicator_code: slot.indicatorCode };
+  // 次回の発表予定は、呼び出し側(ルート)が economic_events から読んで差し替える。既定は「予定なし」。
+  const base = {
+    key: slot.key,
+    label: slot.label,
+    indicator_code: slot.indicatorCode,
+    next_release: missing<NextRelease>('NO_SCHEDULED_MEETING', '次回の発表予定が登録されていません。'),
+  };
   if (slot.indicatorCode === null) {
     return {
       ...base,

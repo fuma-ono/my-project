@@ -27,7 +27,7 @@ vi.mock('../../src/auth/jwt.js', async (importOriginal) => {
 });
 
 const IND = (code: string, n: number, extra: Record<string, unknown> = {}) => ({
-  id: `00000000-0000-4000-8000-00000000010${n}`,
+  id: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`,
   code,
   unit: '%',
   source: `src-${code}`,
@@ -42,6 +42,10 @@ const INDICATORS = [
   IND('JP_CPI', 5),
   IND('EU_HICP', 6),
   IND('EU_UNEMPLOYMENT_RATE', 7),
+  IND('US_GDP', 8),
+  IND('GB_CPI', 9),
+  IND('GB_UNEMPLOYMENT_RATE', 10),
+  IND('CA_CPI', 11),
 ];
 const id = (code: string) => INDICATORS.find((i) => i.code === code)!.id;
 
@@ -82,6 +86,15 @@ function baseTables(over: Record<string, unknown[]> = {}): Record<string, unknow
       released('US_CPI', 1, 3.1, 3.0),
       released('JP_CPI', 2, null, null),
       released('EU_HICP', 3, 2.2, null),
+      released('GB_CPI', 9, 3.4, 3.6),
+      {
+        id: '00000000-0000-4000-8000-000000000501',
+        indicator_id: id('US_GDP'),
+        status: 'SCHEDULED',
+        release_datetime: FUTURE,
+        release_datetime_precision: 'EXACT',
+        is_provisional: false,
+      },
       {
         id: '00000000-0000-4000-8000-000000000401',
         indicator_id: id('EU_ECB_RATE'),
@@ -167,10 +180,17 @@ describe('GET /api/v1/market-analysis/pairs/:symbol', () => {
 
   it('404s a pair outside the supported list (with the supported symbols)', async () => {
     const get = await open(baseTables());
-    const response = await get('/market-analysis/pairs/GBPUSD');
+    const response = await get('/market-analysis/pairs/GBPJPY');
     expect(response.statusCode).toBe(404);
     expect(response.json().error.code).toBe('FX_PAIR_NOT_FOUND');
-    expect(response.json().error.supported_symbols).toEqual(['USDJPY', 'EURUSD', 'EURJPY']);
+    expect(response.json().error.supported_symbols).toEqual([
+      'USDJPY',
+      'EURUSD',
+      'EURJPY',
+      'GBPUSD',
+      'AUDUSD',
+      'USDCAD',
+    ]);
   });
 
   it('returns both countries in one response: policy rate, next meeting, macro, with provenance and per-field reasons', async () => {
@@ -293,5 +313,61 @@ describe('GET /api/v1/market-analysis/pairs/:symbol', () => {
     const us = (await get('/market-analysis/pairs/EURUSD')).json().data.countries[1];
     expect(us.policy_rate.history.data.points).toHaveLength(3);
     expect(us.policy_rate.history.data.locked_older_count).toBe(1);
+  });
+
+  it('shows the next scheduled release per macro row, even when no value has been ingested yet', async () => {
+    const get = await open(baseTables());
+    const us = (await get('/market-analysis/pairs/USDJPY')).json().data.countries[0];
+    const gdp = us.macro.find((m: { key: string }) => m.key === 'GDP');
+    expect(gdp.indicator_code).toBe('US_GDP');
+    expect(gdp.reading).toMatchObject({ status: 'MISSING', reason: { code: 'NO_RELEASE_YET' } });
+    expect(gdp.next_release).toMatchObject({
+      status: 'AVAILABLE',
+      data: { release_at: FUTURE, release_precision: 'EXACT', is_provisional: false },
+    });
+    const cpi = us.macro.find((m: { key: string }) => m.key === 'CPI');
+    expect(cpi.next_release.status).toBe('MISSING');
+  });
+
+  it('GBPUSD: GB macro from registered indicators; BoE policy rate is not invented (NOT_INGESTED with a reason)', async () => {
+    const get = await open(baseTables());
+    const response = await get('/market-analysis/pairs/gbpusd');
+    expect(response.statusCode).toBe(200);
+    const [gb, us] = response.json().data.countries;
+    expect(gb.region).toBe('GB');
+    expect(gb.currency).toBe('GBP');
+    expect(us.region).toBe('US');
+    expect(gb.policy_rate.current).toMatchObject({ status: 'MISSING', reason: { code: 'NOT_INGESTED' } });
+    expect(gb.policy_rate.last_change.status).toBe('MISSING');
+    expect(gb.policy_rate.history.status).toBe('MISSING');
+    expect(gb.policy_rate.next_meeting).toMatchObject({
+      status: 'MISSING',
+      reason: { code: 'INDICATOR_NOT_REGISTERED' },
+    });
+    const cpi = gb.macro.find((m: { key: string }) => m.key === 'CPI');
+    expect(cpi.reading.data).toMatchObject({
+      value: 3.4,
+      previous: { data: 3.6 },
+      change: { data: { direction: 'DOWN' } },
+    });
+    expect(gb.macro.find((m: { key: string }) => m.key === 'UNEMPLOYMENT').reading.reason.code).toBe('NO_RELEASE_YET');
+    expect(gb.macro.find((m: { key: string }) => m.key === 'CORE_CPI').reading.reason.code).toBe(
+      'INDICATOR_NOT_REGISTERED',
+    );
+  });
+
+  it('AUDUSD and USDCAD resolve with the AU / CA sections', async () => {
+    const get = await open(baseTables());
+    const au = (await get('/market-analysis/pairs/AUDUSD')).json().data;
+    expect(au.countries.map((c: { region: string }) => c.region)).toEqual(['AU', 'US']);
+    expect(au.countries[0].policy_rate.current.reason.code).toBe('NOT_INGESTED');
+    const ca = (await get('/market-analysis/pairs/USDCAD')).json().data;
+    expect(ca.countries.map((c: { region: string }) => c.region)).toEqual(['US', 'CA']);
+    expect(ca.countries[1].macro.map((m: { key: string }) => m.key)).toEqual([
+      'CPI',
+      'CPI_TRIM',
+      'CPI_MEDIAN',
+      'UNEMPLOYMENT',
+    ]);
   });
 });
