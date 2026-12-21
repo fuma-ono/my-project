@@ -189,7 +189,7 @@ struct CommunityFlowChrome<Content: View>: View {
                         Button(action: onBack) {
                             HStack(spacing: 19 * k) {
                                 Image(systemName: "chevron.left")
-                                    .font(.system(size: 30 * k, weight: .semibold))
+                                    .font(.system(size: 40 * k, weight: .bold))
                                 NotoText.text("戻る", size: 34.96 * k)
                             }
                             .foregroundStyle(V5P.cyan)
@@ -213,6 +213,7 @@ struct CommunityFlowChrome<Content: View>: View {
             ZStack {
                 DesignTokens.Colors.backgroundPrimary
                 V5GlowBackground()
+                if dimmed { Color.black.opacity(0.4) }
             }
             .ignoresSafeArea()
         )

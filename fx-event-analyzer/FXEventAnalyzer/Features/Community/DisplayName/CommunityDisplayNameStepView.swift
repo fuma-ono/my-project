@@ -79,7 +79,7 @@ struct CommunityDisplayNameStepView: View {
                 .overlay(alignment: .top) { shape.stroke(CommunityPalette.outlineBorder, lineWidth: 2 * k) }
                 .shadow(color: Color(red: 0, green: 100 / 255, blue: 220 / 255).opacity(0.35), radius: 15 * k, y: -5 * k)
         )
-        .frame(maxHeight: 907 * k - 0)
+        .frame(height: 907 * k)
     }
 
     private var nameField: some View {
