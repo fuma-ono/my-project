@@ -14,7 +14,12 @@ export async function ingestInitialClaimsSchedule(
 ): Promise<OfficialScheduleResult> {
   const now = deps.now?.() ?? new Date();
   return ingestOfficialScheduleTables(
-    { store: deps.store, tables: [initialClaimsScheduleTable(now)], now: () => now, ...(deps.dryRun === undefined ? {} : { dryRun: deps.dryRun }) },
+    {
+      store: deps.store,
+      tables: [initialClaimsScheduleTable(now)],
+      now: () => now,
+      ...(deps.dryRun === undefined ? {} : { dryRun: deps.dryRun }),
+    },
     counters,
   );
 }

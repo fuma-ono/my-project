@@ -67,7 +67,9 @@ describe('in-process scheduler', () => {
   });
 
   it('refuses a non-DEV target: logs and never schedules', async () => {
-    const { deps, jobs, logger } = setup({ env: { ...DEV_ENV, SUPABASE_URL: 'https://prodprodprodprodprod.supabase.co' } });
+    const { deps, jobs, logger } = setup({
+      env: { ...DEV_ENV, SUPABASE_URL: 'https://prodprodprodprodprod.supabase.co' },
+    });
     expect(startInProcessScheduler(deps)).toBeNull();
     await vi.advanceTimersByTimeAsync(24 * 3_600_000);
     expect(jobs[0]!.run).not.toHaveBeenCalled();
@@ -127,9 +129,27 @@ describe('in-process scheduler', () => {
   it('a throwing or failing job does not stop the others', async () => {
     const order: string[] = [];
     const jobs: ScheduledJobDef[] = [
-      { job: 'boom', run: async () => { order.push('boom'); throw new Error('boom'); } },
-      { job: 'fail', run: async () => { order.push('fail'); return { status: 'FAILURE', counters: new JobCounters() }; } },
-      { job: 'ok', run: async () => { order.push('ok'); return okResult(); } },
+      {
+        job: 'boom',
+        run: async () => {
+          order.push('boom');
+          throw new Error('boom');
+        },
+      },
+      {
+        job: 'fail',
+        run: async () => {
+          order.push('fail');
+          return { status: 'FAILURE', counters: new JobCounters() };
+        },
+      },
+      {
+        job: 'ok',
+        run: async () => {
+          order.push('ok');
+          return okResult();
+        },
+      },
     ];
     const { deps, logger } = setup({ jobs });
     const s = startInProcessScheduler(deps)!;

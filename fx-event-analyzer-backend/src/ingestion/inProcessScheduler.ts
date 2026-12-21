@@ -127,7 +127,10 @@ export function startInProcessScheduler(deps: InProcessSchedulerDeps): InProcess
     interval.unref?.();
   }, deps.firstRunDelayMs ?? SCHEDULER_FIRST_RUN_DELAY_MS);
   first.unref?.();
-  logger.info({ event: 'ingest_scheduler_started', jobs: jobs.map((j) => j.job) }, 'in-process ingestion scheduler started');
+  logger.info(
+    { event: 'ingest_scheduler_started', jobs: jobs.map((j) => j.job) },
+    'in-process ingestion scheduler started',
+  );
 
   return {
     runCycle,

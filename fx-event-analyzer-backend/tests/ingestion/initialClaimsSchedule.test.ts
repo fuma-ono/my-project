@@ -26,7 +26,8 @@ describe('US federal holidays', () => {
 
   it('lists Monday holidays', () => {
     const h = usFederalHolidays(2026);
-    for (const d of ['2026-01-19', '2026-02-16', '2026-05-25', '2026-09-07', '2026-10-12']) expect(h.has(d), d).toBe(true);
+    for (const d of ['2026-01-19', '2026-02-16', '2026-05-25', '2026-09-07', '2026-10-12'])
+      expect(h.has(d), d).toBe(true);
   });
 });
 
