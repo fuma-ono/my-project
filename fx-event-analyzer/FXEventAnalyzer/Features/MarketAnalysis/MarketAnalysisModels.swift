@@ -504,8 +504,36 @@ struct MarketPairInfo: Decodable, Equatable {
     private enum CodingKeys: String, CodingKey { case symbol, baseCurrency = "base_currency", quoteCurrency = "quote_currency" }
 }
 
+/// 取り込みの鮮度(`meta.data_as_of`。追加フィールド。キーが無い古い応答は nil = 「最終更新」を出さない)。
+struct MarketDataAsOf: Decodable, Equatable {
+    /// 関連ジョブの最後の成功のうち最も古い時刻(ISO)。nil = 未取得・不明。
+    let asOf: String?
+    let isStale: Bool
+    /// この時間(h)を超えたら「更新が遅れています」。
+    let staleAfterHours: Double
+
+    static let defaultStaleAfterHours: Double = 13
+
+    private enum CodingKeys: String, CodingKey { case asOf = "as_of", isStale = "is_stale", staleAfterHours = "stale_after_hours" }
+
+    init(asOf: String?, isStale: Bool = false, staleAfterHours: Double = MarketDataAsOf.defaultStaleAfterHours) {
+        self.asOf = asOf
+        self.isStale = isStale
+        self.staleAfterHours = staleAfterHours
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        asOf = try? c.decodeIfPresent(String.self, forKey: .asOf)
+        isStale = (try? c.decode(Bool.self, forKey: .isStale)) ?? false
+        staleAfterHours = (try? c.decode(Double.self, forKey: .staleAfterHours)) ?? Self.defaultStaleAfterHours
+    }
+}
+
 struct MarketMeta: Decodable, Equatable {
     let generatedAt: String?
+    /// 鮮度。キーなし・読めない形は nil。
+    let dataAsOf: MarketDataAsOf?
     let plan: String?
     let containsEstimates: Bool
     let containsProbabilities: Bool
@@ -513,7 +541,7 @@ struct MarketMeta: Decodable, Equatable {
     let containsPriceDerivedValues: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case generatedAt = "generated_at", plan
+        case generatedAt = "generated_at", plan, dataAsOf = "data_as_of"
         case containsEstimates = "contains_estimates", containsProbabilities = "contains_probabilities"
         case containsAIGeneratedText = "contains_ai_generated_text", containsPriceDerivedValues = "contains_price_derived_values"
     }
@@ -522,6 +550,7 @@ struct MarketMeta: Decodable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         generatedAt = try? c.decodeIfPresent(String.self, forKey: .generatedAt)
         plan = try? c.decodeIfPresent(String.self, forKey: .plan)
+        dataAsOf = try? c.decodeIfPresent(MarketDataAsOf.self, forKey: .dataAsOf)
         containsEstimates = (try? c.decode(Bool.self, forKey: .containsEstimates)) ?? false
         containsProbabilities = (try? c.decode(Bool.self, forKey: .containsProbabilities)) ?? false
         containsAIGeneratedText = (try? c.decode(Bool.self, forKey: .containsAIGeneratedText)) ?? false

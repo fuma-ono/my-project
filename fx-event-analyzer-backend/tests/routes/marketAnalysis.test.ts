@@ -291,6 +291,26 @@ describe('GET /api/v1/market-analysis/pairs/:symbol', () => {
     expect(second.policy_rate.current.status).toBe('AVAILABLE');
   });
 
+  it('carries data_as_of from the latest SUCCESS of the relevant ingest jobs (null + stale when none)', async () => {
+    const none = (await (await open(baseTables())('/market-analysis/pairs/EURUSD')).json()).data.meta.data_as_of;
+    expect(none.as_of).toBeNull();
+    expect(none.is_stale).toBe(true);
+    expect(none.stale_after_hours).toBe(13);
+
+    const recent = new Date(Date.now() - 3_600_000).toISOString();
+    const tables = baseTables();
+    tables.ingestion_logs = [
+      'ingest:policy-rates',
+      'ingest:boj-ecb-schedule',
+      'ingest:fomc-schedule',
+      'ingest:us-more-schedules',
+      'ingest:initial-claims-schedule',
+    ].map((job) => ({ job, status: 'SUCCESS', completed_at: recent, started_at: recent }));
+    const withLogs = (await (await open(tables)('/market-analysis/pairs/EURUSD')).json()).data.meta.data_as_of;
+    expect(withLogs.as_of).toBe(recent);
+    expect(withLogs.is_stale).toBe(false);
+  });
+
   it('caches a complete response briefly (same pair + plan)', async () => {
     const tables = baseTables();
     const fake = fakeSupabaseClient(tables);

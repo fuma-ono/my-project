@@ -330,6 +330,47 @@ export interface CountrySection {
 export const STALE_AFTER_HOURS = 72;
 /** policy_rates: 取り込みジョブ(ingest:policy-rates)の最後の SUCCESS からこの時間を超えたら「古い」。 */
 export const POLICY_INGEST_STALE_AFTER_HOURS = 24;
+/** 画面の「更新が遅れています」の基準: 関連ジョブの最後の SUCCESS からこの時間を超えたら古い(データ品質チェックの 13 時間と同じ)。 */
+export const DATA_AS_OF_STALE_AFTER_HOURS = 13;
+
+export interface DataAsOf {
+  /** 関連ジョブの最後の SUCCESS のうち最も古い時刻(ISO)。どれかが未実行・読めないときは null。 */
+  as_of: string | null;
+  is_stale: boolean;
+  stale_after_hours: number;
+  jobs: Array<{ job: string; last_success_at: string | null }>;
+}
+
+/** 通貨ペアの応答が頼る取り込みジョブ(ingest:policy-rates は日銀・ECB の政策金利、他は国別の発表予定)。 */
+const REGION_FRESHNESS_JOBS: Record<MarketRegionCode, string[]> = {
+  US: ['ingest:fomc-schedule', 'ingest:us-more-schedules', 'ingest:initial-claims-schedule'],
+  JP: ['ingest:policy-rates', 'ingest:boj-ecb-schedule', 'ingest:jp-cpi-schedule'],
+  EU: ['ingest:policy-rates', 'ingest:boj-ecb-schedule'],
+  GB: ['ingest:gb-au-ca-schedules'],
+  AU: ['ingest:gb-au-ca-schedules'],
+  CA: ['ingest:gb-au-ca-schedules'],
+};
+
+export function freshnessJobsFor(regions: MarketRegionCode[]): string[] {
+  return [...new Set(regions.flatMap((r) => REGION_FRESHNESS_JOBS[r]))];
+}
+
+/**
+ * 応答の鮮度(画面で「最終更新」を出す元)。最も古いジョブで決める(新しい 1 件で古い部分を隠さない)。
+ * 1 つでも SUCCESS が無い(未実行・ログが読めない)なら as_of は null・is_stale は true(画面は嘘をつかない)。
+ */
+export function buildDataAsOf(jobs: Array<{ job: string; lastSuccessAt: string | null }>, now: Date): DataAsOf {
+  const times = jobs.map((j) => (j.lastSuccessAt ? Date.parse(j.lastSuccessAt) : NaN));
+  const complete = jobs.length > 0 && times.every((t) => Number.isFinite(t));
+  const oldest = complete ? Math.min(...times) : null;
+  return {
+    as_of: oldest === null ? null : new Date(oldest).toISOString(),
+    is_stale: oldest === null ? true : now.getTime() - oldest > DATA_AS_OF_STALE_AFTER_HOURS * 3_600_000,
+    stale_after_hours: DATA_AS_OF_STALE_AFTER_HOURS,
+    jobs: jobs.map((j) => ({ job: j.job, last_success_at: j.lastSuccessAt })),
+  };
+}
+
 /** 履歴の件数(M4: 約 6 回)。 */
 export const HISTORY_LIMIT = 6;
 

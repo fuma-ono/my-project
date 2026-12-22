@@ -2,7 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { FEATURE_CODES } from '../authorization/entitlements.js';
 import { requireEntitlementAndResolvePlan } from '../authorization/plan.js';
 import {
+  buildDataAsOf,
   buildMacroRow,
+  type DataAsOf,
+  freshnessJobsFor,
   buildNextRelease,
   type MacroRow,
   type NextRelease,
@@ -249,6 +252,8 @@ export interface MarketAnalysisResponse {
       contains_ai_generated_text: false;
       contains_price_derived_values: false;
       plan: Plan;
+      /** 取り込みの鮮度(追加フィールド。古いクライアントは無視する)。 */
+      data_as_of: DataAsOf;
     };
     cache: { client_max_age_seconds: number; server_ttl_seconds: number };
   };
@@ -270,6 +275,16 @@ export async function buildMarketAnalysis(
     buildCountry(app, pair.base, briefs, plan, now, log),
     buildCountry(app, pair.quote, briefs, plan, now, log),
   ]);
+  const reader = createIngestionLogReader(app.supabase);
+  const jobs = await Promise.all(
+    freshnessJobsFor([pair.base.code, pair.quote.code]).map(async (job) => ({
+      job,
+      lastSuccessAt: await reader.latestSuccessAt(job).catch((error: unknown) => {
+        log.warn({ err: error, job }, 'market-analysis: ingestion log unavailable for data_as_of');
+        return null;
+      }),
+    })),
+  );
   return {
     data: {
       pair: { symbol: pair.symbol, base_currency: pair.base.currency, quote_currency: pair.quote.currency },
@@ -281,6 +296,7 @@ export async function buildMarketAnalysis(
         contains_ai_generated_text: false,
         contains_price_derived_values: false,
         plan,
+        data_as_of: buildDataAsOf(jobs, now),
       },
       cache: {
         client_max_age_seconds: MARKET_ANALYSIS_CLIENT_MAX_AGE_SECONDS,

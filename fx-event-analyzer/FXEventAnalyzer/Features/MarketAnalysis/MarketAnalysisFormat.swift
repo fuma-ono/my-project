@@ -2,6 +2,23 @@ import Foundation
 
 /// 『市場分析』の表示用の整形(純ロジック。テストできるよう View から分けている)。
 enum MarketAnalysisFormat {
+    /// 画面下の「最終更新」行と「更新が遅れています」チップの表示内容。
+    struct Freshness: Equatable {
+        /// 例 `最終更新 12/22 09:30`。時刻が分からないときは nil(行を出さない)。
+        let lastUpdatedText: String?
+        let isStale: Bool
+    }
+
+    /// `meta.data_as_of` から表示内容を作る。nil(キーなし)なら nil = 何も出さない。
+    /// 遅れの判定は、サーバーの `is_stale` か、手元の時計で基準時間超(キャッシュされた古い応答も拾う)のどちらか。
+    static func freshness(_ dataAsOf: MarketDataAsOf?, now: Date, timeZone: TimeZone) -> Freshness? {
+        guard let dataAsOf else { return nil }
+        let date = dataAsOf.asOf.flatMap { BackendDate.parse($0) }
+        let localStale = date.map { now.timeIntervalSince($0) > dataAsOf.staleAfterHours * 3600 } ?? false
+        let text = date.map { "最終更新 " + AppPreferences.format($0, pattern: "MM/dd HH:mm", timeZone: timeZone) }
+        return Freshness(lastUpdatedText: text, isStale: dataAsOf.isStale || localStale)
+    }
+
     /// 政策金利の値。POINT は `3.75%`、RANGE は `3.75〜4.00%`(下限・上限を 1 つにまとめない)。
     static func policyValue(_ value: MarketPolicyValue) -> String {
         switch value {
