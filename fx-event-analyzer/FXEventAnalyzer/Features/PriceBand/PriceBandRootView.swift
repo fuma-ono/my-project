@@ -30,6 +30,7 @@ struct PriceBandRootView: View {
     static let chartHeight: CGFloat = 108
 
     @StateObject private var viewModel: PriceBandViewModel
+    @ObservedObject private var wake = ServerWakeStatus.shared
     private let mode: Mode
     private let symbol: String
     private let onSelectSymbol: ((String) -> Void)?
@@ -207,7 +208,7 @@ struct PriceBandRootView: View {
         case .preparing(let reason):
             placeholder(reason == .timeframeNotSupported ? PriceBandText.timeframePreparing(viewModel.selectedTimeframe.label) : "分析データ準備中")
         case .loading:
-            placeholder("読み込み中…")
+            placeholder(wake.caption("読み込み中…"))
         case .loaded(let snapshot):
             loadedContent(snapshot)
         case .rightsGate, .featureOff:

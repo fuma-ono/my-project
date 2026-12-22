@@ -21,13 +21,19 @@ final class URLSessionAPIClient: APIClient {
     /// 通信の内訳(HQ指示 2026-10-21)を記録する先。テストだけ別のインスタンスを渡す。
     private let diagnosticsStore: @MainActor () -> DiagnosticsStore
     private let decoder: JSONDecoder
+    private let retryPolicy: ColdStartRetryPolicy
+    private let retrySleep: (TimeInterval) async throws -> Void
 
     init(
         session: URLSession = URLSessionAPIClient.makeDefaultSession(),
         baseURLProvider: @escaping () -> URL? = URLSessionAPIClient.defaultBaseURLProvider,
         authTokenProvider: @escaping () async -> String? = { nil },
-        diagnosticsStore: @escaping @MainActor () -> DiagnosticsStore = { DiagnosticsStore.shared }
+        diagnosticsStore: @escaping @MainActor () -> DiagnosticsStore = { DiagnosticsStore.shared },
+        retryPolicy: ColdStartRetryPolicy = .standard,
+        retrySleep: @escaping (TimeInterval) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
     ) {
+        self.retryPolicy = retryPolicy
+        self.retrySleep = retrySleep
         self.session = session
         self.baseURLProvider = baseURLProvider
         self.authTokenProvider = authTokenProvider
@@ -64,6 +70,18 @@ final class URLSessionAPIClient: APIClient {
     }
 
     func send<T: Decodable>(_ endpoint: Endpoint) async throws -> T {
+        try await sendWithColdStartRetry(endpoint, policy: retryPolicy, sleep: retrySleep) {
+            do {
+                return try await sendOnce(endpoint)
+            } catch let error as APIError where ColdStartRetryPolicy.isTransient(error) {
+                throw TransientAPIFailure(underlying: error)
+            } catch let error as APIErrorWithReason where ColdStartRetryPolicy.isTransient(error.underlying) {
+                throw TransientAPIFailure(underlying: error)
+            }
+        }
+    }
+
+    private func sendOnce<T: Decodable>(_ endpoint: Endpoint) async throws -> T {
         guard let baseURL = baseURLProvider() else {
             throw APIError.notConfigured
         }
@@ -156,6 +174,9 @@ final class URLSessionAPIClient: APIClient {
             if isHomeRequest {
                 await DiagnosticsStore.shared.recordHomeHTTPEnd(statusCode: nil)
                 await DiagnosticsStore.shared.recordHomeDecodeEnd(succeeded: false)
+            }
+            if let urlError = error as? URLError, ColdStartRetryPolicy.isTransient(urlError: urlError.code) {
+                throw TransientAPIFailure(underlying: APIError.transport(error.localizedDescription))
             }
             throw APIError.transport(error.localizedDescription)
         }

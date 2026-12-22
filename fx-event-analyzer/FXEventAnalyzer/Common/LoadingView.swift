@@ -5,13 +5,14 @@ import SwiftUI
 /// callers pass their own caption rather than this view assuming one.
 struct LoadingView: View {
     var caption: String?
+    @ObservedObject private var wake = ServerWakeStatus.shared
 
     var body: some View {
         VStack(spacing: DesignTokens.Spacing.sm) {
             ProgressView()
                 .tint(DesignTokens.Colors.accentPrimary)
             if let caption {
-                Text(caption)
+                Text(wake.caption(caption))
                     .font(DesignTokens.Typography.caption)
                     .foregroundStyle(DesignTokens.Colors.textSecondary)
             }

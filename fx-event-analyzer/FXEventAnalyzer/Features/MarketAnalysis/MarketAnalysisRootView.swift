@@ -63,6 +63,7 @@ struct MarketAnalysisRootView: View {
 /// 1 ペア分の読み込みと表示。ペアが変わったら作り直す(`.id`)。
 struct MarketAnalysisContentView: View {
     @StateObject private var viewModel: MarketAnalysisViewModel
+    @ObservedObject private var wake = ServerWakeStatus.shared
 
     init(pairSymbol: String, service: MarketAnalysisProviding) {
         _viewModel = StateObject(wrappedValue: MarketAnalysisViewModel(pairSymbol: pairSymbol, service: service))
@@ -72,7 +73,7 @@ struct MarketAnalysisContentView: View {
         VStack(alignment: .leading, spacing: 5) {
             switch viewModel.state {
             case .loading:
-                messageCard("読み込み中…")
+                messageCard(wake.caption("読み込み中…"))
             case .loaded(let comparison):
                 ForEach(comparison.sections, id: \.region) { section in
                     MarketCountryCard(section: section)

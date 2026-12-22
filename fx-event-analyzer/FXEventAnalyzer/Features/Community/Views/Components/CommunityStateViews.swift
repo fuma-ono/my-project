@@ -121,8 +121,16 @@ struct CommunityPostSkeletonCard: View {
 
 /// フィード全体の読み込み中(スケルトン 2 枚)。
 struct CommunityFeedSkeleton: View {
+    @ObservedObject private var wake = ServerWakeStatus.shared
+
     var body: some View {
         VStack(spacing: CommunityMetrics.u(32)) {
+            if wake.isWaking {
+                Text(ServerWakeStatus.message)
+                    .font(DesignTokens.Typography.caption)
+                    .foregroundStyle(DesignTokens.Colors.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
             CommunityPostSkeletonCard()
             CommunityPostSkeletonCard()
         }

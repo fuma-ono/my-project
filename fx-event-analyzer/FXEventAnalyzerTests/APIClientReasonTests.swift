@@ -18,7 +18,8 @@ final class APIClientReasonTests: XCTestCase {
             session: session,
             baseURLProvider: { URL(string: "https://api.example.invalid/api/v1") },
             authTokenProvider: { "test-token" },
-            diagnosticsStore: { store }
+            diagnosticsStore: { store },
+            retryPolicy: .none
         )
         ReasonStubURLProtocol.handler = nil
         ReasonStubURLProtocol.failure = nil
