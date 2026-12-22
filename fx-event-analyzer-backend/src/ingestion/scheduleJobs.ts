@@ -2,6 +2,8 @@
  * The schedule-ingestion jobs as plain functions, shared by the CLI entry points (src/jobs/ingest*.ts) and the
  * in-process scheduler (inProcessScheduler.ts). Every one of them reads a code table / rule and writes only
  * economic_events schedule rows (idempotent upserts); none calls a paid API, an LLM or needs a secret.
+ * (The policy-rates job additionally fetches official key-less CSV series (BoJ, ECB, BoE, BoC) and appends to policy_rates;
+ * it needs the policy-rate store the scheduler is given.)
  * (The FOMC job additionally reads the public federalreserve.gov calendar.json, key-less and failure-tolerant.)
  * Each function records its ingestion_logs row through runIngestionJob.
  */
@@ -14,7 +16,15 @@ import { JP_CPI_SCHEDULE_PROVIDER, ingestJpCpiSchedule } from './pipelines/jpCpi
 import { ingestOfficialScheduleTables } from './pipelines/officialScheduleTable.js';
 import { RETAIL_SALES_SCHEDULE_PROVIDER, ingestRetailSalesSchedule } from './pipelines/retailSalesSchedule.js';
 import { INITIAL_CLAIMS_SCHEDULE_PROVIDER } from './mappings/initialClaimsSchedule.js';
+import { MORE_GLOBAL_SCHEDULES } from './mappings/moreGlobalSchedules.js';
 import { usMoreScheduleTables } from './mappings/usMoreSchedules.js';
+import { fetchPolicyRateSeries, POLICY_RATE_SERIES } from './adapters/policyRateSources.js';
+import {
+  ingestPolicyRates,
+  POLICY_RATES_JOB,
+  POLICY_RATES_LOG_PROVIDER,
+  type PolicyRateStore,
+} from './pipelines/policyRates.js';
 import { JobCounters, runIngestionJob, type JobResult } from './runner.js';
 import type { IngestionStore } from './store.js';
 
@@ -105,10 +115,54 @@ export async function runUsMoreSchedulesJob(store: IngestionStore): Promise<JobR
   );
 }
 
+export const MORE_GLOBAL_SCHEDULES_PROVIDER = 'official_more_global_schedules';
+
+/** JP unemployment / JP GDP / EU GDP / US consumer sentiment, and BoE / RBA / BoC meeting dates (tables). */
+export async function runMoreGlobalSchedulesJob(store: IngestionStore): Promise<JobResult> {
+  return runIngestionJob(
+    store,
+    { provider: MORE_GLOBAL_SCHEDULES_PROVIDER, dataType: 'ECONOMIC_EVENT', job: 'ingest:more-global-schedules' },
+    async (counters) => {
+      await ingestOfficialScheduleTables({ store, tables: MORE_GLOBAL_SCHEDULES }, counters);
+    },
+  );
+}
+
+/** Dependencies only some jobs need (the scheduler passes what server.ts built). */
+export interface ScheduledJobExtras {
+  policyRateStore?: PolicyRateStore;
+}
+
+/**
+ * Policy-rate change points (BoJ, ECB, BoE, BoC) from official key-less sources into policy_rates (append-only).
+ * Unlike the table jobs this one fetches over HTTP; a failed series is an error for that series only.
+ * Without a policy-rate store (not wired) the job records a failure and does nothing.
+ */
+export async function runPolicyRatesJob(store: IngestionStore, extras: ScheduledJobExtras = {}): Promise<JobResult> {
+  return runIngestionJob(
+    store,
+    { provider: POLICY_RATES_LOG_PROVIDER, dataType: 'ECONOMIC_EVENT', job: POLICY_RATES_JOB },
+    async (counters) => {
+      if (!extras.policyRateStore) {
+        counters.error('policy_rates store is not available (nothing written)');
+        return;
+      }
+      await ingestPolicyRates(
+        {
+          store: extras.policyRateStore,
+          series: POLICY_RATE_SERIES,
+          fetchSeries: (spec) => fetchPolicyRateSeries(spec),
+        },
+        counters,
+      );
+    },
+  );
+}
+
 export interface ScheduledJobDef {
   /** ingestion_logs.job — also what the "recent success" check looks up. */
   job: string;
-  run: (store: IngestionStore) => Promise<JobResult>;
+  run: (store: IngestionStore, extras?: ScheduledJobExtras) => Promise<JobResult>;
 }
 
 /** Jobs the in-process scheduler runs, in order. */
@@ -120,4 +174,6 @@ export const SCHEDULE_JOBS: readonly ScheduledJobDef[] = [
   { job: 'ingest:gb-au-ca-schedules', run: runGbAuCaSchedulesJob },
   { job: 'ingest:initial-claims-schedule', run: runInitialClaimsScheduleJob },
   { job: 'ingest:us-more-schedules', run: runUsMoreSchedulesJob },
+  { job: 'ingest:more-global-schedules', run: runMoreGlobalSchedulesJob },
+  { job: POLICY_RATES_JOB, run: runPolicyRatesJob },
 ];

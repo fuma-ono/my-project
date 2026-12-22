@@ -329,7 +329,7 @@ describe('GET /api/v1/market-analysis/pairs/:symbol', () => {
     expect(cpi.next_release.status).toBe('MISSING');
   });
 
-  it('GBPUSD: GB macro from registered indicators; BoE policy rate is not invented (NOT_INGESTED with a reason)', async () => {
+  it('GBPUSD: GB macro from registered indicators; with no Bank Rate rows loaded it is NOT_INGESTED with a reason', async () => {
     const get = await open(baseTables());
     const response = await get('/market-analysis/pairs/gbpusd');
     expect(response.statusCode).toBe(200);
@@ -354,6 +354,52 @@ describe('GET /api/v1/market-analysis/pairs/:symbol', () => {
     expect(gb.macro.find((m: { key: string }) => m.key === 'CORE_CPI').reading.reason.code).toBe(
       'INDICATOR_NOT_REGISTERED',
     );
+  });
+
+  it('GBPUSD / USDCAD: Bank Rate and the BoC overnight target come from policy_rates with provenance and attribution', async () => {
+    const tables = baseTables();
+    const mk = (country_code: string, rate_type: string, rows: [string, number][], source: string) =>
+      rows.map(([d, v]) => ({
+        country_code,
+        rate_type,
+        effective_on: d,
+        rate_percent: v,
+        source,
+        source_url: 'https://example.invalid/series',
+        source_series: 'S',
+        fetched_at: '2026-12-22T00:00:00.000Z',
+      }));
+    tables.policy_rates = [
+      ...(tables.policy_rates ?? []),
+      ...mk(
+        'GB',
+        'BANK_RATE',
+        [
+          ['2026-11-05', 4],
+          ['2025-12-18', 3.75],
+        ],
+        'イングランド銀行（Bank of England）',
+      ),
+      ...mk(
+        'CA',
+        'OVERNIGHT_RATE_TARGET',
+        [
+          ['2026-12-10', 2.75],
+          ['2026-10-29', 2.5],
+        ],
+        'カナダ銀行（Bank of Canada）',
+      ),
+    ];
+    const get = await open(tables);
+    const gb = (await get('/market-analysis/pairs/GBPUSD')).json().data.countries[0];
+    expect(gb.policy_rate.rate_type).toBe('BANK_RATE');
+    expect(gb.policy_rate.current).toMatchObject({ status: 'AVAILABLE', data: { value: { percent: 4 } } });
+    expect(gb.policy_rate.current.data.provenance).toMatchObject({ is_estimate: false });
+    expect(JSON.stringify(gb.policy_rate.current)).toContain('Open Government Licence');
+    const ca = (await get('/market-analysis/pairs/USDCAD')).json().data.countries[1];
+    expect(ca.policy_rate.rate_type).toBe('OVERNIGHT_RATE_TARGET');
+    expect(ca.policy_rate.current).toMatchObject({ status: 'AVAILABLE', data: { value: { percent: 2.75 } } });
+    expect(JSON.stringify(ca.policy_rate.current)).toContain('Bank of Canada');
   });
 
   it('AUDUSD and USDCAD resolve with the AU / CA sections', async () => {

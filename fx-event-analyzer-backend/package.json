@@ -28,6 +28,7 @@
     "ingest:retail-sales-schedule": "tsx src/jobs/ingestRetailSalesSchedule.ts",
     "ingest:initial-claims-schedule": "tsx src/jobs/ingestInitialClaimsSchedule.ts",
     "ingest:us-more-schedules": "tsx src/jobs/ingestUsMoreSchedules.ts",
+    "ingest:more-global-schedules": "tsx src/jobs/ingestMoreGlobalSchedules.ts",
     "ingest:jp-cpi-schedule": "tsx src/jobs/ingestJpCpiSchedule.ts",
     "ingest:gb-au-ca-schedules": "tsx src/jobs/ingestGbAuCaSchedules.ts",
     "ingest:boj-ecb-schedule": "tsx src/jobs/ingestBojEcbSchedule.ts",

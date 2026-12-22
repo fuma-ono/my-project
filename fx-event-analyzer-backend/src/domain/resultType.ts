@@ -19,6 +19,10 @@ export const RESULT_TYPE_NONE_INDICATORS: ReadonlySet<string> = new Set([
   // 日銀・ECB の会合の日程(HQ指示 2026-11-25/26): 日程だけで、政策金利の決定値・予想・結果は持たない。
   'BOJ_RATE',
   'EU_ECB_RATE',
+  // 英国・豪州・カナダの会合の日程(オーナー指示 2026-12-22): 日程だけで、決定値は持たない。
+  'GB_BOE_RATE',
+  'AU_RBA_RATE',
+  'CA_BOC_RATE',
 ]);
 
 export function resultTypeForIndicator(code: string | null | undefined): ResultType {

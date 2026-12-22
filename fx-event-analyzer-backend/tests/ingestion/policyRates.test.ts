@@ -6,9 +6,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  boeBankRateSpec,
+  bocOvernightTargetSpec,
   bojBasicLoanRateSpec,
   ecbSeriesSpec,
   fetchPolicyRateSeries,
+  parseBocPolicyRateCsv,
+  parseBoePolicyRateCsv,
   parseBojPolicyRateCsv,
   parseEcbPolicyRateCsv,
   POLICY_RATE_SERIES,
@@ -26,6 +30,8 @@ const fixture = (name: string) =>
   readFileSync(fileURLToPath(new URL(`../fixtures/ingestion/policy-rates/${name}`, import.meta.url)), 'utf8');
 const ECB_CSV = fixture('ecb_dfr_2024_dataonly.csv');
 const BOJ_CSV = fixture('boj_basic_loan_rate_excerpt.csv');
+const BOE_CSV = fixture('boe_bank_rate_excerpt.csv');
+const BOC_CSV = fixture('boc_overnight_target_excerpt.csv');
 
 class MemoryPolicyRateStore implements PolicyRateStore {
   rows: NewPolicyRate[] = [];
@@ -130,6 +136,54 @@ describe('parseBojPolicyRateCsv', () => {
   });
 });
 
+describe('parseBoePolicyRateCsv', () => {
+  it('turns the daily Bank Rate series into change points (the first observation is not a change)', () => {
+    const { points, skipped } = parseBoePolicyRateCsv(BOE_CSV);
+    expect(skipped).toEqual([]);
+    expect(points).toEqual([
+      { effectiveOn: '2024-11-07', ratePercent: 4.75 },
+      { effectiveOn: '2025-02-06', ratePercent: 4.5 },
+      { effectiveOn: '2025-05-08', ratePercent: 4.25 },
+      { effectiveOn: '2025-08-07', ratePercent: 4 },
+      { effectiveOn: '2025-12-18', ratePercent: 3.75 },
+      { effectiveOn: '2026-11-05', ratePercent: 4 },
+    ]);
+  });
+
+  it('skips unreadable rows and reports an error response (no header)', () => {
+    const { points, skipped } = parseBoePolicyRateCsv(
+      'DATE,IUDBEDR\r\n01 Jan 2026,4\r\n31 Feb 2026,5\r\n02 Jan 2026,x\r\n05 Jan 2026,4.25',
+    );
+    expect(points).toEqual([{ effectiveOn: '2026-01-05', ratePercent: 4.25 }]);
+    expect(skipped.map((s) => s.reason)).toEqual(['DATE_INVALID', 'VALUE_INVALID']);
+    expect(parseBoePolicyRateCsv('<html>Access denied</html>').skipped[0]?.reason).toBe('NO_HEADER');
+  });
+});
+
+describe('parseBocPolicyRateCsv', () => {
+  it('reads only the OBSERVATIONS table (the REVISIONS marker "R" is not a value)', () => {
+    const { points, skipped } = parseBocPolicyRateCsv(BOC_CSV);
+    expect(skipped).toEqual([]);
+    expect(points.map((p) => `${p.effectiveOn}:${p.ratePercent}`)).toEqual([
+      '2024-06-06:4.75',
+      '2024-07-25:4.5',
+      '2024-09-05:4.25',
+      '2024-10-24:3.75',
+      '2024-12-12:3.25',
+      '2025-01-30:3',
+      '2025-03-13:2.75',
+      '2025-09-18:2.5',
+      '2025-10-30:2.25',
+      '2026-10-29:2.5',
+      '2026-12-10:2.75',
+    ]);
+  });
+
+  it('reports a response without the OBSERVATIONS table', () => {
+    expect(parseBocPolicyRateCsv('{"error":"x"}').skipped[0]?.reason).toBe('NO_HEADER');
+  });
+});
+
 describe('series specs', () => {
   it('use official series only, with a distinct identifier each', () => {
     expect(POLICY_RATE_SERIES.map((s) => `${s.countryCode}/${s.rateType}`)).toEqual([
@@ -137,8 +191,14 @@ describe('series specs', () => {
       'EU/DFR',
       'EU/MRO',
       'EU/MLF',
+      'GB/BANK_RATE',
+      'CA/OVERNIGHT_RATE_TARGET',
     ]);
-    expect(new Set(POLICY_RATE_SERIES.map((s) => s.sourceSeries)).size).toBe(4);
+    expect(new Set(POLICY_RATE_SERIES.map((s) => s.sourceSeries)).size).toBe(6);
+    expect(boeBankRateSpec().fetchUrl(2000)).toContain('SeriesCodes=IUDBEDR&CSVF=TN');
+    expect(bocOvernightTargetSpec().fetchUrl(2000)).toBe(
+      'https://www.bankofcanada.ca/valet/observations/V39079/csv?start_date=2000-01-01',
+    );
     expect(ecbSeriesSpec('DFR').fetchUrl(2000)).toContain('/FM/B.U2.EUR.4F.KR.DFR.LEV?format=csvdata');
     expect(bojBasicLoanRateSpec().fetchUrl(2000)).toContain('db=IR01&code=MADR1Z@D&startDate=200001');
     for (const spec of POLICY_RATE_SERIES) expect(spec.sourceUrl).toMatch(/^https:\/\//);
@@ -193,6 +253,34 @@ describe('ingestPolicyRates', () => {
     expect(again.success).toBe(0);
     expect(store.rows).toHaveLength(15);
     expect(store.inserts).toBe(2);
+  });
+
+  it('stores BoE and BoC change points with their own provenance', async () => {
+    const store = new MemoryPolicyRateStore();
+    const counters = new JobCounters();
+    await ingestPolicyRates(
+      {
+        store,
+        series: [boeBankRateSpec(), bocOvernightTargetSpec()],
+        fetchSeries: (spec) =>
+          Promise.resolve(spec.countryCode === 'GB' ? parseBoePolicyRateCsv(BOE_CSV) : parseBocPolicyRateCsv(BOC_CSV)),
+        now: () => now,
+      },
+      counters,
+    );
+    expect(counters.errors).toBe(0);
+    expect(counters.success).toBe(17);
+    expect(store.rows.find((r) => r.country_code === 'GB' && r.effective_on === '2026-11-05')).toMatchObject({
+      rate_type: 'BANK_RATE',
+      rate_percent: 4,
+      source_series: 'BOE-IADB:IUDBEDR',
+    });
+    expect(store.rows.find((r) => r.country_code === 'GB')!.source).toContain('Bank of England');
+    expect(store.rows.find((r) => r.country_code === 'CA' && r.effective_on === '2026-12-10')).toMatchObject({
+      rate_type: 'OVERNIGHT_RATE_TARGET',
+      rate_percent: 2.75,
+      source_series: 'VALET:V39079',
+    });
   });
 
   it('never changes a recorded value: a differing source value is only logged as a conflict', async () => {

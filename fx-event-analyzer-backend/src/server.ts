@@ -3,6 +3,7 @@ import { buildApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createSupabaseClient } from './db/supabaseClient.js';
 import { startInProcessScheduler } from './ingestion/inProcessScheduler.js';
+import { createPolicyRateStore } from './repositories/policyRatesRepository.js';
 import { createIngestionLogReader, createIngestionRepository } from './repositories/ingestionRepository.js';
 
 const env = loadEnv();
@@ -19,6 +20,7 @@ async function start(): Promise<void> {
     startInProcessScheduler({
       env: { ...process.env, SUPABASE_URL: env.SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY },
       store: createIngestionRepository(supabase),
+      policyRateStore: createPolicyRateStore(supabase),
       latestSuccessAt: (job) => createIngestionLogReader(supabase).latestSuccessAt(job),
       logger: app.log,
     });

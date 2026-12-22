@@ -121,6 +121,14 @@ from (values
   ('US_PCE', 'USDJPY', 1), ('US_PCE', 'EURUSD', 2),
   ('US_CORE_PCE', 'USDJPY', 1), ('US_CORE_PCE', 'EURUSD', 2),
   ('US_DURABLE_GOODS', 'USDJPY', 1), ('US_DURABLE_GOODS', 'EURUSD', 2),
+  -- 追加の指標(日本失業率・GDP、ユーロ圏GDP、ミシガン大学、BoE/RBA/BoC政策金利、migration 20261223000001)
+  ('JP_UNEMPLOYMENT_RATE', 'USDJPY', 1), ('JP_UNEMPLOYMENT_RATE', 'EURJPY', 2),
+  ('JP_GDP', 'USDJPY', 1), ('JP_GDP', 'EURJPY', 2),
+  ('EU_GDP', 'EURUSD', 1), ('EU_GDP', 'EURJPY', 2),
+  ('US_CONSUMER_SENTIMENT', 'USDJPY', 1), ('US_CONSUMER_SENTIMENT', 'EURUSD', 2),
+  ('GB_BOE_RATE', 'GBPUSD', 1), ('GB_BOE_RATE', 'GBPJPY', 2),
+  ('AU_RBA_RATE', 'AUDUSD', 1), ('AU_RBA_RATE', 'AUDJPY', 2),
+  ('CA_BOC_RATE', 'CADJPY', 1),
   -- 英国・豪州・カナダ(migration 20261110000002、HQ指示 2026-11-10「6地域の経済指標拡張」)
   ('GB_CPI', 'GBPUSD', 1), ('GB_CPI', 'GBPJPY', 2),
   ('GB_CORE_CPI', 'GBPUSD', 1), ('GB_CORE_CPI', 'GBPJPY', 2),

@@ -13,6 +13,7 @@
  */
 import { assertDevTarget } from './devTarget.js';
 import type { JobResult } from './runner.js';
+import type { PolicyRateStore } from './pipelines/policyRates.js';
 import { SCHEDULE_JOBS, type ScheduledJobDef } from './scheduleJobs.js';
 import type { IngestionStore } from './store.js';
 
@@ -29,6 +30,8 @@ export interface SchedulerLogger {
 export interface InProcessSchedulerDeps {
   env: Readonly<Record<string, string | undefined>>;
   store: IngestionStore;
+  /** policy_rates read/write for the policy-rates job (optional; the job reports an error without it). */
+  policyRateStore?: PolicyRateStore;
   /** completed_at (ISO) of the latest SUCCESS of `job`, or null. */
   latestSuccessAt: (job: string) => Promise<string | null>;
   logger: SchedulerLogger;
@@ -84,7 +87,10 @@ export function startInProcessScheduler(deps: InProcessSchedulerDeps): InProcess
         logger.info({ event: 'ingest_scheduler_skip_recent', job: def.job, last_success_at: last }, 'job skipped');
         return;
       }
-      const result: JobResult = await def.run(deps.store);
+      const result: JobResult = await def.run(
+        deps.store,
+        deps.policyRateStore ? { policyRateStore: deps.policyRateStore } : {},
+      );
       logger.info(
         {
           event: 'ingest_scheduler_job',

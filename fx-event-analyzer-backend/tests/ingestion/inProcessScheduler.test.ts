@@ -184,7 +184,7 @@ describe('in-process scheduler', () => {
     s.stop();
   });
 
-  it('the production job list is schedule-only and includes initial claims', () => {
+  it('the production job list is the schedule jobs plus the policy-rates loader', () => {
     expect(SCHEDULE_JOBS.map((j) => j.job)).toEqual([
       'ingest:retail-sales-schedule',
       'ingest:fomc-schedule',
@@ -193,6 +193,8 @@ describe('in-process scheduler', () => {
       'ingest:gb-au-ca-schedules',
       'ingest:initial-claims-schedule',
       'ingest:us-more-schedules',
+      'ingest:more-global-schedules',
+      'ingest:policy-rates',
     ]);
   });
 });

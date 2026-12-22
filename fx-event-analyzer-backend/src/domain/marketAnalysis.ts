@@ -8,7 +8,14 @@
  *  - 値が無い項目は、0・空欄で埋めず `{ status: 'MISSING', reason: { code, message } }` にする(項目ごとに理由が付く)。
  *  - 2 つの値の差(変化幅・方向)は、公式の値どうしの計算(is_derived: true)で、独立した計算結果として明示する(ECB R3)。
  */
-import { type Attribution, ECB_ATTRIBUTION, nyFedAttribution, attributionForIndicator } from './attribution.js';
+import {
+  type Attribution,
+  BOC_ATTRIBUTION,
+  BOE_ATTRIBUTION,
+  ECB_ATTRIBUTION,
+  nyFedAttribution,
+  attributionForIndicator,
+} from './attribution.js';
 
 // ---------------------------------------------------------------------------
 // ペア → 2 か国・地域
@@ -90,8 +97,8 @@ export const MARKET_REGIONS: Readonly<Record<MarketRegionCode, MarketRegion>> = 
     macro: [
       { key: 'CPI', label: 'CPI', indicatorCode: 'JP_CPI' },
       NOT_REGISTERED_SLOTS.PCE,
-      { key: 'UNEMPLOYMENT', label: '失業率', indicatorCode: null },
-      NOT_REGISTERED_SLOTS.GDP,
+      { key: 'UNEMPLOYMENT', label: '失業率', indicatorCode: 'JP_UNEMPLOYMENT_RATE' },
+      { key: 'GDP', label: 'GDP', indicatorCode: 'JP_GDP' },
     ],
   },
   EU: {
@@ -110,19 +117,20 @@ export const MARKET_REGIONS: Readonly<Record<MarketRegionCode, MarketRegion>> = 
       { key: 'CPI', label: 'HICP', indicatorCode: 'EU_HICP' },
       NOT_REGISTERED_SLOTS.PCE,
       { key: 'UNEMPLOYMENT', label: '失業率', indicatorCode: 'EU_UNEMPLOYMENT_RATE' },
-      NOT_REGISTERED_SLOTS.GDP,
+      { key: 'GDP', label: 'GDP', indicatorCode: 'EU_GDP' },
     ],
   },
   GB: {
     code: 'GB',
     currency: 'GBP',
     centralBank: 'イングランド銀行(BoE)',
-    meetingIndicatorCode: null,
+    meetingIndicatorCode: 'GB_BOE_RATE',
     policy: {
-      kind: 'NOT_INGESTED',
+      kind: 'POLICY_RATES_TABLE',
+      countryCode: 'GB',
       rateType: 'BANK_RATE',
       label: 'BoE 政策金利(Bank Rate)',
-      message: 'イングランド銀行の政策金利は、取得元を準備中のため未取り込みです。',
+      note: null,
     },
     macro: [
       { key: 'CPI', label: 'CPI', indicatorCode: 'GB_CPI' },
@@ -136,12 +144,13 @@ export const MARKET_REGIONS: Readonly<Record<MarketRegionCode, MarketRegion>> = 
     code: 'AU',
     currency: 'AUD',
     centralBank: 'オーストラリア準備銀行(RBA)',
-    meetingIndicatorCode: null,
+    meetingIndicatorCode: 'AU_RBA_RATE',
     policy: {
       kind: 'NOT_INGESTED',
       rateType: 'CASH_RATE_TARGET',
       label: 'RBA キャッシュレート',
-      message: 'オーストラリア準備銀行の政策金利は、取得元を準備中のため未取り込みです。',
+      message:
+        'オーストラリア準備銀行の政策金利は、公式の履歴が Excel のみで機械的に取得できないため、未取り込みです。',
     },
     macro: [
       { key: 'CPI', label: 'CPI', indicatorCode: 'AU_CPI' },
@@ -153,12 +162,13 @@ export const MARKET_REGIONS: Readonly<Record<MarketRegionCode, MarketRegion>> = 
     code: 'CA',
     currency: 'CAD',
     centralBank: 'カナダ銀行(BoC)',
-    meetingIndicatorCode: null,
+    meetingIndicatorCode: 'CA_BOC_RATE',
     policy: {
-      kind: 'NOT_INGESTED',
+      kind: 'POLICY_RATES_TABLE',
+      countryCode: 'CA',
       rateType: 'OVERNIGHT_RATE_TARGET',
       label: 'BoC 翌日物金利',
-      message: 'カナダ銀行の政策金利は、取得元を準備中のため未取り込みです。',
+      note: null,
     },
     macro: [
       { key: 'CPI', label: 'CPI', indicatorCode: 'CA_CPI' },
@@ -380,6 +390,8 @@ export function compareDirection(from: PolicyValue, to: PolicyValue): 'HIKE' | '
 export function policyAttributionFor(region: MarketRegionCode, now: Date): Attribution | null {
   if (region === 'US') return nyFedAttribution(now);
   if (region === 'EU') return ECB_ATTRIBUTION;
+  if (region === 'GB') return BOE_ATTRIBUTION;
+  if (region === 'CA') return BOC_ATTRIBUTION;
   return null;
 }
 

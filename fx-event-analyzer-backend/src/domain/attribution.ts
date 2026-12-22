@@ -26,6 +26,21 @@ export const ECB_ATTRIBUTION: Attribution = {
   notice: 'この情報は ECB のウェブサイト（www.ecb.europa.eu）で無料で入手できます。',
 };
 
+/** BoE の統計データベース(https://www.bankofengland.co.uk/legal、2026-12-22 確認): Open Government Licence v3.0。 */
+export const BOE_ATTRIBUTION: Attribution = {
+  source: 'イングランド銀行（Bank of England）',
+  source_url: 'https://www.bankofengland.co.uk',
+  notice:
+    'Source: Bank of England. Contains public sector information licensed under the Open Government Licence v3.0 (copyright the Governor and Company of the Bank of England).',
+};
+
+/** BoC(https://www.bankofcanada.ca/terms/、2026-12-22 確認): 出典を示す(承認・推奨を示唆しない)。 */
+export const BOC_ATTRIBUTION: Attribution = {
+  source: 'カナダ銀行（Bank of Canada）',
+  source_url: 'https://www.bankofcanada.ca',
+  notice: 'Source: Bank of Canada. 本アプリはカナダ銀行と関係がなく、カナダ銀行は本アプリを承認・推奨していません。',
+};
+
 export const FRB_ATTRIBUTION: Attribution = {
   source: '米国連邦準備制度理事会（FRB）',
   source_url: 'https://www.federalreserve.gov',
@@ -77,7 +92,7 @@ function nyFedNotice(year: number): string {
 }
 
 /** Eurostat の値から作る経済指標の code(ingestion の eurostat_schedule の指標と同じ)。 */
-const EUROSTAT_INDICATOR_CODES: ReadonlySet<string> = new Set(['EU_HICP', 'EU_UNEMPLOYMENT_RATE']);
+const EUROSTAT_INDICATOR_CODES: ReadonlySet<string> = new Set(['EU_HICP', 'EU_UNEMPLOYMENT_RATE', 'EU_GDP']);
 
 /*
  * 英国・豪州・カナダ・日本の公式統計(HQ指示 2026-11-11「GB/AU/CA: 公式ソース・利用条件を再確認」。2026-11-11 確認)。
