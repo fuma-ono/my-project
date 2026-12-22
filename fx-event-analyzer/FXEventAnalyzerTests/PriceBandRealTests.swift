@@ -166,7 +166,7 @@ final class PriceBandRealTests: XCTestCase {
 
     func testSampleViewModelDefaultsUnchangedAndHasNoUserBands() {
         let viewModel = PriceBandViewModel(dataSource: MockPriceBandDataSource())
-        XCTAssertEqual(viewModel.timeframeOptions, [.m15, .h1, .daily, .weekly])
+        XCTAssertEqual(viewModel.timeframeOptions, [.daily, .weekly, .m15])
         XCTAssertEqual(viewModel.selectedTimeframe, .daily)
         XCTAssertFalse(viewModel.userBandsEnabled)
         XCTAssertEqual(viewModel.addUserBand(lower: 1, upper: 2), .notFound)

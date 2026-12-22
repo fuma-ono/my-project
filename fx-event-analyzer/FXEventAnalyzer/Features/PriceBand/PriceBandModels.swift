@@ -70,7 +70,8 @@ enum PriceBandPosition: Equatable {
 /// 価格帯分析の時間足。範囲は『価格帯分析』設計準備(2026-12-07)の候補「日足/週足/15 分足」。
 /// 時間足の範囲の確定(P-3 / D-13)は未決。ここでは候補をそのまま選択肢にするだけで、確定ではない。
 enum PriceBandTimeframe: String, CaseIterable, Equatable {
-    /// 表示順は 15分/1時間/日足/週足(`allCases` の順がそのままチップの順)。
+    /// 表示は 日足/週足/分足 の 3 つ(2026-12-22 オーナー指示。`allCases` の順がそのままチップの順)。
+    /// 1 時間足(h1)は選択肢に出さない(API の時間足の対応表のために case だけ残す)。
     case m15
     case h1
     case daily
@@ -79,11 +80,13 @@ enum PriceBandTimeframe: String, CaseIterable, Equatable {
     /// 画面(`PriceBandRootView`)は 15 分足から始める。ここは ViewModel の既定(従来どおり日足)。
     static let initial: PriceBandTimeframe = .daily
 
+    static let allCases: [PriceBandTimeframe] = [.daily, .weekly, .m15]
+
     var label: String {
         switch self {
         case .daily: return "日足"
         case .weekly: return "週足"
-        case .m15: return "15分"
+        case .m15: return "分足"
         case .h1: return "1時間"
         }
     }

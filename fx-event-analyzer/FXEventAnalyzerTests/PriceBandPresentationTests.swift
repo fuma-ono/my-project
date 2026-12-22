@@ -227,7 +227,7 @@ final class PriceBandPresentationTests: XCTestCase {
     }
 
     func testTimeframeLabels() {
-        XCTAssertEqual(PriceBandTimeframe.allCases.map { $0.label }, ["15分", "1時間", "日足", "週足"])
+        XCTAssertEqual(PriceBandTimeframe.allCases.map { $0.label }, ["日足", "週足", "分足"])
     }
 
     // MARK: - 見本データの形

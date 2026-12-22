@@ -223,7 +223,7 @@ final class PriceBandDragMathTests: XCTestCase {
     // MARK: - 時間足
 
     func testTimeframeOptionsOrderAndSupport() {
-        XCTAssertEqual(PriceBandTimeframe.allCases.map { $0.label }, ["15分", "1時間", "日足", "週足"])
+        XCTAssertEqual(PriceBandTimeframe.allCases.map { $0.label }, ["日足", "週足", "分足"])
         XCTAssertEqual(PriceBandTimeframe.h1.apiTimeframe, .h1)
         XCTAssertTrue(PriceBandTimeframe.h1.isSupportedByServer)
     }
