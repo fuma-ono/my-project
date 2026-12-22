@@ -27,7 +27,7 @@ struct PriceBandRootView: View {
 
     static let innerWidth: CGFloat = 198
     /// 分析ハブの中身は高さ 398(上余白 8、4 区分 約 43、間隔 7)。1 画面に収めるためチャートは低くする。
-    static let chartHeight: CGFloat = 114
+    static let chartHeight: CGFloat = 108
 
     @StateObject private var viewModel: PriceBandViewModel
     private let mode: Mode
@@ -377,20 +377,20 @@ struct PriceBandRootView: View {
 
     private func pointCard(summary: PriceBandSummary, currentPrice: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .top, spacing: 4) {
+            // 2026-12-22 オーナー指示: 「ポイント」の見出しの下に本文(152.30〜…)を置く。
+            HStack(alignment: .center, spacing: 4) {
                 Image(systemName: "lightbulb.fill")
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(V5P.yellow)
-                    .padding(.top, 1)
                 NotoText.text(PriceBandText.pointTitle, size: 8).foregroundStyle(V5P.yellow)
-                NotoText.text(
-                    PriceBandText.pointText(summary: summary, currentPrice: currentPrice, symbol: symbol), size: 7.5
-                )
-                .foregroundStyle(.white)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("priceBandPointText")
             }
+            NotoText.text(
+                PriceBandText.pointText(summary: summary, currentPrice: currentPrice, symbol: symbol), size: 7.5
+            )
+            .foregroundStyle(.white)
+            .lineLimit(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("priceBandPointText")
             // 2026-12-22 オーナー指示: 「これは過去の値動きの傾向であり…」の注記は画面に出さない(文言 PriceBandText.disclaimer は残す)。
         }
         .padding(.horizontal, 7)
