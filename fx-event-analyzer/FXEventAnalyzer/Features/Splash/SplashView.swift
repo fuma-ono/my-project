@@ -25,7 +25,11 @@ import SwiftUI
 struct SplashView: View {
     @StateObject private var viewModel: SplashViewModel
 
-    init(viewModel: @autoclosure @escaping () -> SplashViewModel) {
+    /// プレビュー描画用に、起動処理を始めずに表示だけできる(`autoStart: false`)。
+    private let autoStart: Bool
+
+    init(viewModel: @autoclosure @escaping () -> SplashViewModel, autoStart: Bool = true) {
+        self.autoStart = autoStart
         _viewModel = StateObject(wrappedValue: viewModel())
     }
 
@@ -172,7 +176,7 @@ struct SplashView: View {
                 }
             }
         }
-        .task { viewModel.start() }
+        .task { if autoStart { viewModel.start() } }
     }
 
     @ViewBuilder
@@ -182,12 +186,7 @@ struct SplashView: View {
             // Was .sm (8pt) — the same measurement showed a visibly larger
             // gap between the bar and "Loading..." in the Reference than
             // this rendered.
-            VStack(spacing: DesignTokens.Spacing.md) {
-                SplashLoadingBar()
-                Text("Loading...")
-                    .font(DesignTokens.Typography.footnote)
-                    .foregroundStyle(DesignTokens.Colors.textSecondary)
-            }
+            SplashProgressIndicator(progress: viewModel.progress)
         case .initializationError:
             ErrorView(
                 title: "アプリの初期化に失敗しました",

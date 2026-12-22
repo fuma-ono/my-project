@@ -97,6 +97,12 @@ final class HomePrefetchCoordinator {
         return current.entitlementsTask
     }
 
+    /// 進捗表示用: `/entitlements`の先行取得Taskを、消費せずに(完了の観測だけのために)返す。
+    func entitlementsTaskForObservation(for userID: UUID) -> Task<EntitlementsResponse, Error>? {
+        guard let current = prefetch, current.userID == userID else { return nil }
+        return current.entitlementsTask
+    }
+
     /// テスト用・ログアウト時用: 保持している内容を消す(以後`start`は新規として扱う)。
     func reset() {
         prefetch = nil
