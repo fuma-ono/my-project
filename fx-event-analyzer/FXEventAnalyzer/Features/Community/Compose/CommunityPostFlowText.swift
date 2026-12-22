@@ -52,7 +52,13 @@ enum CommunityPostFlowText {
     static let tagsHeading = CommunityDraftText(text: "タグ(任意)", gate: .ungated)
     static let pairLabel = CommunityDraftText(text: "通貨ペア(任意)", gate: .ungated)
     static let eventLabel = CommunityDraftText(text: "イベント(任意)", gate: .ungated)
-    static let tagNone = CommunityDraftText(text: "選ばない", gate: .ungated)
+    static let tagNone = CommunityDraftText(text: "選択しない", gate: .ungated)
+    /// 作成画面(新デザイン)の入力欄の案内。編集画面は従来の `titlePlaceholder` / `bodyPlaceholder` のまま。
+    static let composeTitlePlaceholder = CommunityDraftText(text: "タイトルを入力してください", gate: .ungated)
+    static let composeBodyPlaceholder = CommunityDraftText(text: "あなたの分析を書いてください(400文字まで)", gate: .ungated)
+    static let pairOther = CommunityDraftText(text: "その他", gate: .ungated)
+    static let pairOtherEmpty = CommunityDraftText(text: "選べる候補がありません", gate: .ungated)
+    static let helpButtonLabel = CommunityDraftText(text: "投稿のガイドライン", gate: .ungated)
     static let tagsLoading = CommunityDraftText(text: "候補を読み込んでいます...", gate: .ungated)
     static let tagsLoadFailed = CommunityDraftText(text: "候補を読み込めませんでした。タグなしでも投稿できます。", gate: .ungated)
     static let tagsEmpty = CommunityDraftText(text: "選べる候補がありません", gate: .ungated)
@@ -127,7 +133,7 @@ enum CommunityPostFlowText {
         consentTitle, consentLead, guidelineHeading, termsLink, privacyLink, agree, agreeReconsent, agreeing, decline, consentCheckbox,
         declineNote, reconsentLead,
         nameTitle, nameLead, nameSave, nameSaving, nameKeepCurrent, nameConsentNote,
-        composeTitle, titlePlaceholder, bodyPlaceholder, tagsHeading, pairLabel, eventLabel, tagNone, tagsLoading,
+        composeTitle, titlePlaceholder, bodyPlaceholder, tagsHeading, pairLabel, eventLabel, tagNone, composeTitlePlaceholder, composeBodyPlaceholder, pairOther, pairOtherEmpty, helpButtonLabel, tagsLoading,
         tagsLoadFailed, tagsEmpty, predictionSlot, publishedTitle, heldTitle, consentRequiredButton,
         editWindowNote, deleteNote, commentPosted,
         termsErrorNetwork, termsErrorLogin, termsErrorMismatch, termsErrorUnknownVersion, termsErrorForbidden,

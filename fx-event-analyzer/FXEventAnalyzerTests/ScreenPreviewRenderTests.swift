@@ -313,6 +313,42 @@ final class ScreenPreviewRenderTests: XCTestCase {
         }
     }
 
+    /// 入力済み(タイトル・本文あり。投稿するが押せる状態)。PRO プランの表示(王冠のバッジ)も確かめる。
+    func testRenderCommunityComposeFilled() throws {
+        let client = CommunityPreviewFixtures.client()
+        try renderFullScreen(name: "community-compose-filled", settle: 3.0) {
+            CommunityFlowChrome(title: "分析を投稿", composeStyle: true, onBack: {}) {
+                CommunityComposeView(
+                    apiClient: client,
+                    options: CommunityComposeOptions(predictionsEnabled: false),
+                    onPosted: { _ in },
+                    onClose: { _ in },
+                    onTermsRequired: {},
+                    initialTitle: "米雇用統計は強めの予想",
+                    initialBody: "市場予想を上回れば 150 円台を再び試す展開を想定しています。発表直後の値動きが大きくなりやすいので注意したいです。",
+                    initialPairId: "20000000-0000-0000-0000-000000000002"
+                )
+            }
+        }
+    }
+
+    /// チップにないペア(「その他」のメニューの中のもの)を選んだ状態。
+    func testRenderCommunityComposeOtherPair() throws {
+        let client = CommunityPreviewFixtures.client()
+        try renderFullScreen(name: "community-compose-otherpair", settle: 3.0) {
+            CommunityFlowChrome(title: "分析を投稿", composeStyle: true, onBack: {}) {
+                CommunityComposeView(
+                    apiClient: client,
+                    options: CommunityComposeOptions(predictionsEnabled: false),
+                    onPosted: { _ in },
+                    onClose: { _ in },
+                    onTermsRequired: {},
+                    initialPairId: "20000000-0000-0000-0000-000000000004"
+                )
+            }
+        }
+    }
+
     func testRenderCommunityConsent() throws {
         let client = CommunityPreviewFixtures.newUserClient()
         let access = CommunityAccessViewModel(service: CommunityAccessService(apiClient: client))
