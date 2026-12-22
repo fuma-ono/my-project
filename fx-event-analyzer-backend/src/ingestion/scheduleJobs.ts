@@ -18,7 +18,11 @@ import { RETAIL_SALES_SCHEDULE_PROVIDER, ingestRetailSalesSchedule } from './pip
 import { INITIAL_CLAIMS_SCHEDULE_PROVIDER } from './mappings/initialClaimsSchedule.js';
 import { MORE_GLOBAL_SCHEDULES } from './mappings/moreGlobalSchedules.js';
 import { usMoreScheduleTables } from './mappings/usMoreSchedules.js';
-import { fetchPolicyRateSeries, POLICY_RATE_SERIES } from './adapters/policyRateSources.js';
+import {
+  fetchPolicyRateSeries,
+  KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES,
+  POLICY_RATE_SERIES,
+} from './adapters/policyRateSources.js';
 import {
   ingestPolicyRates,
   POLICY_RATES_JOB,
@@ -158,6 +162,7 @@ export async function runPolicyRatesJob(store: IngestionStore, extras: Scheduled
         {
           store: extras.policyRateStore,
           series: POLICY_RATE_SERIES,
+          unavailable: KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES,
           fetchSeries: (spec) => fetchPolicyRateSeries(spec),
         },
         counters,

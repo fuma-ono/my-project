@@ -51,7 +51,33 @@ describe('the tables read from the official pages on 2026-11-10', () => {
   it('ONS: CPI and core CPI (same release, 2026-11-18 07:00) and the UK labour market (4 releases)', () => {
     expect(ONS_SCHEDULE.entries.map((e) => `${e.indicatorCode} ${e.releaseDate} ${e.time} ${e.timeZone}`)).toEqual([
       'GB_CPI 2026-11-18 07:00 Europe/London',
+      'GB_CPI 2027-01-20 07:00 Europe/London',
+      'GB_CPI 2027-02-17 07:00 Europe/London',
+      'GB_CPI 2027-03-24 07:00 Europe/London',
+      'GB_CPI 2027-04-21 07:00 Europe/London',
+      'GB_CPI 2027-05-19 07:00 Europe/London',
+      'GB_CPI 2027-06-16 07:00 Europe/London',
+      'GB_CPI 2027-07-21 07:00 Europe/London',
+      'GB_CPI 2027-08-18 07:00 Europe/London',
+      'GB_CPI 2027-09-15 07:00 Europe/London',
+      'GB_CPI 2027-10-20 07:00 Europe/London',
+      'GB_CPI 2027-11-17 07:00 Europe/London',
+      'GB_CPI 2027-12-15 07:00 Europe/London',
+      'GB_CPI 2028-01-19 07:00 Europe/London',
       'GB_CORE_CPI 2026-11-18 07:00 Europe/London',
+      'GB_CORE_CPI 2027-01-20 07:00 Europe/London',
+      'GB_CORE_CPI 2027-02-17 07:00 Europe/London',
+      'GB_CORE_CPI 2027-03-24 07:00 Europe/London',
+      'GB_CORE_CPI 2027-04-21 07:00 Europe/London',
+      'GB_CORE_CPI 2027-05-19 07:00 Europe/London',
+      'GB_CORE_CPI 2027-06-16 07:00 Europe/London',
+      'GB_CORE_CPI 2027-07-21 07:00 Europe/London',
+      'GB_CORE_CPI 2027-08-18 07:00 Europe/London',
+      'GB_CORE_CPI 2027-09-15 07:00 Europe/London',
+      'GB_CORE_CPI 2027-10-20 07:00 Europe/London',
+      'GB_CORE_CPI 2027-11-17 07:00 Europe/London',
+      'GB_CORE_CPI 2027-12-15 07:00 Europe/London',
+      'GB_CORE_CPI 2028-01-19 07:00 Europe/London',
       'GB_UNEMPLOYMENT_RATE 2026-11-17 07:00 Europe/London',
       'GB_UNEMPLOYMENT_RATE 2026-12-15 07:00 Europe/London',
       'GB_UNEMPLOYMENT_RATE 2027-01-19 07:00 Europe/London',
@@ -68,6 +94,43 @@ describe('the tables read from the official pages on 2026-11-10', () => {
       'GB_RETAIL_SALES_MOM 2027-03-25 07:00 Europe/London',
       'GB_RETAIL_SALES_MOM 2027-04-23 07:00 Europe/London',
     ]);
+  });
+
+  it('ONS CPI: 13 future releases verified on 2026-12-22 (all Confirmed), 07:00 London local, never on a weekend', () => {
+    const cpi = ONS_SCHEDULE.entries.filter((e) => e.indicatorCode === 'GB_CPI');
+    const core = ONS_SCHEDULE.entries.filter((e) => e.indicatorCode === 'GB_CORE_CPI');
+    expect(core.map((e) => [e.key, e.releaseDate])).toEqual(cpi.map((e) => [e.key, e.releaseDate]));
+    const added = cpi.filter((e) => e.checkedAt === '2026-12-22');
+    expect(added).toHaveLength(13);
+    expect(added[0]).toMatchObject({ key: '2026-12', releaseDate: '2027-01-20', referencePeriod: '2026-12' });
+    expect(added.at(-1)).toMatchObject({ key: '2027-12', releaseDate: '2028-01-19' });
+    expect(added.every((e) => !e.provisional && e.sources[0]!.includes('type-upcoming'))).toBe(true);
+    for (const e of cpi) {
+      const utc = officialScheduleUtc(e)!;
+      expect([0, 6]).not.toContain(utc.getUTCDay());
+      // 07:00 London: 07:00Z in winter (GMT), 06:00Z in summer (BST)
+      const summer =
+        utc.getTime() >= Date.parse(`${utc.getUTCFullYear()}-03-28T00:00:00Z`) &&
+        utc.getTime() < Date.parse(`${utc.getUTCFullYear()}-10-25T00:00:00Z`);
+      expect(utc.getUTCHours()).toBe(summer ? 6 : 7);
+    }
+  });
+
+  it('ONS CPI upsert is idempotent: first run inserts the future releases, second run changes nothing', async () => {
+    const store = new MemoryIngestionStore();
+    store.indicators = CODES.map((code, i) => ({ id: `ind-${i}`, code, importance: 'MEDIUM' }) as never);
+    const now = () => new Date('2026-12-22T00:00:00Z');
+    const first = new JobCounters();
+    const r1 = await ingestOfficialScheduleTables({ store, tables: [ONS_SCHEDULE], now }, first);
+    expect(first.errors).toBe(0);
+    const cpiRows = store.events.filter((e) => e.provider_event_id.startsWith('ons_release_calendar:GB_CPI:'));
+    expect(cpiRows).toHaveLength(13); // 2026-10 (2026-11-18) is past
+    expect(store.events.filter((e) => e.provider_event_id.includes(':GB_CORE_CPI:'))).toHaveLength(13);
+    const second = new JobCounters();
+    const r2 = await ingestOfficialScheduleTables({ store, tables: [ONS_SCHEDULE], now }, second);
+    expect(r2.inserted).toBe(0);
+    expect(r2.updated).toBe(0);
+    expect(r2.unchanged).toBe(r1.inserted);
   });
 
   it('ABS: CPI and Labour Force (6 releases each, 11:30 Australia/Sydney), keyed by the release date (no guessed data month)', () => {
@@ -123,8 +186,13 @@ describe('the tables read from the official pages on 2026-11-10', () => {
       for (const e of table.entries) {
         expect(officialScheduleUtc(e)!.getTime()).toBeGreaterThan(NOW.getTime());
         expect(e.sources.length).toBeGreaterThanOrEqual(1); // ABS の対象月のある回は latest-release ページも
+        const cpiVerifiedLater = ['GB_CPI', 'GB_CORE_CPI'].includes(e.indicatorCode) && e.key !== '2026-10';
         expect(e.checkedAt).toBe(
-          ['GB_GDP_MOM', 'GB_RETAIL_SALES_MOM', 'AU_WPI_QOQ'].includes(e.indicatorCode) ? '2026-11-18' : '2026-11-10',
+          cpiVerifiedLater
+            ? '2026-12-22'
+            : ['GB_GDP_MOM', 'GB_RETAIL_SALES_MOM', 'AU_WPI_QOQ'].includes(e.indicatorCode)
+              ? '2026-11-18'
+              : '2026-11-10',
         );
       }
     }
@@ -244,33 +312,33 @@ describe('ingestOfficialScheduleTables', () => {
     }));
   };
 
-  it('creates one SCHEDULED, EXACT, value-less row per entry (51 rows) with each indicator', async () => {
+  it('creates one SCHEDULED, EXACT, value-less row per entry (77 rows) with each indicator', async () => {
     const { result, counters } = await run();
-    expect(result).toMatchObject({ inserted: 51, updated: 0, unchanged: 0, past: 0 });
+    expect(result).toMatchObject({ inserted: 77, updated: 0, unchanged: 0, past: 0 });
     expect(counters.errors).toBe(0);
-    expect(store.events).toHaveLength(51);
+    expect(store.events).toHaveLength(77);
     expect(
       store.events.every(
         (e) => e.status === 'SCHEDULED' && e.data_status === 'PENDING' && e.release_datetime_precision === 'EXACT',
       ),
     ).toBe(true);
     expect(store.snapshots).toEqual([]);
-    expect(store.events.filter((e) => e.provider === 'ons_release_calendar')).toHaveLength(17);
+    expect(store.events.filter((e) => e.provider === 'ons_release_calendar')).toHaveLength(43);
   });
 
   // HQ指示(2026-11-13): dry-run は DB に書かない。plan で、各エントリに何をするはずかを返す
-  it('dry run: lists 51 INSERTs and writes no event at all; the real run then inserts exactly those', async () => {
+  it('dry run: lists 77 INSERTs and writes no event at all; the real run then inserts exactly those', async () => {
     const counters = new JobCounters();
     const planned = await ingestOfficialScheduleTables(
       { store, tables: GB_AU_CA_SCHEDULES, now: () => NOW, dryRun: true },
       counters,
     );
-    expect(planned).toMatchObject({ inserted: 51, updated: 0, unchanged: 0 });
-    expect(planned.plan).toHaveLength(51);
+    expect(planned).toMatchObject({ inserted: 77, updated: 0, unchanged: 0 });
+    expect(planned.plan).toHaveLength(77);
     expect(planned.plan.every((p) => p.action === 'INSERT')).toBe(true);
     expect(store.events).toEqual([]);
     const { result } = await run();
-    expect(result.inserted).toBe(51);
+    expect(result.inserted).toBe(77);
     expect(store.events.map((e) => e.provider_event_id).sort()).toEqual(
       planned.plan.map((p) => p.provider_event_id).sort(),
     );
@@ -305,8 +373,8 @@ describe('ingestOfficialScheduleTables', () => {
   it('is idempotent (no duplicate rows on a re-run)', async () => {
     await run();
     const { result } = await run();
-    expect(result).toMatchObject({ inserted: 0, unchanged: 51 });
-    expect(store.events).toHaveLength(51);
+    expect(result).toMatchObject({ inserted: 0, unchanged: 77 });
+    expect(store.events).toHaveLength(77);
   });
 
   it('a changed official date updates the same row (no duplicate); a past or RELEASED row is never changed', async () => {
@@ -347,7 +415,7 @@ describe('ingestOfficialScheduleTables', () => {
     const { counters } = await run();
     expect(counters.errors).toBe(1);
     expect(store.events.some((e) => e.provider === 'abs_release_calendar')).toBe(false);
-    expect(store.events).toHaveLength(51 - 15);
+    expect(store.events).toHaveLength(77 - 15);
   });
 
   it('an entry removed from the table is only logged, never deleted', async () => {

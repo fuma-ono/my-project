@@ -44,10 +44,10 @@ GET /status
 
 | code | 意味 | 直し方 |
 |---|---|---|
-| SCHEDULE_COVERAGE | その指標の先の予定が無い。人が管理する表の期限切れが主因 | §5 の表を公式で確認して更新 → PR → デプロイ後に該当ジョブ(`npm run ingest:<job>`、scheduler なら次サイクル)。指標を使わなくなったなら `economic_indicators.is_active=false`(オーナー承認) |
+| SCHEDULE_COVERAGE | その指標の先の予定が無い。人が管理する表の期限切れが主因。`/status` の issues のメッセージに該当の指標コード(最大 10 件、超える分は「(+N more)」)が出るので、DB を見なくても対象が分かる | §5 の表を公式で確認して更新 → PR → デプロイ後に該当ジョブ(`npm run ingest:<job>`、scheduler なら次サイクル)。指標を使わなくなったなら `economic_indicators.is_active=false`(オーナー承認) |
 | EVENT_DUPLICATES | 同じ指標・時刻の予定が 2 件以上 | provider_event_id の付け方が変わっていないか確認(表のキー)。重複行の削除は DB 操作なのでオーナー承認。再発防止は表のキーの修正 |
 | EVENT_WEEKEND / EVENT_HOURS | 現地の土日・早朝の予定。時刻・夏時間・タイムゾーンの誤りが主因 | 該当指標の表(§5)の日付・時刻・`timeZone` を公式で確認して直す。夏時間の切替週は特に注意 |
-| JOB_FRESHNESS | 取り込みが止まっている。無料枠のサーバーが眠っていた、またはジョブが失敗している | まず `/health` でサーバーを起こす。`ingestion_logs` の該当ジョブの `error_message` を確認。手動で `npm run ingest:<job>`。常時起動の判断はオーナー |
+| JOB_FRESHNESS | 取り込みが止まっている。無料枠のサーバーが眠っていた、またはジョブが失敗している | まず `/health` でサーバーを起こす。`ingestion_logs` の該当ジョブの `error_message` を確認。手動で `npm run ingest:<job>`。`ingest:policy-rates` は、取得元が機械的に取れないと宣言済みの RBA(理由コード `NOT_INGESTED_SOURCE_BLOCKED`)を失敗にせず明示的なスキップとして記録する(`ingestion_logs.details.known_unavailable` と `skip_reasons`)ので、取れる系列がすべて成功すれば SUCCESS になる。それでも ERROR なら取れるはずの系列(日銀・ECB・BoE・BoC)の実際の失敗なので、`error_message` を確認。常時起動の判断はオーナー |
 | JOB_FAILURES | 同じジョブが 3 回連続失敗 | `error_message` を確認(取得元の URL・形式の変更が主因)。コード修正 → PR。直るまで取得元は公式サイトで人が確認 |
 | POLICY_RATE_STALE(表が空) | `policy_rates` に行が無い(migration 未適用・取り込み未実行) | migration を確認 → `npm run ingest:policy-rates` |
 | COUNT_DROP_* | 前回より総数が 20% 超減った。誤削除・誤った上書き・DB の巻き戻しの疑い | **リリースを止める**。直近の DB 操作・migration・デプロイを確認し、必要なら Supabase のスナップショットから戻す(オーナー作業)。正当な整理なら次の実行で新しい総数が基準になるため ERROR は 1 回で消える(消えた後も原因を記録に残す) |
@@ -69,7 +69,7 @@ WARN: POLICY_RATE_JUMP は政策金利の誤りの疑い(追記のみなので�
 | Eurostat 四半期 GDP(同上。暫定) | EU_GDP | https://ec.europa.eu/eurostat/documents/24987/6642470/QNA_release_calendar.pdf | 2026-12-22 | 2027-03-01(weekly calendar で暫定を確定) |
 | e-Stat・内閣府(同上。暫定) | JP_UNEMPLOYMENT_RATE / JP_GDP | https://www.e-stat.go.jp/release-calendar/statistics/00200531 、https://www.esri.cao.go.jp/jp/sna/kouhyou/kouhyou_top.html | 2026-12-22 | 2027-03-01 |
 | UMich(同上) | US_CONSUMER_SENTIMENT | https://www.sca.isr.umich.edu/ | 2026-12-22 | 2027-03-01 |
-| ONS / ABS / StatCan(`gbAuCaSchedule.ts`) | GB_* / AU_* / CA_* の統計 | https://www.ons.gov.uk/releasecalendar 、https://www.abs.gov.au/release-calendar/future-releases 、StatCan の schedule JSON | 2026-11-18 ほか | 2027-03-01(表は 2027-05〜08 まで) |
+| ONS / ABS / StatCan(`gbAuCaSchedule.ts`) | GB_* / AU_* / CA_* の統計 | https://www.ons.gov.uk/releasecalendar 、https://www.abs.gov.au/release-calendar/future-releases 、StatCan の schedule JSON。英国 CPI/コアCPI は ONS の Upcoming 一覧(`...?query=Consumer+price+inflation%2C+UK&release-type=type-upcoming`)と各回のページ・速報ページの「Next release」を照合し、確定(Confirmed)の回だけ入れる(2026-12-22 に 2026-12〜2027-12 の 13 回。2028-01 以降は Provisional のため未登録) | 2026-12-22(英国 CPI)/ 2026-11-18 ほか | 英国 CPI は 2027-09-01(最後の確定回 2028-01-19 の前に 2028 年分が Confirmed になっているか確認)。他は 2027-03-01(表は 2027-05〜08 まで) |
 | BoJ・ECB(`centralBankSchedule.ts`) | JP/EU の金融政策会合 | https://www.boj.or.jp/mopo/mpmsche_minu/index.htm 、https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html | 表の checkedAt | 2027-09-01 |
 
 更新手順: 公式ページで日付・時刻・タイムゾーンを確認 → 表の該当ファイルを更新(`checkedAt` を当日に、出典 URL を残す)→ テスト → PR → デプロイ後に scheduler の次サイクル、または `npm run ingest:<job>`(`--dry-run` があるジョブは先に dry-run)。

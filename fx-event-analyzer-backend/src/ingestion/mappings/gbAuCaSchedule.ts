@@ -4,7 +4,7 @@
  * 規則から推測して日付を作らない。ライブのページの取得・解析はしない。2026-11-10 に公式ページで確認した回だけを載せる。
  *
  * 英国 ONS(https://www.ons.gov.uk/releasecalendar、公表予定の各回の data-gtm-release-date / release-time):
- *   - 「Consumer price inflation, UK: October 2026」2026-11-18 07:00(英国時間)だけが載っていた(11月分以降はまだ載っていない)。
+ *   - 「Consumer price inflation, UK: October 2026」2026-11-18 07:00(英国時間)だけが載っていた(2026-11-10 時点。2026-12 以降の回は 2026-12-22 に追加、ONS_CPI 参照)。
  *     CPI とコアCPI は同じ公表(GB_CPI・GB_CORE_CPI の両方に同じ日時)。
  *   - 「UK Labour Market: November 2026 / December 2026 / January 2027 / February 2027」2026-11-17・12-15・2027-01-19・02-16
  *     07:00。題名の月は公表の月(失業率はその前の3か月の平均)なので、キーには公表の月を使う(対象期間を推測しない)。
@@ -97,7 +97,37 @@ function rows(
   }));
 }
 
-const ONS_CPI: readonly (readonly [string, string])[] = [['2026-10', '2026-11-18']];
+/**
+ * 「Consumer price inflation, UK: <月> <年>」(GB_CPI・GB_CORE_CPI は同じ公表)。題名の月が値の対象月。
+ * 2026-12-22 に公式の ONS 公表予定で確認(取得日 2026-12-22):
+ *   1) 一覧(Upcoming): https://www.ons.gov.uk/releasecalendar?query=Consumer+price+inflation%2C+UK&release-type=type-upcoming
+ *      (各回の data-gtm-release-date / data-gtm-release-time=07:00 / ステータス)
+ *   2) 各回の公式ページ https://www.ons.gov.uk/releases/consumerpriceinflationuk<月><年> の「Release date」
+ *      (december2026・january2027・august2027・december2027 を照合し、一覧と一致)
+ *   3) 速報ページ https://www.ons.gov.uk/economy/inflationandpriceindices/bulletins/consumerpriceinflation/latest の
+ *      「Release date: 16 December 2026 / Next release: 20 January 2027」(2026-12 の回と一致)
+ * 下の 2026-12 〜 2027-12 の13回は、一覧で全て Confirmed(確定)。2028-01 以降(2028-02-16 〜 2029-01-17)は
+ * 一覧で Provisional(暫定)のため、ここには入れない。
+ * 2026-10 の回(2026-11-18)は 2026-11-10 の確認。2026-11 の回(2026-12-16)は公表済みで予定として入れない。
+ */
+const ONS_CPI_CHECKED_1110: readonly (readonly [string, string])[] = [['2026-10', '2026-11-18']];
+const ONS_CPI_URL_1222 =
+  'https://www.ons.gov.uk/releasecalendar?query=Consumer+price+inflation%2C+UK&release-type=type-upcoming';
+const ONS_CPI: readonly (readonly [string, string])[] = [
+  ['2026-12', '2027-01-20'],
+  ['2027-01', '2027-02-17'],
+  ['2027-02', '2027-03-24'],
+  ['2027-03', '2027-04-21'],
+  ['2027-04', '2027-05-19'],
+  ['2027-05', '2027-06-16'],
+  ['2027-06', '2027-07-21'],
+  ['2027-07', '2027-08-18'],
+  ['2027-08', '2027-09-15'],
+  ['2027-09', '2027-10-20'],
+  ['2027-10', '2027-11-17'],
+  ['2027-11', '2027-12-15'],
+  ['2027-12', '2028-01-19'],
+];
 const ONS_LABOUR_MARKET: readonly (readonly [string, string])[] = [
   ['2026-11', '2026-11-17'],
   ['2026-12', '2026-12-15'],
@@ -135,8 +165,10 @@ const ONS_RETAIL_SALES: readonly (readonly [string, string])[] = [
 export const ONS_SCHEDULE: OfficialScheduleTable = {
   provider: 'ons_release_calendar',
   entries: [
-    ...rows('GB_CPI', '07:00', 'Europe/London', ONS_RELEASE_CALENDAR_URL, ONS_CPI, true),
-    ...rows('GB_CORE_CPI', '07:00', 'Europe/London', ONS_RELEASE_CALENDAR_URL, ONS_CPI, true),
+    ...rows('GB_CPI', '07:00', 'Europe/London', ONS_RELEASE_CALENDAR_URL, ONS_CPI_CHECKED_1110, true),
+    ...rows('GB_CPI', '07:00', 'Europe/London', ONS_CPI_URL_1222, ONS_CPI, true, '2026-12-22'),
+    ...rows('GB_CORE_CPI', '07:00', 'Europe/London', ONS_RELEASE_CALENDAR_URL, ONS_CPI_CHECKED_1110, true),
+    ...rows('GB_CORE_CPI', '07:00', 'Europe/London', ONS_CPI_URL_1222, ONS_CPI, true, '2026-12-22'),
     ...rows('GB_UNEMPLOYMENT_RATE', '07:00', 'Europe/London', ONS_RELEASE_CALENDAR_URL, ONS_LABOUR_MARKET),
     ...rows(
       'GB_GDP_MOM',

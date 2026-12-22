@@ -15,6 +15,7 @@ import {
   parseBoePolicyRateCsv,
   parseBojPolicyRateCsv,
   parseEcbPolicyRateCsv,
+  KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES,
   POLICY_RATE_SERIES,
   splitCsvLine,
 } from '../../src/ingestion/adapters/policyRateSources.js';
@@ -24,7 +25,8 @@ import {
   type PolicyRateStore,
   type StoredPolicyRate,
 } from '../../src/ingestion/pipelines/policyRates.js';
-import { JobCounters } from '../../src/ingestion/runner.js';
+import { checkJobFreshness, type JobLogEntry } from '../../src/ingestion/dataQuality.js';
+import { JobCounters, resolveJobStatus } from '../../src/ingestion/runner.js';
 
 const fixture = (name: string) =>
   readFileSync(fileURLToPath(new URL(`../fixtures/ingestion/policy-rates/${name}`, import.meta.url)), 'utf8');
@@ -410,5 +412,99 @@ describe('ingestPolicyRates', () => {
     );
     expect(dry.rows).toHaveLength(0);
     expect(c2.details.dry_run_would_insert).toBeDefined();
+  });
+});
+
+describe('sources declared known-unavailable (RBA)', () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  const fetchFixture = (spec: { rateType: string }) => {
+    const text = spec.rateType === 'DFR' ? ECB_CSV : BOJ_CSV;
+    return Promise.resolve(spec.rateType === 'DFR' ? parseEcbPolicyRateCsv(text) : parseBojPolicyRateCsv(text));
+  };
+  const attemptable = [bojBasicLoanRateSpec(), ecbSeriesSpec('DFR')];
+
+  it('declares RBA as NOT_INGESTED_SOURCE_BLOCKED and keeps it out of the fetched series', () => {
+    expect(KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES).toEqual([
+      expect.objectContaining({
+        countryCode: 'AU',
+        rateType: 'CASH_RATE_TARGET',
+        reasonCode: 'NOT_INGESTED_SOURCE_BLOCKED',
+      }),
+    ]);
+    expect(POLICY_RATE_SERIES.some((s) => (s.countryCode as string) === 'AU')).toBe(false);
+  });
+
+  it('records an explicit skip with the reason code, not an error; the job is SUCCESS when all attemptable series succeed', async () => {
+    const store = new MemoryPolicyRateStore();
+    const counters = new JobCounters();
+    let fetched = 0;
+    await ingestPolicyRates(
+      {
+        store,
+        series: attemptable,
+        unavailable: KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES,
+        fetchSeries: (spec) => {
+          fetched += 1;
+          return fetchFixture(spec);
+        },
+        now: () => now,
+      },
+      counters,
+    );
+    expect(fetched).toBe(2); // the blocked source is never requested
+    expect(counters.errors).toBe(0);
+    expect(counters.skipReasons['AU/CASH_RATE_TARGET:NOT_INGESTED_SOURCE_BLOCKED']).toBe(1);
+    expect(counters.details.known_unavailable).toEqual([
+      expect.objectContaining({ series: 'AU/CASH_RATE_TARGET', reason_code: 'NOT_INGESTED_SOURCE_BLOCKED' }),
+    ]);
+    expect(resolveJobStatus(counters, false)).toBe('SUCCESS');
+
+    // a second run (everything already recorded) is still SUCCESS
+    const again = new JobCounters();
+    await ingestPolicyRates(
+      { store, series: attemptable, unavailable: KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES, fetchSeries: fetchFixture },
+      again,
+    );
+    expect(resolveJobStatus(again, false)).toBe('SUCCESS');
+  });
+
+  it('a real failure of an attemptable series still yields PARTIAL / FAILURE', async () => {
+    const partial = new JobCounters();
+    await ingestPolicyRates(
+      {
+        store: new MemoryPolicyRateStore(),
+        series: attemptable,
+        unavailable: KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES,
+        fetchSeries: (spec) => (spec.rateType === 'DFR' ? Promise.reject(new Error('503')) : fetchFixture(spec)),
+      },
+      partial,
+    );
+    expect(resolveJobStatus(partial, false)).toBe('PARTIAL');
+
+    const failure = new JobCounters();
+    await ingestPolicyRates(
+      {
+        store: new MemoryPolicyRateStore(),
+        series: attemptable,
+        unavailable: KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES,
+        fetchSeries: () => Promise.reject(new Error('503')),
+      },
+      failure,
+    );
+    expect(resolveJobStatus(failure, false)).toBe('FAILURE');
+  });
+
+  it('data quality: the SUCCESS log of an all-ok run no longer trips JOB_FRESHNESS (a failing run would)', () => {
+    const log = (status: JobLogEntry['status']): JobLogEntry => ({
+      job: 'ingest:policy-rates',
+      status,
+      started_at: '2026-12-21T23:00:00Z',
+      completed_at: '2026-12-21T23:01:00Z',
+    });
+    const snap = (logs: JobLogEntry[]) => ({ now, jobLogs: logs }) as never;
+    expect(checkJobFreshness(snap([log('SUCCESS')])).items.filter((i) => i.startsWith('ingest:policy-rates'))).toEqual(
+      [],
+    );
+    expect(checkJobFreshness(snap([log('PARTIAL')])).items.some((i) => i.startsWith('ingest:policy-rates'))).toBe(true);
   });
 });

@@ -6,9 +6,15 @@
  * - 既にある行(同じ country・rate_type・effective_on)は読み直さず飛ばす。値が違えば**変えずに**食い違い(conflicts)として
  *   記録する(行は不変。人が確認して DB を直す。DB のトリガーも更新・削除を拒否する)。
  * - 取れなかった系列・空の応答はエラーとして記録し、何も書かない(次の実行で取り直す。他の系列は続ける)。
+ * - 取得元が分かっていて取れないもの(deps.unavailable。例: RBA)は、取りに行かず、理由コード付きの明示的なスキップ
+ *   (skip_reasons と details.known_unavailable)として記録する。エラーにしない(= ジョブの結果に響かない)。
  * このジョブに dry-run は無いが、`dryRun: true` を渡すと書き込まず件数だけ数える(ジョブの --dry-run)。
  */
-import type { PolicyRateSeriesResult, PolicyRateSeriesSpec } from '../adapters/policyRateSources.js';
+import type {
+  PolicyRateSeriesResult,
+  PolicyRateSeriesSpec,
+  UnavailablePolicyRateSource,
+} from '../adapters/policyRateSources.js';
 import type { JobCounters } from '../runner.js';
 
 export const POLICY_RATES_JOB = 'ingest:policy-rates';
@@ -42,10 +48,20 @@ export interface PolicyRateIngestDeps {
   fetchSeries: (spec: PolicyRateSeriesSpec) => Promise<PolicyRateSeriesResult>;
   now?: () => Date;
   dryRun?: boolean;
+  /** 取れないと分かっている取得元(エラーではなくスキップとして記録する) */
+  unavailable?: readonly UnavailablePolicyRateSource[];
 }
 
 export async function ingestPolicyRates(deps: PolicyRateIngestDeps, counters: JobCounters): Promise<void> {
   const fetchedAt = (deps.now?.() ?? new Date()).toISOString();
+  for (const source of deps.unavailable ?? []) {
+    counters.skip(`${source.countryCode}/${source.rateType}:${source.reasonCode}`);
+    counters.note('known_unavailable', {
+      series: `${source.countryCode}/${source.rateType}`,
+      reason_code: source.reasonCode,
+      reason: source.reason,
+    });
+  }
   for (const spec of deps.series) {
     const label = `${spec.countryCode}/${spec.rateType}`;
     let result: PolicyRateSeriesResult;

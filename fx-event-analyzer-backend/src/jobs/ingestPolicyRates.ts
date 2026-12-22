@@ -1,7 +1,11 @@
 import 'dotenv/config';
 import { loadEnv } from '../config/env.js';
 import { createSupabaseClient } from '../db/supabaseClient.js';
-import { fetchPolicyRateSeries, POLICY_RATE_SERIES } from '../ingestion/adapters/policyRateSources.js';
+import {
+  fetchPolicyRateSeries,
+  KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES,
+  POLICY_RATE_SERIES,
+} from '../ingestion/adapters/policyRateSources.js';
 import { ingestPolicyRates, POLICY_RATES_JOB, POLICY_RATES_LOG_PROVIDER } from '../ingestion/pipelines/policyRates.js';
 import { JobCounters, runIngestionJob } from '../ingestion/runner.js';
 import { createIngestionRepository } from '../repositories/ingestionRepository.js';
@@ -30,6 +34,7 @@ async function main(): Promise<void> {
         {
           store: createPolicyRateStore(supabase),
           series: POLICY_RATE_SERIES,
+          unavailable: KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES,
           fetchSeries: (spec) => fetchPolicyRateSeries(spec),
           dryRun,
         },

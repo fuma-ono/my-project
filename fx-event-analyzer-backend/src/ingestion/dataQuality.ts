@@ -183,6 +183,16 @@ export function localParts(iso: string, timeZone: string): { weekday: number; ho
 
 // ---- (a) schedule coverage --------------------------------------------------------------------------------
 
+/** Max indicator codes spelled out in the SCHEDULE_COVERAGE message (shown by GET /status; codes are not secrets). */
+export const COVERAGE_MESSAGE_MAX_CODES = 10;
+
+function missingCodesMessage(count: number, entries: readonly string[]): string {
+  const codes = entries.map((e) => e.replace(/ \(\d+d\)$/, ''));
+  const shown = codes.slice(0, COVERAGE_MESSAGE_MAX_CODES).join(', ');
+  const more = codes.length > COVERAGE_MESSAGE_MAX_CODES ? ` (+${codes.length - COVERAGE_MESSAGE_MAX_CODES} more)` : '';
+  return `${count} indicator(s) have no SCHEDULED event in the expected horizon: ${shown}${more}`;
+}
+
 export function checkScheduleCoverage(s: DataQualitySnapshot): CheckResult {
   const code = 'SCHEDULE_COVERAGE';
   const nowMs = s.now.getTime();
@@ -208,21 +218,8 @@ export function checkScheduleCoverage(s: DataQualitySnapshot): CheckResult {
   }
   const counts = { checked, missing: errors.length + warns.length };
   if (errors.length > 0)
-    return result(
-      code,
-      'ERROR',
-      `${errors.length} indicator(s) have no SCHEDULED event in the expected horizon`,
-      counts,
-      [...errors, ...warns],
-    );
-  if (warns.length > 0)
-    return result(
-      code,
-      'WARN',
-      `${warns.length} indicator(s) have no SCHEDULED event in the expected horizon`,
-      counts,
-      warns,
-    );
+    return result(code, 'ERROR', missingCodesMessage(errors.length, errors), counts, [...errors, ...warns]);
+  if (warns.length > 0) return result(code, 'WARN', missingCodesMessage(warns.length, warns), counts, warns);
   return result(code, 'OK', `all ${checked} checked indicators have upcoming events`, counts);
 }
 

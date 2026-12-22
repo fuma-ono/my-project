@@ -362,6 +362,28 @@ export const POLICY_RATE_SERIES: readonly PolicyRateSeriesSpec[] = [
   bocOvernightTargetSpec(),
 ];
 
+/**
+ * 取得元が機械的に取れないと分かっている政策金利(取りに行かない)。ジョブはこれを「失敗」ではなく明示的なスキップ
+ * (理由コード付き)として記録する。取れる系列がすべて成功すればジョブは SUCCESS(取れない取得元のせいで
+ * 鮮度チェック JOB_FRESHNESS が永遠に ERROR にならない)。取れるはずの系列の失敗は従来どおり PARTIAL/FAILURE。
+ * 取得元が使えるようになったら、ここから外して POLICY_RATE_SERIES に系列を足す。
+ */
+export interface UnavailablePolicyRateSource {
+  countryCode: string;
+  rateType: string;
+  reasonCode: 'NOT_INGESTED_SOURCE_BLOCKED';
+  reason: string;
+}
+
+export const KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES: readonly UnavailablePolicyRateSource[] = [
+  {
+    countryCode: 'AU',
+    rateType: 'CASH_RATE_TARGET',
+    reasonCode: 'NOT_INGESTED_SOURCE_BLOCKED',
+    reason: 'RBA publishes the history only as Excel and refuses automated requests (403); not fetched.',
+  },
+];
+
 const HTTP_PROVIDER_NAMES = { JP: 'boj', EU: 'ecb', GB: 'boe', CA: 'boc' } as const;
 
 /**

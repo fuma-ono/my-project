@@ -91,6 +91,24 @@ describe('checkScheduleCoverage', () => {
     expect(r.severity).toBe('ERROR');
     expect(r.items).toContain('US_INITIAL_CLAIMS (14d)');
     expect(r.items).toContain('US_CPI (45d)');
+    // /status shows only the message, so it names the missing indicators (codes only, no horizon suffix)
+    expect(r.message).toBe(
+      '4 indicator(s) have no SCHEDULED event in the expected horizon: US_INITIAL_CLAIMS, US_CPI, US_GDP, GB_BOE_RATE',
+    );
+  });
+  it('lists at most 10 codes in the message and says how many more', () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      code: `XX_C${String(i).padStart(2, '0')}`,
+      country_code: 'US',
+      frequency: 'MONTHLY',
+      is_active: true,
+    })) satisfies IndicatorInfo[];
+    const r = checkScheduleCoverage(snapshot({ indicators: many, upcomingEvents: [] }));
+    expect(r.severity).toBe('ERROR');
+    expect(r.message).toContain('12 indicator(s)');
+    expect(r.message).toContain('XX_C09');
+    expect(r.message).not.toContain('XX_C10');
+    expect(r.message).toMatch(/\(\+2 more\)$/);
   });
   it('ignores past events and inactive indicators; WARN for frequency-derived misses', () => {
     const r = checkScheduleCoverage(
@@ -101,6 +119,7 @@ describe('checkScheduleCoverage', () => {
     );
     expect(r.severity).toBe('WARN');
     expect(r.items).toEqual(['XX_Q (120d)']);
+    expect(r.message).toBe('1 indicator(s) have no SCHEDULED event in the expected horizon: XX_Q');
   });
 });
 
