@@ -27,7 +27,7 @@ struct PriceBandRootView: View {
 
     static let innerWidth: CGFloat = 198
     /// 分析ハブの中身は高さ 398(上余白 8、4 区分 約 43、間隔 7)。1 画面に収めるためチャートは低くする。
-    static let chartHeight: CGFloat = 104
+    static let chartHeight: CGFloat = 114
 
     @StateObject private var viewModel: PriceBandViewModel
     private let mode: Mode
