@@ -104,6 +104,40 @@ final class ScreenPreviewRenderTests: XCTestCase {
         add(attachment)
     }
 
+    // MARK: - Splash(起動の進捗)
+
+    private func renderSplash(name: String, steps: [LaunchProgress.Step], slow: Bool = false) throws {
+        let progress = LaunchProgress(
+            slowThreshold: .zero,
+            sleep: { duration in
+                if duration == .zero { return }
+                try await Task.sleep(for: .seconds(100_000))
+            }
+        )
+        if slow { progress.begin() }
+        for step in steps { progress.finish(step) }
+        let viewModel = SplashViewModel(
+            authService: MockAuthService(), apiClient: MockAPIClient(), progress: progress, onFinished: { _ in }
+        )
+        let size = CGSize(width: Self.screenWidth, height: 852)
+        let root = SplashView(viewModel: viewModel, autoStart: false)
+            .frame(width: size.width, height: size.height)
+            .environment(\.colorScheme, .dark)
+        try renderRoot(name: name, settle: 1.0, size: size, root: root)
+    }
+
+    func testRenderSplashProgress0() throws {
+        try renderSplash(name: "splash-progress-0", steps: [])
+    }
+
+    func testRenderSplashProgress60() throws {
+        try renderSplash(name: "splash-progress-60", steps: [.session, .home])
+    }
+
+    func testRenderSplashWakingServer() throws {
+        try renderSplash(name: "splash-waking-server", steps: [], slow: true)
+    }
+
     func testRenderPriceBandSample() throws {
         try render(name: "priceband-sample") {
             PriceBandRootView(mode: .sample)

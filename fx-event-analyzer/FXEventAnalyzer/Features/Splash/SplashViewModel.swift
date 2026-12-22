@@ -40,6 +40,8 @@ enum SplashState: Equatable {
 @MainActor
 final class SplashViewModel: ObservableObject {
     @Published private(set) var state: SplashState = .initializing
+    /// Homeの初回データ取得の進捗(Splashのバーと状況テキストの元。`LaunchProgress`参照)。
+    let progress: LaunchProgress
 
     private let authService: AuthServicing
     private let apiClient: APIClient
@@ -69,8 +71,9 @@ final class SplashViewModel: ObservableObject {
         authService: AuthServicing,
         apiClient: APIClient,
         minimumDisplayDuration: Duration = .seconds(1.6),
-        maximumDisplayDuration: Duration = .seconds(4),
+        maximumDisplayDuration: Duration = .seconds(60),
         prefetchCoordinator: HomePrefetchCoordinator = .shared,
+        progress: LaunchProgress = LaunchProgress(),
         onFinished: @escaping (SplashOutcome) -> Void
     ) {
         self.authService = authService
@@ -78,6 +81,7 @@ final class SplashViewModel: ObservableObject {
         self.minimumDisplayDuration = minimumDisplayDuration
         self.maximumDisplayDuration = maximumDisplayDuration
         self.prefetchCoordinator = prefetchCoordinator
+        self.progress = progress
         self.onFinished = onFinished
     }
 
@@ -98,6 +102,7 @@ final class SplashViewModel: ObservableObject {
 
     private func runInitSequence() async {
         let startedAt = ContinuousClock.now
+        progress.begin()
         ClientTiming.log("label=runInitSequence.start process_uptime_s=\(ProcessInfo.processInfo.systemUptime)")
         // HQ指示(2026-10-20)「起動診断画面」: os.Loggerへのログ出力(上の行)
         // に加え、同じ計測イベントの場で構造化データとしても保持する。
@@ -137,82 +142,54 @@ final class SplashViewModel: ObservableObject {
             return
         }
         DiagnosticsStore.shared.recordSessionCheckEnd(succeeded: true)
+        progress.finish(.session)
 
         let outcome: SplashOutcome
-        var homeTask: Task<HomeResponse, Error>?
         if let session {
             outcome = session.isExpired ? .sessionExpired : .authenticated(session)
             // HQ指示(2026-11-05): 認証復元直後(ここ)が、Home関連の通信を始めて
             // よい最初のタイミング。セッション切れ(.sessionExpired)はログイン
             // 画面へ進むだけでHomeは出さないため、先行取得しない。
             if case .authenticated = outcome {
-                homeTask = prefetchCoordinator.start(userID: session.userID, apiClient: apiClient)
+                let homeTask = prefetchCoordinator.start(userID: session.userID, apiClient: apiClient)
+                progress.observe(.home, task: homeTask)
+                if let entitlementsTask = prefetchCoordinator.entitlementsTaskForObservation(for: session.userID) {
+                    progress.observe(.entitlements, task: entitlementsTask)
+                } else {
+                    progress.finish(.entitlements)
+                }
+            } else {
+                progress.skipRemaining()
             }
         } else {
             // Step 3 + 4: required initial settings / Backend API
             // connectivity — intentionally a no-op in Phase 1; see
             // file-level doc comment. 未ログインなので先行取得も始めない。
             outcome = .unauthenticated
+            progress.skipRemaining()
         }
 
         // Step 6: route — but not before minimumDisplayDuration has
         // elapsed, so the loading bar isn't cut off mid-animation. 先行取得が
         // あれば、その完了(または上限)まで待ってから進む(doc comment参照)。
-        await waitForDisplayDuration(since: startedAt, homeTask: homeTask)
+        await waitForDisplayDuration(since: startedAt)
         ClientTiming.log("label=runInitSequence.total duration_ms=\((ContinuousClock.now - startedAt).milliseconds)")
         DiagnosticsStore.shared.recordRunInitSequenceFinished(succeeded: true)
         onFinished(outcome)
     }
 
-    private func waitForDisplayDuration(since startedAt: ContinuousClock.Instant, homeTask: Task<HomeResponse, Error>?) async {
-        // 下限: 先行取得の有無・進捗に関わらず、Loadingバーのアニメーションぶんは
-        // 必ずSplashを表示する。
+    private func waitForDisplayDuration(since startedAt: ContinuousClock.Instant) async {
+        // 下限: 進捗バーが見える最低限の時間は必ずSplashを表示する。
         let elapsedAtMinCheck = ContinuousClock.now - startedAt
         if elapsedAtMinCheck < minimumDisplayDuration {
             try? await Task.sleep(for: minimumDisplayDuration - elapsedAtMinCheck)
         }
-        guard let homeTask else { return }
-        // 上限: 下限を満たした後、/homeの先行取得が完了するか、起動基準点から
-        // maximumDisplayDurationに達するか、どちらか早い方まで待つ。
+        // 上限: 全ステップ(セッション・/home・/entitlements)が終わる(失敗も含む)か、
+        // 起動基準点からmaximumDisplayDurationに達するか、早い方まで待つ。上限に達しても
+        // 先行取得のTask自体はキャンセルしない(HomePrefetchCoordinatorが保持し続け、
+        // HomeViewModel/PlanStoreが後から結果を受け取る)。
         let remaining = maximumDisplayDuration - (ContinuousClock.now - startedAt)
         guard remaining > .zero else { return }
-        await Self.waitForHomeTaskOrTimeout(homeTask: homeTask, timeout: remaining)
-    }
-
-    /// `homeTask`の完了、または`timeout`の経過のどちらか早い方で返る。どちらが
-    /// 先でも`homeTask`自体はキャンセルしない — `HomePrefetchCoordinator`が
-    /// 保持し続け、`HomeViewModel`が後から結果を受け取れるようにするため。
-    /// (`TaskGroup`は全ての子Taskの完了を待ってしまうため使わない — ここでは
-    /// 構造化されていない`Task`を2つ立てて、先に終わった方だけを待つ。)
-    private static func waitForHomeTaskOrTimeout(homeTask: Task<HomeResponse, Error>, timeout: Duration) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let box = ResumeOnceBox(continuation)
-            Task {
-                _ = try? await homeTask.value
-                await box.resume()
-            }
-            Task {
-                try? await Task.sleep(for: timeout)
-                await box.resume()
-            }
-        }
-    }
-}
-
-/// `waitForHomeTaskOrTimeout`の2つの競合するTaskのうち、先に終わった方だけが
-/// continuationを再開できるようにする(2回目のresumeはCheckedContinuationが
-/// トラップするため、actorで排他する)。
-private actor ResumeOnceBox {
-    private var resumed = false
-    private let continuation: CheckedContinuation<Void, Never>
-
-    init(_ continuation: CheckedContinuation<Void, Never>) {
-        self.continuation = continuation
-    }
-
-    func resume() {
-        guard !resumed else { return }
-        resumed = true
-        continuation.resume()
+        await progress.waitUntilFinished(timeout: remaining)
     }
 }

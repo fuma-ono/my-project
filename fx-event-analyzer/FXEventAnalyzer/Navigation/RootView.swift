@@ -6,6 +6,7 @@ struct RootView: View {
     @StateObject private var appState: AppState
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var preferences = AppPreferences.shared
     @ObservedObject private var updateStore = AppUpdateStore.shared
     private let authService: AuthServicing
@@ -26,6 +27,7 @@ struct RootView: View {
                         appState.splashFinished(outcome: outcome)
                     }
                 )
+                .transition(.opacity)
             case .loggedOut(let sessionExpired):
                 LoginView(
                     viewModel: LoginViewModel(authService: authService) { session in
@@ -57,6 +59,7 @@ struct RootView: View {
                 // 文字サイズを変えたら全画面を作り直して新しい大きさで表示する(HQ指示 2026-10-15)。
                 // 作り直すのでホームのタブに戻る。
                 .id(preferences.display.textSize)
+                .transition(.opacity)
                 .task(id: scenePhase) {
                     // 起動時・フォアグラウンド復帰時にローカル通知を予約し直し、
                     // 表示中は通知時刻を過ぎた分をベルの赤バッジに反映する。
@@ -103,6 +106,9 @@ struct RootView: View {
                 }
             }
         }
+        // Splash → Home(など)の切り替えは短いフェード(0.25秒)。「視差効果を減らす」では
+        // アニメーションなしで即時に切り替える。
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: appState.phase)
         // SCR-018の文字サイズ(iOS標準の部品に効く)。
         .dynamicTypeSize(preferences.dynamicTypeSize)
         .preferredColorScheme(.dark) // MVP baseline theme (ui-screens.md 5.0節); see DesignTokens.swift
