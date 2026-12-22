@@ -97,19 +97,19 @@ struct CommunityComposeView: View {
                         .flowGap(44)
                     HStack(spacing: 21 * unit) {
                         Image(systemName: "pencil.line")
-                            .font(.system(size: 34 * unit, weight: .regular))
+                            .font(.system(size: 42 * unit, weight: .regular))
                             .foregroundStyle(CommunityComposePalette.iconBlue)
                             .frame(width: 40 * unit)
                             .accessibilityHidden(true)
                         ZStack(alignment: .leading) {
                             if composer.draftTitle.isEmpty {
-                                FlowText.text(CommunityPostFlowText.composeTitlePlaceholder.text, px: 30)
+                                FlowText.text(CommunityPostFlowText.composeTitlePlaceholder.text, px: 31)
                                     .foregroundStyle(CommunityComposePalette.placeholder)
                                     .lineLimit(1)
                                     .allowsHitTesting(false)
                             }
                             TextField("", text: $composer.draftTitle)
-                                .flowFont(px: 30)
+                                .flowFont(px: 31)
                                 .disabled(isSubmitting)
                                 .accessibilityIdentifier("community.compose.title")
                         }
@@ -126,14 +126,14 @@ struct CommunityComposeView: View {
                     ZStack(alignment: .topLeading) {
                         TextEditor(text: $composer.draftBody)
                             .scrollContentBackground(.hidden)
-                            .flowFont(px: 30)
+                            .flowFont(px: 31)
                             .foregroundStyle(Color.white)
                             .disabled(isSubmitting)
                             .padding(.horizontal, -5)
                             .padding(.vertical, -8)
                             .accessibilityIdentifier("community.compose.body")
                         if composer.draftBody.isEmpty {
-                            FlowText.text(CommunityPostFlowText.composeBodyPlaceholder.text, px: 30)
+                            FlowText.text(CommunityPostFlowText.composeBodyPlaceholder.text, px: 31)
                                 .foregroundStyle(CommunityComposePalette.placeholder)
                                 .lineSpacing(2 * unit)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -141,7 +141,7 @@ struct CommunityComposeView: View {
                                 .allowsHitTesting(false)
                         }
                         Image(systemName: "doc.text")
-                            .font(.system(size: 34 * unit, weight: .regular))
+                            .font(.system(size: 40 * unit, weight: .regular))
                             .foregroundStyle(CommunityComposePalette.iconBlue)
                             .frame(width: 40 * unit)
                             .offset(x: -(106 - 39) * unit, y: 3 * unit)
@@ -191,7 +191,7 @@ struct CommunityComposeView: View {
     private var isSubmitting: Bool { composer.state == .submitting }
 
     private func sectionLabel(_ text: String) -> some View {
-        FlowText.text(text, px: 31)
+        FlowText.text(text, px: 33)
             .foregroundStyle(Color.white)
             .frame(height: 44 * unit)
     }
@@ -200,7 +200,7 @@ struct CommunityComposeView: View {
         HStack(alignment: .lastTextBaseline) {
             sectionLabel(title)
             Spacer()
-            FlowText.text(CommunityFeedText.counter(count: count, max: limit), px: 25)
+            FlowText.text(CommunityFeedText.counter(count: count, max: limit), px: 28)
                 .foregroundStyle(count > limit ? V5P.red : Color.white)
                 .accessibilityIdentifier(id)
         }
@@ -209,9 +209,9 @@ struct CommunityComposeView: View {
 
     /// 注意の枠(見本の黄色の文字と電球)。文言は同意画面の要約の既存の項目。
     private var noticeBox: some View {
-        HStack(spacing: 28 * unit) {
+        HStack(spacing: 24 * unit) {
             Image(systemName: "lightbulb")
-                .font(.system(size: 40 * unit, weight: .regular))
+                .font(.system(size: 46 * unit, weight: .medium))
                 .foregroundStyle(CommunityComposePalette.notice)
                 .frame(width: 40 * unit)
                 .accessibilityHidden(true)
@@ -219,7 +219,7 @@ struct CommunityComposeView: View {
                 .foregroundStyle(CommunityComposePalette.notice)
                 .lineSpacing(1 * unit)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 480 * unit, alignment: .leading)
+                .frame(maxWidth: 462 * unit, alignment: .leading)
             Spacer(minLength: 0)
         }
         .padding(.leading, 39 * unit)
@@ -280,7 +280,7 @@ struct CommunityComposeView: View {
 
     private func chipLabel(_ text: String, selected: Bool, showsArrow: Bool) -> some View {
         HStack(spacing: 14 * unit) {
-            FlowText.text(text, px: 28)
+            FlowText.text(text, px: 29)
                 .foregroundStyle(selected ? Color.white : CommunityComposePalette.chipText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -355,7 +355,7 @@ struct CommunityComposeView: View {
                     .foregroundStyle(CommunityComposePalette.iconCyan)
                     .frame(width: 40 * unit)
                     .accessibilityHidden(true)
-                FlowText.text(value ?? CommunityPostFlowText.tagNone.text, px: 30)
+                FlowText.text(value ?? CommunityPostFlowText.tagNone.text, px: 31)
                     .foregroundStyle(value == nil ? CommunityComposePalette.placeholder : Color.white)
                     .lineLimit(1)
                 Spacer(minLength: 0)

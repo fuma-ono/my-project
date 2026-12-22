@@ -128,7 +128,7 @@ struct CommunityComposeHelpButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "questionmark.circle")
-                .font(.system(size: 40 * k, weight: .regular))
+                .font(.system(size: 44 * k, weight: .medium))
                 .foregroundStyle(CommunityComposePalette.helpIcon)
                 .frame(width: 52 * k, height: 53 * k)
                 .contentShape(Rectangle())
@@ -240,9 +240,9 @@ struct CommunityComposeSubmitButton: View {
                             lineWidth: 3 * k
                         )
                     )
-                    .shadow(color: Color(red: 0, green: 0.55, blue: 1).opacity(0.6), radius: 12 * k)
+                    .shadow(color: Color(red: 0, green: 0.55, blue: 1).opacity(0.75), radius: 20 * k)
             )
-            .opacity(isEnabled || isLoading ? 1 : 0.7)
+            .opacity(isEnabled || isLoading ? 1 : 0.8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -282,7 +282,7 @@ struct CommunityComposeFooterBar: View {
                 .frame(width: 108 * k, height: 6 * k)
                 .offset(y: 125 * k)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, (852 / 5 * 1.5 - 54) * k)
+                .padding(.leading, (262 - 54) * k)
         }
         .frame(width: width, height: Self.heightPx * k, alignment: .top)
         .allowsHitTesting(false)

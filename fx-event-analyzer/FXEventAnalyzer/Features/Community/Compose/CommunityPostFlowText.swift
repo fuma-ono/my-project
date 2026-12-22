@@ -50,8 +50,8 @@ enum CommunityPostFlowText {
     static let titlePlaceholder = CommunityDraftText(text: "タイトル(40 文字まで)", gate: .ungated)
     static let bodyPlaceholder = CommunityDraftText(text: "あなたの分析を書いてください(400 文字まで)", gate: .ungated)
     static let tagsHeading = CommunityDraftText(text: "タグ(任意)", gate: .ungated)
-    static let pairLabel = CommunityDraftText(text: "通貨ペア(任意)", gate: .ungated)
-    static let eventLabel = CommunityDraftText(text: "イベント(任意)", gate: .ungated)
+    static let pairLabel = CommunityDraftText(text: "通貨ペア (任意)", gate: .ungated)
+    static let eventLabel = CommunityDraftText(text: "イベント (任意)", gate: .ungated)
     static let tagNone = CommunityDraftText(text: "選択しない", gate: .ungated)
     /// 作成画面(新デザイン)の入力欄の案内。編集画面は従来の `titlePlaceholder` / `bodyPlaceholder` のまま。
     static let composeTitlePlaceholder = CommunityDraftText(text: "タイトルを入力してください", gate: .ungated)

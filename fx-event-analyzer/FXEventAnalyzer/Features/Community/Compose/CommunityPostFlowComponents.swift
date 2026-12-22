@@ -203,9 +203,8 @@ struct CommunityFlowChrome<Content: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let k = proxy.size.width / 852
-            let footerReserve = composeStyle ? max(0, CommunityComposeFooterBar.heightPx * k - proxy.safeAreaInsets.bottom) : 0
             VStack(spacing: 0) {
-                Color.clear.frame(height: (composeStyle ? 116 : 118) * k)
+                Color.clear.frame(height: (composeStyle ? 113 : 118) * k)
                 ZStack {
                     NotoText.text(title, size: 43.59 * k)
                         .foregroundStyle(Color.white)
@@ -244,7 +243,7 @@ struct CommunityFlowChrome<Content: View>: View {
                 .frame(height: (composeStyle ? 62 : 63) * k)
                 .opacity(dimmed ? 0.4 : 1)
                 if composeStyle {
-                    Color.clear.frame(height: 27.5 * k)
+                    Color.clear.frame(height: 30.5 * k)
                     LinearGradient(
                         colors: [CommunityPalette.hex(0x0A4292), CommunityPalette.hex(0x0996FF), CommunityPalette.hex(0x094AA4)],
                         startPoint: .leading, endPoint: .trailing
@@ -255,18 +254,12 @@ struct CommunityFlowChrome<Content: View>: View {
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if composeStyle {
-                    Color.clear.frame(height: footerReserve)
+                    // 下のタブバー(操作できない飾り)。ホームインジケーターの領域まで含めて画面の下端に置く。
+                    CommunityComposeFooterBar(width: proxy.size.width)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
             .environment(\.flowUnit, k)
-            .overlay {
-                if composeStyle {
-                    CommunityComposeFooterBar(width: proxy.size.width)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .ignoresSafeArea(.container, edges: .bottom)
-                }
-            }
             .sheet(isPresented: $showsHelp) {
                 CommunityComposeHelpSheet()
             }
@@ -286,6 +279,6 @@ struct CommunityFlowChrome<Content: View>: View {
             }
             .ignoresSafeArea()
         )
-        .ignoresSafeArea(.container, edges: .top)
+        .ignoresSafeArea(.container, edges: composeStyle ? [.top, .bottom] : [.top])
     }
 }
