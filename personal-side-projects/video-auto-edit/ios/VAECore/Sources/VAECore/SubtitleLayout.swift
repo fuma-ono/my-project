@@ -87,7 +87,13 @@ public struct SubtitleLayout {
         measure(t) <= maxWidth && (maxLineChars == nil || Self.stripTrailing(t).count <= maxLineChars!)
     }
 
-    func fits2(_ t: String) -> Bool { splitLines(t) != nil }
+    /// 表示単位 t が 2 行に収まるか(Python の subtitles.unit_fits、Q-34)。単位の終わりの「、。,，」は消してから表示するので、
+    /// 消した後の文字で測る。「？」「！」と、1 行目の終わり・行の途中に残る「、」は表示するので幅に数える
+    public func unitFits(_ t: String) -> Bool { splitLines(Self.stripTrailing(t)) != nil }
+
+    func unitFits(_ t: String, fallback: Bool) -> Bool { splitLines(Self.stripTrailing(t), fallback: fallback) != nil }
+
+    func fits2(_ t: String) -> Bool { unitFits(t) }
 
     static func isHiragana(_ c: Character) -> Bool {
         guard let u = c.unicodeScalars.first?.value else { return false }
@@ -367,13 +373,15 @@ public struct SubtitleLayout {
     /// 文を、2 行に収まる表示単位に分ける(動的計画法、後ろから)。
     /// 優先: 表示回数が少ない > 読点の直後以外で分ける回数が少ない > 最も長い単位の文字数 + 分けた位置の重みの和 が小さい(Q-33)。
     /// `unit_like_comma` の組(句読点の無い言い終わり「〜ました/」)の位置は読点の直後と同じに数える(回数に数えず重みも 0)。
+    /// 「2 行に収まるか」は終わりの「、。」を消した後の、表示する文字で見る(`unitFits`、Q-34)。
     /// まず Python と同じ候補・同じ「2 行に収まるか」で分け、分け方が無いときだけ予備の任意の位置も使う(Swift だけ。Python はそのまま 1 つの表示で、はみ出しとして記録)
     public func splitUnits(_ text: String) -> [String] {
         splitUnits(text, fallback: false) ?? splitUnits(text, fallback: true) ?? [text]
     }
 
     func splitUnits(_ text: String, fallback: Bool) -> [String]? {
-        if splitLines(text, fallback: fallback) != nil { return [text] }
+        // 2 行に収まるかは、表示する文字(終わりの「、。」を消した後)で見る(Q-34)
+        if unitFits(text, fallback: fallback) { return [text] }
         let a = Array(text)
         let n = a.count
         let likeComma = rules.breakPenalty.unitLikeComma
@@ -386,7 +394,7 @@ public struct SubtitleLayout {
             for j in pts where j > i {
                 guard let rest = best[j] else { continue }
                 let piece = TextUtil.sub(a, i, j)
-                guard splitLines(piece, fallback: fallback) != nil else { continue }
+                guard unitFits(piece, fallback: fallback) else { continue }
                 let (comma, pen) = br[j] ?? (true, 0)
                 let free = j == n || comma
                 let cand = (c: rest.c + 1, nc: rest.nc + (free ? 0 : 1), mx: max(rest.mx, j - i), pw: rest.pw + (free ? 0 : pen),
