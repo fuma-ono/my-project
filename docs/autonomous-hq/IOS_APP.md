@@ -1,6 +1,6 @@
 # iOS アプリ「ツムギ - AI動画まとめ」(マイルストーン4 完了)
 
-最終更新: 2026-12-20(iOS エンジニア担当。字幕の改行の位置の好み Q-33 を移植。2026-12-19: 字幕の改行の Q-32 をエンジンと同じ規則ファイルで移植。TestFlight を main なしで動かせるように変更。マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
+最終更新: 2026-12-22(エンジン担当。字幕の幅の測り方 Q-34 を移植。2026-12-20: 字幕の改行の位置の好み Q-33 を移植。2026-12-19: 字幕の改行の Q-32 をエンジンと同じ規則ファイルで移植。TestFlight を main なしで動かせるように変更。マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
 
 - **アプリ名(オーナー承認 2026-12-19「全部OK」)**: App Store の名前「ツムギ - AI動画まとめ」、ホーム画面の名前「ツムギ」(`CFBundleDisplayName`・`CFBundleName`)。バンドル ID は `jp.fuma.vae.aivideoedit` のまま。中の名前(`PRODUCT_NAME` = 実行ファイル・モジュール・スキーム・CI のパス)は利用者に見えないので `AIVideoEdit` のまま
 - **v1 は無料・アプリ内課金なし・日本のみ**(同じ承認)。アプリに StoreKit は無く、有料版・Pro を思わせる言葉も無い(テストで確認)。「このアプリについて」に「すべての機能を無料で使えます(アプリ内課金はありません)」と出す。配信国(日本のみ)と価格(無料)は App Store Connect で設定する(アプリのコードには無い)
@@ -69,6 +69,7 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - Q-30: 句読点の無い頭の「はい」「じゃあ」を出さない(後ろが漢字か「きょう・こちら・では」など話の始まりのとき、語の境目が合うときだけ。「はいる」「はいたつ」は残す)
 - Q-32(2026-12-19 移植): ひらがなの語の中で改行しない(下の「字幕の改行の規則ファイル」)
 - Q-33(2026-12-20 移植): 文節の境目が少ないとき(ひらがなだけの長い文)の改行の位置の好みと重み(下の「字幕の改行の位置の好み」)
+- Q-34(2026-12-22 移植): 2 行に収まるかを、表示する文字で測る(下の「字幕の幅の測り方」)
 - Q-31: 頭の「えと」は言い淀みのとき(句読点・0.1 秒以上の間・伸ばし・「えっと/ええと/えーと」の書き方・すぐ後ろが漢字)だけ外す。「次も言い淀み」だけが理由の削除は、次も削除のときだけ(「えとうさん」が欠けない)。1 語の中の数をすべて直す。「十二分に」「十八番」・分数(「二十分の一」)は数にしない(時刻の続きなら数)。日付・時刻の 1 文字の数を揃える(「3月3日」「9時から10時」「1時間」「3分後」。「一時的」「十分です」「一月に」は残す)。「はい、チーズ」「はい、ポーズ」の「はい」と、指示語の「あれ、」を残す。時計が初期値(2000 年より前)の creationdate は使わない
 - 撮影日の時間帯: iPhone の creationdate(撮った場所の時刻と時差)を優先し、無ければ creation_time(UTC)を**この端末の時間帯**の日付にする(Python 版は既定 Asia/Tokyo。端末のアプリでは端末の時間帯が利用者の時間帯)。日本の 0〜9 時の撮影が前の日にならないことと、ロサンゼルスで撮った動画がその土地の日付になることをテストで確認
 
@@ -88,6 +89,13 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - **Python との違い(Q-33 で変えたこと)**: 前は Swift だけ、候補と候補の間が 1 行に収まらない所に**いつも**任意の位置を足していた。Q-33 で候補が増えると、この任意の位置(重み 6)で 1 回の表示に収めるほうが、Python の 2 回の表示より「表示の回数が少ない」で勝つことがあった(「くるまのなかでうたをうたい / ながら…」。Python は「くるまのなかでうたを | うたいながらやまの / ほうまで…」)。**仕様に合わせ、任意の位置は予備にした**: `splitUnits` はまず Python と同じ候補・同じ「2 行に収まるか」で分け、分け方が無いときだけ予備(`rankedBreaks(fallback: true)`)を使う。`splitLines` も同じ(Python と同じ候補で収まらないときだけ予備)。短い表示を隣とまとめるときは Python と同じ候補だけで見る。Python は分け方が無いとき 1 つの表示のまま(はみ出し)にするが、Swift は予備で収める(端末の文節はひらがなだけの文に境目が無いので)
 - 残る違い: 候補が 1 つも無いとき、Python は幅に関係なく任意の位置を足すが、Swift は 1 行に収まる文には足さない(分ける必要が無いので結果の行は同じ。`allowedBreaks` の一覧だけが違う)。予備の任意の位置の読点の判定は Python の任意の位置と同じ(前は常に「読点の後でない」)
 - 速さ: `rankedBreaks` は 1 回の呼び出しの中で位置ごとの好みを覚える(同じ位置を 2 回調べない)。表示の分け方は Python と同じく部分ごとに `rankedBreaks` をし直す。CI の `LinebreakRulesTests`・`PreferredBreaksTests` は 0.1 秒未満。**実機での字幕の作成時間は未測定**
+
+### 字幕の幅の測り方(Q-34、2026-12-22)
+
+- 前は、表示単位(`splitUnits`)を選ぶときの「2 行に収まるか」を、単位の終わりの「。」「、」を付けたまま測っていた。表示ではこの句読点を消す(`stripTrailing`)ので、2 行目がちょうど幅いっぱいの文が 2 回の表示に分かれていた(エンジンと同じ誤り。QUALITY_REPORT の Q-34)
+- 移植した処理(`SubtitleLayout`、ENGINE_PORTING_SPEC.md §9): `unitFits(t)` = `stripTrailing(t)` を `splitLines` で 2 行に収められるか。`splitUnits` の文全体の判定と動的計画法の中の判定をこれにした(Python と同じ候補のとき・予備の任意の位置のときの両方)。「？」「！」と、1 行目の終わり・行の途中に残る「、」は表示するので幅に数える。1 行の文字数の上限の数え方(行の終わりの句読点は数えない)と、字幕を直す画面(`SubtitleEdits`、利用者の文言をそのまま表示)は変えていない
+- テスト(`SubtitleWidthTests` 4 件、作った文のみ): Python の `test_q34_*` 4 件と同じ入力・同じ答え(幅は 1 文字 = 10、文字数の上限なし、端末の文節)
+- 端末での効果の見込み(エンジン側で端末の文節を模した比較、作った文 112 文 × 4 つの画面の設定): 出る字幕が変化 22、良 20・同程度 2・悪 0。大半は 1 行ずつの 2 回の表示が 1 回の 2 行になるもの
 
 ## マイルストーン4で足したこと(2026-12-18)
 
@@ -194,6 +202,7 @@ xcodebuild -project AIVideoEdit.xcodeproj -scheme AIVideoEdit \
 - CI の Xcode: **26.3 に固定**(17C529)、iOS シミュレーター SDK 26.2。XcodeGen は **2.49.1 に固定**(公式リリースの xcodegen.zip、SHA-256 を照合。取れないときだけ Homebrew にし、版が違えば止める)
 - 実機向けのビルド: `-destination 'generic/platform=iOS'`・`CODE_SIGNING_ALLOWED=NO` でビルドだけ(署名なし。テストはシミュレーター)
 - 並行処理の検査: `SWIFT_STRICT_CONCURRENCY=complete`(Swift 5 のモードなので警告)。CI の「Concurrency warnings」で一覧を出す
+- **Q-34 の移植の結果**(2026-12-22): コミット 96b8d04、run https://github.com/fuma-ono/my-project/actions/runs/51002570326 (push)、すべて成功(エンジンの `video-auto-edit-ci` も push 51002570365 で成功)。CI のログで確認: VAECore `swift test` **92 件実行、うち 1 件スキップ、失敗 0**(88 件 + `SubtitleWidthTests` 4 件。スキップは前と同じ `testBundledRulesMatchEngineFileWhenPresent`)。App `** BUILD SUCCEEDED **`・`** TEST SUCCEEDED **`、**39 件実行・2 件スキップ(前と同じ 2 件: 特徴量・日本語の端末内音声認識)・失敗 0**(約 1293 秒)。実機向けのビルド `** BUILD SUCCEEDED **`。スクリーンショットのジョブも成功。アプリ本体の警告は前と同じ `usesCPUOnly` の非推奨 3 か所だけ
 - **Q-33 の移植の結果**(2026-12-20): コミット 5ba7104、run https://github.com/fuma-ono/my-project/actions/runs/50617950450 (push)と https://github.com/fuma-ono/my-project/actions/runs/50617958601 (PR)、どちらもすべて成功(エンジンの `video-auto-edit-ci` も push 50617950420・PR 50617958555 とも成功)。CI のログで確認: VAECore `swift test` **88 件実行、うち 1 件スキップ、失敗 0**(80 件 + `PreferredBreaksTests` 8 件。スキップは前と同じ `testBundledRulesMatchEngineFileWhenPresent`)。App `** BUILD SUCCEEDED **`・`** TEST SUCCEEDED **`、**39 件実行・2 件スキップ(前と同じ 2 件)・失敗 0**(push 約 1314 秒・PR 約 1202 秒)。実機向けのビルド `** BUILD SUCCEEDED **`。push の run のスクリーンショットのジョブも成功。アプリ本体の警告は前と同じ `usesCPUOnly` の非推奨 3 か所だけ
 - **Q-32 の移植の結果**(2026-12-19): コミット 52f24d2、run https://github.com/fuma-ono/my-project/actions/runs/50451251313 (push)と https://github.com/fuma-ono/my-project/actions/runs/50451255033 (PR)、どちらもすべて成功。CI のログで確認: VAECore `swift test` **80 件実行、うち 1 件スキップ、失敗 0**(72 件 + `LinebreakRulesTests` 8 件。スキップはエンジンの規則ファイルがこのブランチにまだ無いための `testBundledRulesMatchEngineFileWhenPresent`)。App `** BUILD SUCCEEDED **`・`** TEST SUCCEEDED **`、39 件実行・2 件スキップ(前と同じ 2 件)・失敗 0。実機向けのビルド `** BUILD SUCCEEDED **`。push の run のスクリーンショットのジョブも成功
 - **マイルストーン4の結果**: コミット be8828c、run https://github.com/fuma-ono/my-project/actions/runs/50422233474 (push)と https://github.com/fuma-ono/my-project/actions/runs/50422240044 (PR)、どちらもすべて成功。CI のログで確認:
