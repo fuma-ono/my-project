@@ -131,6 +131,8 @@ struct CommunityFeedRootView: View {
                 onPosted: { _ in feedReloadToken += 1 },
                 onFinished: { _ in showPostFlow = false }
             )
+            // 表示名の手順ではフィードが暗く透けて見える(各手順は自前の背景を塗る)。
+            .presentationBackground(.clear)
         }
     }
 

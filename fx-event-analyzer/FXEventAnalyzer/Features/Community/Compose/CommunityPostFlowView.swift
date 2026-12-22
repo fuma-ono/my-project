@@ -39,6 +39,7 @@ struct CommunityPostFlowView: View {
             title: Self.headerTitle(predictionsEnabled: options.predictionsEnabled),
             isBackEnabled: !flow.isWorking,
             dimmed: flow.step == .consent || flow.step == .displayName,
+            transparentBackdrop: flow.step == .displayName,
             onBack: { onFinished(.cancelled) }
         ) {
             stepContent
