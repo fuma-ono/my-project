@@ -178,7 +178,7 @@ struct PriceBandRootView: View {
                 let selected = timeframe == viewModel.selectedTimeframe
                 NotoText.text(timeframe.label, size: 7.5)
                     .foregroundStyle(selected ? Color.white : SettingsCardStyle.subtitleColor)
-                    .frame(width: 28)
+                    .frame(width: 40)
                     .padding(.vertical, 3)
                     .background(
                         RoundedRectangle(cornerRadius: 7)
@@ -391,11 +391,7 @@ struct PriceBandRootView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("priceBandPointText")
             }
-            NotoText.text(PriceBandText.disclaimer, size: 6)
-                .foregroundStyle(SettingsCardStyle.subtitleColor)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("priceBandDisclaimer")
+            // 2026-12-22 オーナー指示: 「これは過去の値動きの傾向であり…」の注記は画面に出さない(文言 PriceBandText.disclaimer は残す)。
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
