@@ -130,8 +130,12 @@ final class ScreenPreviewRenderTests: XCTestCase {
         try renderSplash(name: "splash-progress-0", steps: [])
     }
 
-    func testRenderSplashProgress60() throws {
-        try renderSplash(name: "splash-progress-60", steps: [.session, .home])
+    func testRenderSplashProgress50() throws {
+        try renderSplash(name: "splash-progress-50", steps: [.session, .home])
+    }
+
+    func testRenderSplashProgress75() throws {
+        try renderSplash(name: "splash-progress-75", steps: [.session, .home, .entitlements])
     }
 
     func testRenderSplashWakingServer() throws {

@@ -49,6 +49,7 @@ final class SplashViewModel: ObservableObject {
     private let minimumDisplayDuration: Duration
     private let maximumDisplayDuration: Duration
     private let prefetchCoordinator: HomePrefetchCoordinator
+    private let favoritesStore: FavoritesStore
     private var hasStarted = false
 
     /// `minimumDisplayDuration`はSplashを少なくともこれだけ表示してから成功時に
@@ -74,6 +75,7 @@ final class SplashViewModel: ObservableObject {
         maximumDisplayDuration: Duration = .seconds(60),
         prefetchCoordinator: HomePrefetchCoordinator = .shared,
         progress: LaunchProgress? = nil,
+        favoritesStore: FavoritesStore = .shared,
         onFinished: @escaping (SplashOutcome) -> Void
     ) {
         self.authService = authService
@@ -81,6 +83,7 @@ final class SplashViewModel: ObservableObject {
         self.minimumDisplayDuration = minimumDisplayDuration
         self.maximumDisplayDuration = maximumDisplayDuration
         self.prefetchCoordinator = prefetchCoordinator
+        self.favoritesStore = favoritesStore
         self.progress = progress ?? LaunchProgress()
         self.onFinished = onFinished
     }
@@ -158,6 +161,7 @@ final class SplashViewModel: ObservableObject {
                 } else {
                     progress.finish(.entitlements)
                 }
+                observeFavorites(after: homeTask, userID: session.userID)
             } else {
                 progress.skipRemaining()
             }
@@ -178,13 +182,33 @@ final class SplashViewModel: ObservableObject {
         onFinished(outcome)
     }
 
+    /// 4つ目のステップ。`/home`が成功し、お気に入りがあるときだけ、その取得(最大3件)を
+    /// 先行して始めて完了を数える。`/home`の失敗・お気に入り無しは通信せず即座に済み。
+    private func observeFavorites(after homeTask: Task<HomeResponse, Error>, userID: UUID) {
+        let progress = progress
+        let coordinator = prefetchCoordinator
+        let apiClient = apiClient
+        let store = favoritesStore
+        Task {
+            guard (try? await homeTask.value) != nil else {
+                progress.finish(.favorites)
+                return
+            }
+            let entries = Array(store.entries.prefix(3))
+            if !entries.isEmpty, let task = coordinator.startFavorites(for: userID, entries: entries, apiClient: apiClient) {
+                _ = await task.value
+            }
+            progress.finish(.favorites)
+        }
+    }
+
     private func waitForDisplayDuration(since startedAt: ContinuousClock.Instant) async {
         // 下限: 進捗バーが見える最低限の時間は必ずSplashを表示する。
         let elapsedAtMinCheck = ContinuousClock.now - startedAt
         if elapsedAtMinCheck < minimumDisplayDuration {
             try? await Task.sleep(for: minimumDisplayDuration - elapsedAtMinCheck)
         }
-        // 上限: 全ステップ(セッション・/home・/entitlements)が終わる(失敗も含む)か、
+        // 上限: 全ステップ(セッション・/home・/entitlements・お気に入り)が終わる(失敗も含む)か、
         // 起動基準点からmaximumDisplayDurationに達するか、早い方まで待つ。上限に達しても
         // 先行取得のTask自体はキャンセルしない(HomePrefetchCoordinatorが保持し続け、
         // HomeViewModel/PlanStoreが後から結果を受け取る)。

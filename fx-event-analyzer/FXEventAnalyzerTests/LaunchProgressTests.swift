@@ -12,14 +12,16 @@ final class LaunchProgressTests: XCTestCase {
 
     func testStartsAtZeroAndCountsEqualWeightSteps() {
         let progress = LaunchProgress(sleep: Self.neverSleep)
-        XCTAssertEqual(progress.totalSteps, 3)
+        XCTAssertEqual(progress.totalSteps, 4)
         XCTAssertEqual(progress.fraction, 0)
         progress.finish(.session)
-        XCTAssertEqual(progress.fraction, 1.0 / 3.0, accuracy: 0.0001)
+        XCTAssertEqual(progress.fraction, 0.25, accuracy: 0.0001)
         progress.finish(.home)
-        XCTAssertEqual(progress.fraction, 2.0 / 3.0, accuracy: 0.0001)
-        XCTAssertFalse(progress.isFinished)
+        XCTAssertEqual(progress.fraction, 0.5, accuracy: 0.0001)
         progress.finish(.entitlements)
+        XCTAssertEqual(progress.fraction, 0.75, accuracy: 0.0001)
+        XCTAssertFalse(progress.isFinished)
+        progress.finish(.favorites)
         XCTAssertEqual(progress.fraction, 1)
         XCTAssertEqual(progress.percent, 100)
         XCTAssertTrue(progress.isFinished)
@@ -28,7 +30,7 @@ final class LaunchProgressTests: XCTestCase {
     func testNeverGoesBackwardsAndDuplicateFinishIsIgnored() {
         let progress = LaunchProgress(sleep: Self.neverSleep)
         var last = 0.0
-        for step in [LaunchProgress.Step.home, .home, .session, .home, .session, .entitlements, .entitlements] {
+        for step in [LaunchProgress.Step.home, .home, .session, .home, .session, .entitlements, .entitlements, .favorites, .favorites] {
             progress.finish(step)
             XCTAssertGreaterThanOrEqual(progress.fraction, last)
             last = progress.fraction
@@ -40,6 +42,7 @@ final class LaunchProgressTests: XCTestCase {
         let progress = LaunchProgress(sleep: Self.neverSleep)
         progress.finish(.session)
         progress.finish(.home)
+        progress.finish(.entitlements)
         XCTAssertLessThan(progress.fraction, 1)
         XCTAssertLessThan(progress.percent, 100)
     }
@@ -51,6 +54,7 @@ final class LaunchProgressTests: XCTestCase {
         let succeeding = Task<Int, Error> { 1 }
         progress.observe(.home, task: failing)
         progress.observe(.entitlements, task: succeeding)
+        progress.finish(.favorites)
         await progress.waitUntilFinished(timeout: .seconds(100_000))
         XCTAssertTrue(progress.isFinished)
         XCTAssertEqual(progress.failedSteps, [.home])
@@ -102,8 +106,11 @@ final class LaunchProgressTests: XCTestCase {
         let progress = LaunchProgress(sleep: Self.neverSleep)
         XCTAssertEqual(progress.statusText, "サーバーに接続しています…")
         progress.finish(.session)
-        XCTAssertEqual(progress.statusText, "データを取得しています… 1/3")
+        XCTAssertEqual(progress.statusText, "データを取得しています… 1/4")
         progress.finish(.home)
-        XCTAssertEqual(progress.statusText, "データを取得しています… 2/3")
+        XCTAssertEqual(progress.statusText, "データを取得しています… 2/4")
+        progress.finish(.entitlements)
+        progress.finish(.favorites)
+        XCTAssertEqual(progress.statusText, "データを取得しています… 4/4")
     }
 }

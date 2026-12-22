@@ -8,6 +8,7 @@ import Foundation
 /// - `.session`: 認証セッションの復元
 /// - `.home`: `/home`の先行取得(`HomePrefetchCoordinator`)
 /// - `.entitlements`: `/entitlements`の先行取得(同上)
+/// - `.favorites`: お気に入り(最大3件)の個別取得(`/home`の後)
 ///
 /// 失敗したステップも「終わった」として数える(失敗しても残りを進め、Home側の既存の
 /// エラー表示・リトライに委ねる)。進捗は単調増加で、全ステップが終わったときだけ100%。
@@ -18,6 +19,9 @@ final class LaunchProgress: ObservableObject {
         case session
         case home
         case entitlements
+        /// Home「お気に入り」(先頭3件)の取得。`/home`が成功し、お気に入りがあるときだけ通信する
+        /// (無い・`/home`が失敗したときは即座に済み)。
+        case favorites
     }
 
     enum Status: Equatable {

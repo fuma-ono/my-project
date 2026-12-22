@@ -279,6 +279,54 @@ final class SplashViewModelTests: XCTestCase {
         XCTAssertEqual(finishedOutcome, .authenticated(session), "a failed prefetch must still route to Home as usual")
     }
 
+    // MARK: - 進捗(お気に入りステップ)
+
+    private func finishedProgress(home: MockAPIClient.MockResult, favorites: [FavoritesStore.Entry]) async -> (LaunchProgress, MockAPIClient) {
+        let suite = "SplashFav-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = FavoritesStore(userDefaults: defaults)
+        for entry in favorites { store.toggle(entry.type, id: entry.id) }
+        let auth = MockAuthService()
+        auth.sessionResult = .success(UserSession(userID: UUID(), accessToken: "t", expiresAt: Date().addingTimeInterval(3600)))
+        let api = MockAPIClient()
+        api.results["home"] = home
+        api.results["entitlements"] = .success(EntitlementsResponse(features: [], plan: .pro, limits: nil))
+        let progress = LaunchProgress()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let viewModel = SplashViewModel(
+                authService: auth, apiClient: api, minimumDisplayDuration: .zero,
+                prefetchCoordinator: HomePrefetchCoordinator(), progress: progress, favoritesStore: store
+            ) { _ in continuation.resume() }
+            viewModel.start()
+        }
+        return (progress, api)
+    }
+
+    func testProgressCountsFavoritesStepAndFetchesFavorites() async {
+        let ok = MockAPIClient.MockResult.success(HomeResponse(date: "2026-11-05", timezone: "UTC", events: [], majorFx: []))
+        let (progress, api) = await finishedProgress(home: ok, favorites: [FavoritesStore.Entry(type: .event, id: "e1")])
+        XCTAssertTrue(progress.isFinished)
+        XCTAssertEqual(progress.totalSteps, 4)
+        XCTAssertTrue(api.requestedPaths.contains("events/e1"), "favorites are fetched during Splash")
+    }
+
+    func testFavoritesStepIsInstantWhenThereAreNoFavorites() async {
+        let ok = MockAPIClient.MockResult.success(HomeResponse(date: "2026-11-05", timezone: "UTC", events: [], majorFx: []))
+        let (progress, api) = await finishedProgress(home: ok, favorites: [])
+        XCTAssertTrue(progress.isFinished)
+        XCTAssertFalse(api.requestedPaths.contains { $0.hasPrefix("events/") || $0.hasPrefix("indicators/") })
+    }
+
+    func testFavoritesStepSkippedWhenHomeFailed() async {
+        let (progress, api) = await finishedProgress(
+            home: .failure(APIError.transport("boom")), favorites: [FavoritesStore.Entry(type: .event, id: "e1")]
+        )
+        XCTAssertTrue(progress.isFinished)
+        XCTAssertEqual(progress.failedSteps, [.home])
+        XCTAssertFalse(api.requestedPaths.contains("events/e1"))
+    }
+
     // MARK: - Helper
 
     private func outcome(

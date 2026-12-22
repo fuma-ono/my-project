@@ -36,6 +36,49 @@ final class HomeViewModelTests: XCTestCase {
         }
     }
 
+    // MARK: - 先行取得の同期消費(スピナーを挟まない)
+
+    func testFinishedPrefetchIsAppliedSynchronouslyInInitWithoutLoadingOrRefetch() async {
+        let suite = "HomeViewModelTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let userID = UUID()
+        let event = Self.makeEvent(id: "evt_1", status: .scheduled)
+        let api = MockAPIClient()
+        api.results["home"] = .success(HomeResponse(date: "2026-11-05", timezone: "UTC", events: [event], majorFx: []))
+        let coordinator = HomePrefetchCoordinator()
+        let task = coordinator.start(userID: userID, apiClient: api)
+        _ = try? await task.value
+
+        let viewModel = HomeViewModel(
+            apiClient: api,
+            favoritesStore: FavoritesStore(userDefaults: defaults),
+            userID: userID,
+            cacheStore: HomeCacheStore(defaults: defaults),
+            prefetchCoordinator: coordinator
+        )
+
+        XCTAssertEqual(viewModel.state, .loaded(events: [event], majorFx: []), "no .loading frame when the prefetch is ready")
+        XCTAssertNil(viewModel.refreshNotice)
+        viewModel.load()
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(api.requestedPaths.filter { $0 == "home" }.count, 1, "the first load() must not refetch /home")
+    }
+
+    func testUnfinishedOrMissingPrefetchStartsLoading() {
+        let suite = "HomeViewModelTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let viewModel = HomeViewModel(
+            apiClient: MockAPIClient(),
+            favoritesStore: FavoritesStore(userDefaults: defaults),
+            userID: UUID(),
+            cacheStore: HomeCacheStore(defaults: defaults),
+            prefetchCoordinator: HomePrefetchCoordinator()
+        )
+        XCTAssertEqual(viewModel.state, .loading)
+    }
+
     // MARK: - Fixtures
 
     private static func makeEvent(id: String, status: EventStatus) -> HomeEventSummary {

@@ -32,6 +32,13 @@ final class HomePrefetchCoordinator {
         let entitlementsTask: Task<EntitlementsResponse, Error>
         var homeConsumed = false
         var entitlementsConsumed = false
+        /// `/home`が成功して終わっていれば、その結果(Homeが初回表示で同期的に受け取る用)。
+        var homeResponse: HomeResponse?
+        /// お気に入り(先頭3件)の先行取得。`/home`が成功し、お気に入りがあるときだけ始まる。
+        var favoritesEntries: [FavoritesStore.Entry]?
+        var favoritesTask: Task<[HomeFavoriteItem], Never>?
+        var favoritesResult: [HomeFavoriteItem]?
+        var favoritesConsumed = false
     }
 
     private var prefetch: Prefetch?
@@ -61,7 +68,11 @@ final class HomePrefetchCoordinator {
             // この時点で呼ぶ — `HomeViewModel`側が後から消費したときに呼び直すと、
             // 通信開始時刻がSplash中の実際の時点ではなく消費時点にずれてしまう。
             await DiagnosticsStore.shared.beginHomeRequest()
-            return try await apiClient.send(endpoint)
+            let response: HomeResponse = try await apiClient.send(endpoint)
+            // このTaskはMainActorで動く(`start`がMainActor)。完了を観測する側(Splashの進捗)
+            // より先に結果を置くので、進捗が終わった時点でHomeは同期的に結果を読める。
+            self.recordHome(response, userID: userID)
+            return response
         }
         let entitlementsTask = Task<EntitlementsResponse, Error> {
             try await EntitlementsService(apiClient: apiClient).fetchEntitlements(timezone: TimeZone.current.identifier)
@@ -95,6 +106,65 @@ final class HomePrefetchCoordinator {
         current.entitlementsConsumed = true
         prefetch = current
         return current.entitlementsTask
+    }
+
+    /// `/home`の先行取得が**成功して既に終わっている**ときだけ、その結果を同期的に返して
+    /// 消費済みにする(Homeが初回表示でスピナーを挟まないため)。未完了・失敗・消費済み・
+    /// 別ユーザーなら、消費せずに`nil`(呼び出し元は`consumeHome`の非同期経路へ)。日付・
+    /// タイムゾーンが違えば、`consumeHome`と同じく消費済みにして`nil`。
+    func consumeFinishedHome(for userID: UUID, date: String, timezone: String) -> HomeResponse? {
+        guard var current = prefetch, current.userID == userID, !current.homeConsumed,
+              let response = current.homeResponse else { return nil }
+        current.homeConsumed = true
+        prefetch = current
+        guard current.homeDate == date, current.homeTimezone == timezone else { return nil }
+        return response
+    }
+
+    /// Splashの進捗の4つ目のステップ: お気に入り(`entries`、先頭3件まで)を先行して取得する。
+    /// 同じユーザー・同じ`entries`で開始済みなら既存のTaskを返す(`retry()`に対する冪等性)。
+    /// 結果は完了時に保持し、`consumeFinishedFavorites`で一度だけ同期的に渡せる。
+    /// 先行取得が無い(`start`前・別ユーザー)ときは`nil`。
+    @discardableResult
+    func startFavorites(
+        for userID: UUID, entries: [FavoritesStore.Entry], apiClient: APIClient
+    ) -> Task<[HomeFavoriteItem], Never>? {
+        guard var current = prefetch, current.userID == userID else { return nil }
+        let target = Array(entries.prefix(3))
+        if let task = current.favoritesTask, current.favoritesEntries == target { return task }
+        let task = Task<[HomeFavoriteItem], Never> {
+            let items = await FavoriteItemLoader(apiClient: apiClient).load(target)
+            self.recordFavorites(items, entries: target, userID: userID)
+            return items
+        }
+        current.favoritesEntries = target
+        current.favoritesTask = task
+        current.favoritesResult = nil
+        current.favoritesConsumed = false
+        prefetch = current
+        return task
+    }
+
+    /// お気に入りの先行取得が終わっていて、`entries`(先頭3件)が取得時と同じときだけ、
+    /// 結果を同期的に返して消費済みにする。それ以外は`nil`(Homeは自分で取得する)。
+    func consumeFinishedFavorites(for userID: UUID, entries: [FavoritesStore.Entry]) -> [HomeFavoriteItem]? {
+        guard var current = prefetch, current.userID == userID, !current.favoritesConsumed,
+              let items = current.favoritesResult, current.favoritesEntries == Array(entries.prefix(3)) else { return nil }
+        current.favoritesConsumed = true
+        prefetch = current
+        return items
+    }
+
+    private func recordHome(_ response: HomeResponse, userID: UUID) {
+        guard var current = prefetch, current.userID == userID else { return }
+        current.homeResponse = response
+        prefetch = current
+    }
+
+    private func recordFavorites(_ items: [HomeFavoriteItem], entries: [FavoritesStore.Entry], userID: UUID) {
+        guard var current = prefetch, current.userID == userID, current.favoritesEntries == entries else { return }
+        current.favoritesResult = items
+        prefetch = current
     }
 
     /// 進捗表示用: `/entitlements`の先行取得Taskを、消費せずに(完了の観測だけのために)返す。

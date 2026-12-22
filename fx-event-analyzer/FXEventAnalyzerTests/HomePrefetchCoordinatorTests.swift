@@ -167,6 +167,64 @@ final class HomePrefetchCoordinatorTests: XCTestCase {
         XCTAssertNotNil(coordinator.consumeEntitlements(for: userA))
     }
 
+    // MARK: - 同期消費(Homeの初回表示)・お気に入り
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
+    }
+
+    func testFinishedHomeIsAvailableSynchronouslyOnceAndOnlyWhenDone() async {
+        let coordinator = HomePrefetchCoordinator()
+        let task = coordinator.start(userID: userA, apiClient: makeAPIClient())
+        _ = try? await task.value
+        let today = Self.dateString(Date())
+        let tz = TimeZone.current.identifier
+
+        XCTAssertNil(coordinator.consumeFinishedHome(for: userB, date: today, timezone: tz))
+        XCTAssertNotNil(coordinator.consumeFinishedHome(for: userA, date: today, timezone: tz))
+        XCTAssertNil(coordinator.consumeFinishedHome(for: userA, date: today, timezone: tz), "second consume must be nil")
+        XCTAssertNil(coordinator.consumeHomeForToday(for: userA), "the async path must also see it as consumed")
+    }
+
+    func testFailedHomeIsNotConsumedSynchronously() async {
+        let api = MockAPIClient()
+        api.results["home"] = .failure(APIError.transport("boom"))
+        api.results["entitlements"] = .failure(APIError.transport("boom"))
+        let coordinator = HomePrefetchCoordinator()
+        let task = coordinator.start(userID: userA, apiClient: api)
+        _ = try? await task.value
+
+        XCTAssertNil(coordinator.consumeFinishedHome(for: userA, date: Self.dateString(Date()), timezone: TimeZone.current.identifier))
+        XCTAssertNotNil(coordinator.consumeHomeForToday(for: userA), "failure still flows through the async path")
+    }
+
+    func testFinishedHomeForAnotherDateIsRefusedAndConsumed() async {
+        let coordinator = HomePrefetchCoordinator()
+        let task = coordinator.start(userID: userA, apiClient: makeAPIClient(), now: { Self.nov5Late })
+        _ = try? await task.value
+        let nextDay = Self.dateString(Self.nov5Late.addingTimeInterval(24 * 3600))
+
+        XCTAssertNil(coordinator.consumeFinishedHome(for: userA, date: nextDay, timezone: TimeZone.current.identifier))
+        XCTAssertNil(coordinator.consumeFinishedHome(for: userA, date: Self.dateString(Self.nov5Late), timezone: TimeZone.current.identifier))
+    }
+
+    func testFavoritesPrefetchIsIdempotentAndConsumedOnceForSameEntries() async {
+        let coordinator = HomePrefetchCoordinator()
+        let api = makeAPIClient()
+        XCTAssertNil(coordinator.startFavorites(for: userA, entries: [], apiClient: api), "no home prefetch yet")
+        coordinator.start(userID: userA, apiClient: api)
+        let entries = [FavoritesStore.Entry(type: .event, id: "e1")]
+
+        let first = coordinator.startFavorites(for: userA, entries: entries, apiClient: api)
+        _ = await first?.value
+        _ = coordinator.startFavorites(for: userA, entries: entries, apiClient: api)
+        XCTAssertEqual(api.requestedPaths.filter { $0 == "events/e1" }.count, 1, "same entries must not refetch")
+
+        XCTAssertNil(coordinator.consumeFinishedFavorites(for: userA, entries: [FavoritesStore.Entry(type: .event, id: "other")]))
+        XCTAssertNotNil(coordinator.consumeFinishedFavorites(for: userA, entries: entries))
+        XCTAssertNil(coordinator.consumeFinishedFavorites(for: userA, entries: entries), "second consume must be nil")
+    }
+
     // MARK: - Fixtures
 
     private static let homeResponse = HomeResponse(date: "2026-11-05", timezone: "UTC", events: [], majorFx: [])

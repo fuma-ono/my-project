@@ -160,6 +160,8 @@ final class HomeViewModel: ObservableObject {
     private var isFetching = false
     /// 最後の`GET /home`が失敗したか(プランを確かめた後にキャッシュを出すとき、案内を「更新できませんでした」にする)。
     private var lastFetchFailed = false
+    /// `init`で、Splashの先行取得済みの`/home`を同期的に反映したか(最初の`load()`が取り直さないため)。
+    private var appliedPrefetchAtInit = false
 
     /// 表示中のデータが端末のキャッシュか。
     var isShowingCache: Bool { displayedCacheSavedAt != nil }
@@ -180,9 +182,10 @@ final class HomeViewModel: ObservableObject {
         self.planStore = planStore
         self.prefetchCoordinator = prefetchCoordinator
         self.now = now
+        applyFinishedPrefetchIfAny()
         favoritesStore.$entries
             .sink { [weak self] entries in
-                Task { await self?.loadFavorites(entries) }
+                self?.entriesChanged(entries)
             }
             .store(in: &cancellables)
         // プランが確かめられた・変わったら、キャッシュのプランと比べる(HQ指示 2026-11-02「プラン安全性修正」)。
@@ -209,6 +212,11 @@ final class HomeViewModel: ObservableObject {
     /// キャッシュを先に出し、それも無ければ読み込み中にする。プランをまだ確かめていなければキャッシュは
     /// 出さず、確かめた時点(`planConfirmed`)で改めて出すかを決める。
     func load() {
+        // `init`で先行取得済みの`/home`を既に反映した最初の1回だけは、取り直さない(二重取得を避ける)。
+        if appliedPrefetchAtInit {
+            appliedPrefetchAtInit = false
+            return
+        }
         if case .loaded = state {
             // 表示を残したまま更新する。
         } else if let snapshot = cacheStore.load(for: cacheContext()) {
@@ -217,6 +225,36 @@ final class HomeViewModel: ObservableObject {
             state = .loading
         }
         Task { await fetch() }
+    }
+
+    /// Splashが`/home`を成功で取り終えていれば、最初のbodyの前(`init`)に反映する。これで
+    /// 読み込み中のスピナーを一度も挟まない。無ければ(未完了・失敗・日付違い等)従来どおり。
+    private func applyFinishedPrefetchIfAny() {
+        guard let userID else { return }
+        let today = Self.isoDateFormatter.string(from: now())
+        let timezone = TimeZone.current.identifier
+        guard let response = prefetchCoordinator.consumeFinishedHome(for: userID, date: today, timezone: timezone) else { return }
+        applyFetched(response, date: today, timezone: timezone)
+        appliedPrefetchAtInit = true
+    }
+
+    private func applyFetched(_ response: HomeResponse, date today: String, timezone: String) {
+        state = .loaded(events: response.events, majorFx: response.majorFx)
+        DiagnosticsStore.shared.recordHomeStateApplied()
+        recentSpeeches = response.speeches ?? []
+        speechesStatus = response.speechesStatus
+        let fetchedAt = now()
+        lastFetchFailed = false
+        displayedCacheSavedAt = nil
+        lastFreshAt = fetchedAt
+        refreshNotice = nil
+        freshDataVersion += 1
+        if let userID {
+            cacheStore.save(
+                response: response, date: today, timezone: timezone,
+                userID: userID, plan: planStore.confirmedPlan, savedAt: fetchedAt
+            )
+        }
     }
 
     private func applyCache(_ snapshot: HomeCacheSnapshot, refreshFailed: Bool = false) {
@@ -299,22 +337,7 @@ final class HomeViewModel: ObservableObject {
                 DiagnosticsStore.shared.beginHomeRequest()
                 response = try await apiClient.send(endpoint)
             }
-            state = .loaded(events: response.events, majorFx: response.majorFx)
-            DiagnosticsStore.shared.recordHomeStateApplied()
-            recentSpeeches = response.speeches ?? []
-            speechesStatus = response.speechesStatus
-            let fetchedAt = now()
-            lastFetchFailed = false
-            displayedCacheSavedAt = nil
-            lastFreshAt = fetchedAt
-            refreshNotice = nil
-            freshDataVersion += 1
-            if let userID {
-                cacheStore.save(
-                    response: response, date: today, timezone: timezone,
-                    userID: userID, plan: planStore.confirmedPlan, savedAt: fetchedAt
-                )
-            }
+            applyFetched(response, date: today, timezone: timezone)
         } catch let error as APIError where error.isNotConfigured {
             state = .backendNotConfigured
             displayedCacheSavedAt = nil
@@ -328,6 +351,17 @@ final class HomeViewModel: ObservableObject {
                 state = .error("イベント情報の取得に失敗しました。")
             }
         }
+    }
+
+    private func entriesChanged(_ entries: [FavoritesStore.Entry]) {
+        // Splashが取り終えたお気に入りがあれば、その場で反映する(読み込み中の空欄を挟まない)。
+        if let userID, let items = prefetchCoordinator.consumeFinishedFavorites(for: userID, entries: entries) {
+            favoriteItems = items
+            hasFreshFavorites = true
+            cacheStore.saveFavorites(items, userID: userID)
+            return
+        }
+        Task { await loadFavorites(entries) }
     }
 
     private func loadFavorites(_ entries: [FavoritesStore.Entry]) async {
