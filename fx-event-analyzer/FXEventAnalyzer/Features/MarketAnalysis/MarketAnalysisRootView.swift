@@ -17,7 +17,7 @@ struct MarketAnalysisRootView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
             StrategySectionHeaderCard(
                 icon: StrategyAnalysisTab.marketAnalysis.icon,
                 title: "市場分析",
@@ -31,23 +31,32 @@ struct MarketAnalysisRootView: View {
         .accessibilityIdentifier("marketAnalysisRoot")
     }
 
+    /// 6 ペアを 1 行に並べる(等幅の細いチップ。USD/JPY の短い表記)。
     private var pairPicker: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
-        return LazyVGrid(columns: columns, spacing: 2) {
+        HStack(spacing: 2) {
             ForEach(Self.pairOptions, id: \.self) { symbol in
                 let selected = symbol == pairSymbol
-                NotoText.text(symbol, size: 7.5)
+                NotoText.text(Self.shortLabel(symbol), size: 6)
                     .foregroundStyle(selected ? Color.white : SettingsCardStyle.subtitleColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 4)
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? V5P.blue : Color.clear, lineWidth: 1))
                     .contentShape(Rectangle())
                     .onTapGesture { pairSymbol = symbol }
+                    .accessibilityLabel(symbol)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("marketAnalysisPair_\(symbol)")
             }
         }
         .frame(width: 214)
+    }
+
+    /// "USDJPY" -> "USD/JPY"(6 文字のときだけ)。
+    static func shortLabel(_ symbol: String) -> String {
+        guard symbol.count == 6 else { return symbol }
+        return "\(symbol.prefix(3))/\(symbol.suffix(3))"
     }
 }
 
@@ -60,7 +69,7 @@ struct MarketAnalysisContentView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
             switch viewModel.state {
             case .loading:
                 messageCard("読み込み中…")
@@ -114,7 +123,7 @@ struct MarketCountryCard: View {
     let section: MarketCountrySection
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 3) {
             NotoText.text("\(section.displayName)(\(section.currency))", size: 9).foregroundStyle(.white)
             NotoText.text(section.centralBank, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
             policyBlock
@@ -124,7 +133,8 @@ struct MarketCountryCard: View {
                 provenanceBlock(provenance)
             }
         }
-        .padding(9)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
         .frame(width: 214, alignment: .leading)
         .background(GradientCardBackground())
         .accessibilityIdentifier("marketCountryCard_\(section.region)")
@@ -134,7 +144,7 @@ struct MarketCountryCard: View {
 
     private var policyBlock: some View {
         let policy = section.policyRate
-        return VStack(alignment: .leading, spacing: 3) {
+        return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 NotoText.text(policy.label, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
                 Spacer(minLength: 0)
@@ -205,7 +215,7 @@ struct MarketCountryCard: View {
     // MARK: 経済指標
 
     private var macroSection: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(section.detailedMacro.enumerated()), id: \.offset) { _, macroRow in
                 macroLine(macroRow)
             }
@@ -216,7 +226,7 @@ struct MarketCountryCard: View {
                     .accessibilityIdentifier("marketPreparingIndicators_\(section.region)")
             }
         }
-        .padding(.top, 2)
+        .padding(.top, 1)
     }
 
     /// 1 指標 = 1 行(折り返さない)。ラベル・値・変化を左に、次回の発表予定を右に置く。

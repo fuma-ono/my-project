@@ -291,8 +291,11 @@ final class ScreenPreviewRenderTests: XCTestCase {
         await flow.agree()
         flow.draftName = "ユーザー4821"
         try renderFullScreen(name: "community-displayname", settle: 2.0) {
-            CommunityFlowChrome(title: "分析・予想を投稿", dimmed: true, onBack: {}) {
-                CommunityDisplayNameStepView(flow: flow)
+            ZStack {
+                CommunityFeedView(apiClient: client, access: access, onOpenPost: { _ in }, onCompose: {}, embedded: false)
+                CommunityFlowChrome(title: "分析・予想を投稿", dimmed: true, transparentBackdrop: true, onBack: {}) {
+                    CommunityDisplayNameStepView(flow: flow)
+                }
             }
         }
     }

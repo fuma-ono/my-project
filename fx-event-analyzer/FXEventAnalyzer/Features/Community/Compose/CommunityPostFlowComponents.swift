@@ -171,6 +171,8 @@ struct CommunityFlowChrome<Content: View>: View {
     let title: String
     var isBackEnabled = true
     var dimmed = false
+    /// true のとき背景を塗らず、下の画面(フィード)を暗くして見せる(表示名の下シート用。見出しの題名は隠す)。
+    var transparentBackdrop = false
     let onBack: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -182,6 +184,7 @@ struct CommunityFlowChrome<Content: View>: View {
                 ZStack {
                     NotoText.text(title, size: 43.59 * k)
                         .foregroundStyle(Color.white)
+                        .opacity(transparentBackdrop ? 0 : 1)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -197,6 +200,9 @@ struct CommunityFlowChrome<Content: View>: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!isBackEnabled)
+                        // 表示名の下シートでは、見本どおり戻るの文字は出さない(暗くした背景を押すと閉じる)。
+                        .opacity(transparentBackdrop ? 0 : 1)
+                        .allowsHitTesting(!transparentBackdrop)
                         .accessibilityIdentifier("community.postFlow.cancel")
                         Spacer()
                     }
@@ -211,9 +217,16 @@ struct CommunityFlowChrome<Content: View>: View {
         }
         .background(
             ZStack {
-                DesignTokens.Colors.backgroundPrimary
-                V5GlowBackground()
-                if dimmed { Color.black.opacity(0.4) }
+                if transparentBackdrop {
+                    Color.black.opacity(0.6)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if isBackEnabled { onBack() } }
+                        .accessibilityHidden(true)
+                } else {
+                    DesignTokens.Colors.backgroundPrimary
+                    V5GlowBackground()
+                    if dimmed { Color.black.opacity(0.4) }
+                }
             }
             .ignoresSafeArea()
         )
