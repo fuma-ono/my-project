@@ -10,6 +10,8 @@ import {
   bocOvernightTargetSpec,
   bojBasicLoanRateSpec,
   ecbSeriesSpec,
+  ECB_POLICY_RATE_TIMEOUT_MS,
+  policyRateWindowStart,
   fetchPolicyRateSeries,
   parseBocPolicyRateCsv,
   parseBoePolicyRateCsv,
@@ -506,5 +508,145 @@ describe('sources declared known-unavailable (RBA)', () => {
       [],
     );
     expect(checkJobFreshness(snap([log('PARTIAL')])).items.some((i) => i.startsWith('ingest:policy-rates'))).toBe(true);
+  });
+});
+
+describe('ECB windowed requests (recent startPeriod, longer timeout)', () => {
+  const now = new Date('2026-12-22T00:00:00Z');
+  const row = (effective_on: string, rate_percent: number): NewPolicyRate => ({
+    country_code: 'EU',
+    rate_type: 'DFR',
+    effective_on,
+    rate_percent,
+    source: 's',
+    source_url: 'u',
+    source_series: 'x',
+    fetched_at: 'f',
+  });
+  const csv = (...pairs: [string, number][]) =>
+    ['KEY,FREQ,TIME_PERIOD,OBS_VALUE', ...pairs.map(([d, v]) => `FM.B.U2.EUR.4F.KR.DFR.LEV,B,${d},${v}`)].join('\n');
+
+  it('policyRateWindowStart: latest recorded date minus 60 days; none -> full history', () => {
+    expect(policyRateWindowStart('2026-09-16')).toBe('2026-07-18');
+    expect(policyRateWindowStart(null)).toBeUndefined();
+    expect(policyRateWindowStart('garbage')).toBeUndefined();
+  });
+
+  it('fetchPolicyRateSeries: windowed URL when sinceDate is given, 2008-10-15 otherwise; other sources ignore it', async () => {
+    const urls: string[] = [];
+    const signals: unknown[] = [];
+    const deps = {
+      fetch: (input: string | URL | Request, init?: RequestInit) => {
+        urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+        signals.push(init?.signal);
+        return Promise.resolve(new Response(ECB_CSV, { status: 200 }));
+      },
+      sleep: () => Promise.resolve(),
+    };
+    await fetchPolicyRateSeries(ecbSeriesSpec('DFR'), deps, '2026-07-18');
+    await fetchPolicyRateSeries(ecbSeriesSpec('DFR'), deps);
+    expect(urls[0]).toContain('startPeriod=2026-07-18');
+    expect(urls[1]).toContain('startPeriod=2008-10-15');
+    expect(signals.every((x) => x instanceof AbortSignal)).toBe(true);
+    expect(ECB_POLICY_RATE_TIMEOUT_MS).toBe(60_000);
+    await fetchPolicyRateSeries(
+      boeBankRateSpec(),
+      {
+        ...deps,
+        fetch: (input: string | URL | Request) => {
+          urls.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+          return Promise.resolve(new Response(BOE_CSV, { status: 200 }));
+        },
+      },
+      '2026-07-18',
+    );
+    expect(urls[2]).not.toContain('2026-07-18');
+  });
+
+  it('a 404 for a window with no change is an empty result, but a 404 for the full history still throws', async () => {
+    const deps = {
+      fetch: () => Promise.resolve(new Response('No results', { status: 404 })),
+      sleep: () => Promise.resolve(),
+    };
+    await expect(fetchPolicyRateSeries(ecbSeriesSpec('DFR'), deps, '2026-07-18')).resolves.toEqual({
+      points: [],
+      skipped: [],
+    });
+    await expect(fetchPolicyRateSeries(ecbSeriesSpec('DFR'), deps)).rejects.toThrow();
+  });
+
+  it('requests from the latest recorded date minus 60 days; the first row of the window is a real change (unchanged -> nothing, changed -> recorded)', async () => {
+    const store = new MemoryPolicyRateStore();
+    store.rows.push(row('2026-06-11', 2.0), row('2026-09-16', 2.5));
+    const seen: (string | undefined)[] = [];
+    const c1 = new JobCounters();
+    await ingestPolicyRates(
+      {
+        store,
+        series: [ecbSeriesSpec('DFR')],
+        fetchSeries: (_s, since) => {
+          seen.push(since);
+          return Promise.resolve(parseEcbPolicyRateCsv(csv(['2026-09-16', 2.5])));
+        },
+        now: () => now,
+      },
+      c1,
+    );
+    expect(seen).toEqual(['2026-07-18']);
+    expect(store.rows).toHaveLength(2);
+    expect(c1.errors).toBe(0);
+
+    const c2 = new JobCounters();
+    await ingestPolicyRates(
+      {
+        store,
+        series: [ecbSeriesSpec('DFR')],
+        fetchSeries: () => Promise.resolve(parseEcbPolicyRateCsv(csv(['2026-09-16', 2.5], ['2026-12-23', 2.75]))),
+        now: () => now,
+      },
+      c2,
+    );
+    expect(store.rows.map((r) => r.effective_on)).toEqual(['2026-06-11', '2026-09-16', '2026-12-23']);
+    expect(c2.errors).toBe(0);
+  });
+
+  it('a window with no change is normal (no error) when rows are recorded; with no rows it asks for the full history and empty is an error', async () => {
+    const store = new MemoryPolicyRateStore();
+    store.rows.push(row('2026-09-16', 2.5));
+    const c1 = new JobCounters();
+    await ingestPolicyRates(
+      { store, series: [ecbSeriesSpec('DFR')], fetchSeries: () => Promise.resolve({ points: [], skipped: [] }) },
+      c1,
+    );
+    expect(c1.errors).toBe(0);
+    expect(resolveJobStatus(c1, false)).toBe('SUCCESS');
+
+    const empty = new MemoryPolicyRateStore();
+    const seen: (string | undefined)[] = [];
+    const c2 = new JobCounters();
+    await ingestPolicyRates(
+      {
+        store: empty,
+        series: [ecbSeriesSpec('DFR')],
+        fetchSeries: (_s, since) => {
+          seen.push(since);
+          return Promise.resolve({ points: [], skipped: [] });
+        },
+      },
+      c2,
+    );
+    expect(seen).toEqual([undefined]);
+    expect(c2.errors).toBe(1);
+  });
+
+  it('a malformed window response (no header) is still an error', async () => {
+    const store = new MemoryPolicyRateStore();
+    store.rows.push(row('2026-09-16', 2.5));
+    const c = new JobCounters();
+    await ingestPolicyRates(
+      { store, series: [ecbSeriesSpec('DFR')], fetchSeries: () => Promise.resolve(parseEcbPolicyRateCsv('<html>')) },
+      c,
+    );
+    expect(c.errors).toBe(1);
   });
 });

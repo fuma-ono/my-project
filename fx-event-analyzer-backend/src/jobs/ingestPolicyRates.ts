@@ -35,7 +35,7 @@ async function main(): Promise<void> {
           store: createPolicyRateStore(supabase),
           series: POLICY_RATE_SERIES,
           unavailable: KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES,
-          fetchSeries: (spec) => fetchPolicyRateSeries(spec),
+          fetchSeries: (spec, sinceDate) => fetchPolicyRateSeries(spec, {}, sinceDate),
           dryRun,
         },
         counters,

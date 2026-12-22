@@ -31,7 +31,7 @@
  * RBA のサイトは自動取得(curl)を拒否する(403)。ブラウザを装う取得はしない。
  */
 import { PROVIDER_HTTP_SETTINGS } from '../config.js';
-import { HttpClient, NO_REDIRECT, type HttpClientDeps } from '../http.js';
+import { HttpClient, HttpError, NO_REDIRECT, type HttpClientDeps } from '../http.js';
 
 export interface PolicyRateChangePoint {
   /** 'YYYY-MM-DD'。新しい値が有効になった最初の日。 */
@@ -55,7 +55,13 @@ export interface PolicyRateSeriesSpec {
   sourceName: string;
   /** DB の source_url(取得に使った API の URL。日付は含めない)。 */
   sourceUrl: string;
-  fetchUrl: (startYear: number) => string;
+  /** sinceDate ('YYYY-MM-DD') は windowed な系列だけが使う(直近だけを取る)。省略 = 全期間。 */
+  fetchUrl: (startYear: number, sinceDate?: string) => string;
+  /**
+   * true = 系列の各行がそのまま変更点(ECB の「date of changes」)なので、記録済みの最新日の少し前から取れば足りる。
+   * 窓の最初の行も本物の変更点(日次系列の「窓の最初の観測は基準」の規則は不要)。窓に行が無い(変更なし)のは正常。
+   */
+  windowed?: boolean;
   parse: (text: string) => PolicyRateSeriesResult;
 }
 
@@ -302,7 +308,9 @@ export function ecbSeriesSpec(rate: keyof typeof ECB_KEYS): PolicyRateSeriesSpec
     sourceSeries: `FM.${key}`,
     sourceName: ECB_SOURCE_NAME,
     sourceUrl: `${ECB_BASE}/${key}`,
-    fetchUrl: () => `${ECB_BASE}/${key}?format=csvdata&detail=dataonly&startPeriod=${ECB_START_DATE}`,
+    fetchUrl: (_startYear, sinceDate) =>
+      `${ECB_BASE}/${key}?format=csvdata&detail=dataonly&startPeriod=${sinceDate ?? ECB_START_DATE}`,
+    windowed: true,
     parse: parseEcbPolicyRateCsv,
   };
 }
@@ -386,14 +394,38 @@ export const KNOWN_UNAVAILABLE_POLICY_RATE_SOURCES: readonly UnavailablePolicyRa
 
 const HTTP_PROVIDER_NAMES = { JP: 'boj', EU: 'ecb', GB: 'boe', CA: 'boc' } as const;
 
+/** ECB の全期間(2008 年から)の取得は Render から 20 秒で間に合わなかった(2026-12-22)。ECB だけ長くする(再試行はそのまま)。 */
+export const ECB_POLICY_RATE_TIMEOUT_MS = 60_000;
+/** 記録済みの最新日からこの日数さかのぼって取り直す(遅れて確定した変更・日付の訂正を拾う余裕)。 */
+export const POLICY_RATE_WINDOW_DAYS = 60;
+
+/** 記録済みの最新の変更日 → 取得の開始日('YYYY-MM-DD')。行が無ければ undefined(全期間)。 */
+export function policyRateWindowStart(latestEffectiveOn: string | null): string | undefined {
+  if (!latestEffectiveOn || validDate(latestEffectiveOn) === null) return undefined;
+  const ms = Date.parse(`${latestEffectiveOn}T00:00:00Z`) - POLICY_RATE_WINDOW_DAYS * 86_400_000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
 /**
  * 系列を 1 回取る(取れなければ HttpError などを投げる)。日銀の API は 1 回 60,000 点までで、2000 年からの日次(約 1 万点)は 1 回で足りる。
  * 速度制限は公開サイト向けの控えめな設定(PROVIDER_HTTP_SETTINGS.ecb)を日銀・BoE・BoC にも使う。
+ * sinceDate は windowed な系列(ECB)だけが使う。窓に該当が無いと ECB は 404 を返すので、窓つきの取得では「変更なし」(空)として扱う。
  */
 export async function fetchPolicyRateSeries(
   spec: PolicyRateSeriesSpec,
   deps: HttpClientDeps = {},
+  sinceDate?: string,
 ): Promise<PolicyRateSeriesResult> {
-  const http = new HttpClient(HTTP_PROVIDER_NAMES[spec.countryCode], PROVIDER_HTTP_SETTINGS.ecb, deps);
-  return spec.parse(await http.getText(spec.fetchUrl(BOJ_START_YEAR), NO_REDIRECT));
+  const settings =
+    spec.countryCode === 'EU'
+      ? { ...PROVIDER_HTTP_SETTINGS.ecb, timeoutMs: ECB_POLICY_RATE_TIMEOUT_MS }
+      : PROVIDER_HTTP_SETTINGS.ecb;
+  const http = new HttpClient(HTTP_PROVIDER_NAMES[spec.countryCode], settings, deps);
+  const since = spec.windowed ? sinceDate : undefined;
+  try {
+    return spec.parse(await http.getText(spec.fetchUrl(BOJ_START_YEAR, since), NO_REDIRECT));
+  } catch (error) {
+    if (since && error instanceof HttpError && error.status === 404) return { points: [], skipped: [] };
+    throw error;
+  }
 }

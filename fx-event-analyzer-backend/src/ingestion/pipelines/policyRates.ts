@@ -10,6 +10,7 @@
  *   (skip_reasons と details.known_unavailable)として記録する。エラーにしない(= ジョブの結果に響かない)。
  * このジョブに dry-run は無いが、`dryRun: true` を渡すと書き込まず件数だけ数える(ジョブの --dry-run)。
  */
+import { policyRateWindowStart } from '../adapters/policyRateSources.js';
 import type {
   PolicyRateSeriesResult,
   PolicyRateSeriesSpec,
@@ -45,7 +46,8 @@ export interface PolicyRateStore {
 export interface PolicyRateIngestDeps {
   store: PolicyRateStore;
   series: readonly PolicyRateSeriesSpec[];
-  fetchSeries: (spec: PolicyRateSeriesSpec) => Promise<PolicyRateSeriesResult>;
+  /** sinceDate = windowed な系列で、記録済みの最新日から割り出した取得の開始日(無ければ全期間) */
+  fetchSeries: (spec: PolicyRateSeriesSpec, sinceDate?: string) => Promise<PolicyRateSeriesResult>;
   now?: () => Date;
   dryRun?: boolean;
   /** 取れないと分かっている取得元(エラーではなくスキップとして記録する) */
@@ -65,20 +67,34 @@ export async function ingestPolicyRates(deps: PolicyRateIngestDeps, counters: Jo
   for (const spec of deps.series) {
     const label = `${spec.countryCode}/${spec.rateType}`;
     let result: PolicyRateSeriesResult;
+    let stored: StoredPolicyRate[] | null = null;
     try {
-      result = await deps.fetchSeries(spec);
+      let sinceDate: string | undefined;
+      if (spec.windowed) {
+        stored = await deps.store.listPolicyRates(spec.countryCode, spec.rateType);
+        const latest = stored.reduce<string | null>(
+          (m, r) => (m === null || r.effective_on > m ? r.effective_on : m),
+          null,
+        );
+        sinceDate = policyRateWindowStart(latest);
+      }
+      result = await deps.fetchSeries(spec, sinceDate);
     } catch (error) {
       counters.error(`${label}: fetch failed: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
     counters.fetched += result.points.length;
     for (const skipped of result.skipped) counters.skip(`${label}:${skipped.reason}`);
+    // windowed な系列は、記録済みの行があれば「窓に変更なし」(空)が正常。全期間の取得で空なら異常。
+    const emptyIsNormal =
+      spec.windowed === true && (stored?.length ?? 0) > 0 && !result.skipped.some((x) => x.reason === 'NO_HEADER');
+    if (result.points.length === 0 && emptyIsNormal) continue;
     if (result.points.length === 0) {
       counters.error(`${label}: the source returned no change points (nothing written)`);
       continue;
     }
     const existing = new Map(
-      (await deps.store.listPolicyRates(spec.countryCode, spec.rateType)).map((row) => [
+      (stored ?? (await deps.store.listPolicyRates(spec.countryCode, spec.rateType))).map((row) => [
         row.effective_on,
         Number(row.rate_percent),
       ]),
