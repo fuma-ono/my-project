@@ -1,6 +1,6 @@
 # 編集エンジンの移植仕様(Python 参照実装 → iOS / Swift)
 
-最終更新: 2026-12-20(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-33 時点)
+最終更新: 2026-12-22(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-34 時点)
 
 Swift 版(`ios/VAECore`)が Python 版と同じ編集の判断をするための仕様。**数値は Python 版の定数そのもの**で、
 変えるときは Python 側で評価(7 セット)してから両方を変える。各項目に Python の関数と、振る舞いを固定している
@@ -171,7 +171,7 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 テスト: `test_finished_audio_is_brought_to_the_target_loudness`、`test_loud_peaks_are_held_below_the_ceiling_before_export`、
 `test_finished_video_never_exceeds_the_true_peak_limit`、`test_ambient_sound_overlaps_across_cuts_but_speech_is_left_alone`
 
-## 9. 字幕(Q-25 / Q-27 / Q-28 / Q-32 / Q-33)
+## 9. 字幕(Q-25 / Q-27 / Q-28 / Q-32 / Q-33 / Q-34)
 
 字幕は**区間ごと**に作り、カットをまたがない。順番:
 
@@ -192,6 +192,7 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
    分 = 後ろが `_DURATION_AFTER`(間・後・前・ほど・くらい・ぐらい・以内・以上・まで・から・経・待・弱・強)のとき、秒 = すべて。
    変えないもの: 分数(「分の」+数)、②でない「十二分(に|な)」「十八番」(後ろが 目・線・ホーム・乗り場・出口・窓口 なら変える)、日・人・回など他の 1 文字(「一緒」「一人」「十分です」「一日中」「三日月」「万一」「七五三」「五分五分」「二分する」「一時的」)
 5. **表示の分け方**(`subtitles.build_events`): 文末記号(。？！?!)で文に分ける。1 行 16 文字まで(`captions.LINE_CHARS`、末尾の句読点は数えない)かつ画面の幅(幅 − 左右 6%)に収める。1 回の表示は 2 行まで
+   - **2 行に収まるか(`unit_fits`、Q-34)**: 表示単位の終わりの「、。,，」(`UNIT_STRIP`)は表示の前に消すので、**消した後の文字**で `split_lines` が収まるかを見る(表示単位を選ぶ動的計画法の中・文全体の判定の両方)。表示する文字は幅に数える: 「？」「！」、1 行目の終わりや行の途中に残る「、」。1 行の文字数の上限の数え方(行の終わりの句読点は数えない)は変えない。利用者が直した字幕(`edit_subtitle`)は消さずにそのまま測る。Swift は `SubtitleLayout.unitFits`(`stripTrailing` の後で `splitLines`)
    - 表示単位(`split_units`、動的計画法、後ろから): 優先順位は ①表示の回数が少ない ②読点の直後以外で分ける回数が少ない ③**最も長い単位の文字数 + 分けた位置の重みの和**が小さい(Q-33。各位置で残りの最良を 1 つだけ持ち、比べるのは ①②③ の組。重みは下の `ranked_breaks`。`break_penalty.unit_like_comma` の組(`sentence_end`)の位置は**読点の直後と同じに数え**、②に数えず重みも 0。文の最後(位置 = 文字数)も重み 0)
    - 2 行への分け方(`split_lines`): 両方の行が収まる候補のうち、|行1 − 行2| の文字数 +(読点の直後なら −4、それ以外は位置の重み)が最小(同点は前の位置)
    - 改行の候補(`allowed_breaks`): BudouX の文節の境目を **`phrase_bounds` で直したもの**(Q-32、下記)。数字・日付・時刻・英単語の内側では分けない(`PROTECT`)。「と/いう」は「/という」に寄せる。
@@ -213,7 +214,7 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 `test_fillers_and_leading_cue_are_removed_but_content_words_stay`、`test_bare_leading_hai_is_removed_only_before_a_new_phrase`、`test_memo_like_utterances_are_skipped`、`test_dates_and_times_become_arabic_numerals`、
 `test_words_that_only_look_like_numbers_stay`、`test_leading_eto_that_starts_a_real_word_stays`、`test_leading_eto_filler_is_still_removed`、`test_every_numeral_in_one_word_token_is_converted`、`test_idioms_and_fractions_are_not_numbers`、`test_dates_and_times_use_one_style`、`test_leading_words_with_meaning_stay`、`test_long_sentence_is_split_into_short_displays`、`test_line_break_does_not_split_toiu`、
 `test_inner_breaks_in_long_hiragana_phrases`、`test_linebreak_rules.py` の全件(`test_hiragana_words_are_not_split` は BudouX の代わりの決まった文節を入力にしているので、Swift では同じ文節を入れて同じ結果になることを確かめる。Q-33 の `test_preferred_rank`・`test_long_hiragana_sentence_breaks_at_preferred_positions`(句読点の後だけを境目にした文節 = 端末の方式でひらがなだけの文と同じ)・`test_preferred_positions_beat_odd_phrase_bounds`・`test_short_or_punctuated_text_keeps_old_behaviour` も同じ。どれも 1 行 16 文字、幅は見ない)、`test_fast_subtitle_is_extended_into_free_time`、`test_fast_subtitle_borrows_from_a_slow_neighbour`、
-`test_fast_subtitle_does_not_cross_the_cut`、`test_ac_s2_no_break_inside_numbers`、`test_ac_s5_lines_fit_screen_width`
+`test_fast_subtitle_does_not_cross_the_cut`、`test_ac_s2_no_break_inside_numbers`、`test_ac_s5_lines_fit_screen_width`、Q-34 の `test_q34_unit_fits_ignores_stripped_trailing_period`・`test_q34_unit_fits_counts_displayed_marks`・`test_q34_split_units_period_does_not_force_an_extra_display`・`test_q34_build_events_measures_displayed_text`(幅は 1 文字 = 10 の決まった測り方)
 
 **端末での注意**: BudouX が無い場合、Swift 版(`SubtitleLayout`)は文字の種類の切り替わり(ひらがな → 漢字・カタカナ・英数字)を文節の境目の代わりにしている。
 この代わりでは、ひらがなだけの長い並び(「おいしくてまたきたいと」)に候補がまったく無いので、**`inner_breaks` の規則は、文字の種類で作った各文節(6 文字以上)にもそのまま当てる**。

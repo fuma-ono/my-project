@@ -77,3 +77,46 @@ def test_ass_has_all_fields():
     ass = S.to_ass([dict(s=0, e=1, lines=["a", "b"])], 720, 1280, 54, 4, 22, 90)
     line = [l for l in ass.splitlines() if l.startswith("Dialogue:")][0]
     assert line.split(",", 9)[9] == "a\\Nb"
+
+
+# Q-34: 表示単位の終わりの「。」「、」は消してから表示するので、2 行に収まるかを測るときにも数えない。
+# 表示する「？」「！」と、1 行目の終わりに残る「、」は数える。例文はすべて作った文。幅は文字数(1 文字 10)で測る
+def _char_fits(n):
+    return lambda t: len(t) <= n
+
+
+def test_q34_unit_fits_ignores_stripped_trailing_period():
+    assert S.unit_fits("明日は海に、行こうと思う。", _char_fits(6))
+    assert S.unit_fits("明日は海に、行こうと思う、", _char_fits(6))
+    # 前の測り方(「。」込み)では収まらなかった
+    assert S.split_lines("明日は海に、行こうと思う。", _char_fits(6)) is None
+
+
+def test_q34_unit_fits_counts_displayed_marks():
+    assert not S.unit_fits("明日は海に、行こうと思う？", _char_fits(6))     # 「？」は表示する
+    assert not S.unit_fits("明日は海に、行こうと思う！", _char_fits(6))
+    assert not S.unit_fits("明日は海に、行こうと思う。", _char_fits(5))     # 1 行目の終わりの「、」は表示する
+
+
+def test_q34_split_units_period_does_not_force_an_extra_display():
+    fits2 = lambda t: S.unit_fits(t, _char_fits(6))
+    assert S.split_units("明日は海に行って泳ごう、それから山にも登ろう。", fits2) == \
+        ["明日は海に行って泳ごう、", "それから山にも登ろう。"]
+    assert S.split_units("今日は朝から晴れて暖かい、午後は公園に行く。", fits2) == \
+        ["今日は朝から晴れて暖かい、", "午後は公園に行く。"]
+
+
+def test_q34_build_events_measures_displayed_text(monkeypatch):
+    monkeypatch.setattr(S.Measurer, "width", lambda self, t: 10 * len(t))
+    ml = 20
+    vw = 60 + 2 * ml                                   # 1 行 6 文字ちょうど
+
+    def lines(t):
+        ev = S.build_events(_words([(t, 0.0, 3.0)]), _ident, vw, FS, OL, ml)
+        assert not any(e["overflow"] for e in ev)
+        return [e["lines"] for e in ev]
+
+    assert lines("明日は海に、行こうと思う。") == [["明日は海に、", "行こうと思う"]]
+    # 「？」は表示するので 2 行目に入らず、2 回の表示になる(単位の終わりの「、」は消える)
+    assert lines("明日は海に、行こうと思う？") == [["明日は海に"], ["行こうと", "思う？"]]
+    assert lines("明日は海に行って泳ごう、それから山にも登ろう。") == [["明日は海に", "行って泳ごう"], ["それから", "山にも登ろう"]]

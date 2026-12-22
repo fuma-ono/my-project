@@ -18,6 +18,8 @@ import budoux
 BUDOUX = budoux.load_default_japanese_parser()
 FONT_PATH = "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf"
 SENT_END = ("。", "？", "！", "?", "!")
+# 表示単位の終わりで消してから表示する句読点(「？」「！」は表示する)。幅・文字数はこれを消した後の文字で測る(Q-34)
+UNIT_STRIP = "、。,，"
 # 区切ってはいけない範囲: 数字(+単位)の連続、時刻・日付、英数字の語
 PROTECT = re.compile(
     r"(?:[0-9０-９]+(?:[.,．][0-9０-９]+)?(?:年|月|日|時|分|秒|%|％|円|歳|個|回|人|倍|件|本|台|割|万|億)?)"
@@ -246,6 +248,12 @@ def split_lines(text, fits):
     return best[1] if best else None
 
 
+def unit_fits(text, fits):
+    """表示単位 text が 2 行に収まるか。単位の終わりの「。」「、」は消してから表示するので、消した後の文字で確かめる(Q-34)。
+    「？」「！」と、1 行目の終わりや行の途中に残る「、」は表示するので幅に数える"""
+    return split_lines(text.rstrip(UNIT_STRIP), fits) is not None
+
+
 def split_units(text, fits2):
     """文を、2行に収まる表示単位に分ける(動的計画法)。
     優先順位: 表示回数が少ない > 読点直後で分ける > 最も長い単位の長さ + 分けた位置の重みの和(Q-33)が小さい。
@@ -277,8 +285,9 @@ def build_events(words, remap_snap, vw, font_size, outline, margin_lr, min_dur=0
     戻り値: dict(s, e, lines, src_s, src_e, overflow) のリスト(出力の時刻)"""
     meas = Measurer(font_size, outline, font_path)
     maxw = vw - 2 * margin_lr
-    fits = lambda t: meas.width(t) <= maxw and (max_line_chars is None or len(t.rstrip("、。,，")) <= max_line_chars)
-    fits2 = lambda t: split_lines(t, fits) is not None
+    fits = lambda t: meas.width(t) <= maxw and (max_line_chars is None or len(t.rstrip(UNIT_STRIP)) <= max_line_chars)
+    # 2 行に収まるかは、実際に表示する文字で確かめる(Q-34。前は表示しない単位の終わりの「。」の幅まで数え、1 文字分早く分けていた)
+    fits2 = lambda t: unit_fits(t, fits)
     # 1) 文に分ける(言い淀みとして削除した語は除く)
     # 1つの語の途中に文末記号がある場合(例「か?以上」)は、文字数の比で時刻を配分して2語に分ける
     toks = []
@@ -314,7 +323,7 @@ def build_events(words, remap_snap, vw, font_size, outline, margin_lr, min_dur=0
         for unit in split_units(text, fits2):
             i0, i1 = owner[pos], owner[pos + len(unit) - 1]
             pos += len(unit)
-            shown = unit.rstrip("、。,，")
+            shown = unit.rstrip(UNIT_STRIP)
             lines = split_lines(shown, fits) or [shown]
             events.append(dict(s=remap_snap(sent[i0]["s"]), e=remap_snap(sent[i1]["e"]), lines=lines,
                                src_s=sent[i0]["s"], src_e=sent[i1]["e"], sentence_end=pos == len(text),
