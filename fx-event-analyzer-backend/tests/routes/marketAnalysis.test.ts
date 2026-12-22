@@ -292,7 +292,7 @@ describe('GET /api/v1/market-analysis/pairs/:symbol', () => {
   });
 
   it('carries data_as_of from the latest SUCCESS of the relevant ingest jobs (null + stale when none)', async () => {
-    const none = (await (await open(baseTables())('/market-analysis/pairs/EURUSD')).json()).data.meta.data_as_of;
+    const none = (await (await open(baseTables()))('/market-analysis/pairs/EURUSD')).json().data.meta.data_as_of;
     expect(none.as_of).toBeNull();
     expect(none.is_stale).toBe(true);
     expect(none.stale_after_hours).toBe(13);
@@ -306,7 +306,7 @@ describe('GET /api/v1/market-analysis/pairs/:symbol', () => {
       'ingest:us-more-schedules',
       'ingest:initial-claims-schedule',
     ].map((job) => ({ job, status: 'SUCCESS', completed_at: recent, started_at: recent }));
-    const withLogs = (await (await open(tables)('/market-analysis/pairs/EURUSD')).json()).data.meta.data_as_of;
+    const withLogs = (await (await open(tables))('/market-analysis/pairs/EURUSD')).json().data.meta.data_as_of;
     expect(withLogs.as_of).toBe(recent);
     expect(withLogs.is_stale).toBe(false);
   });
