@@ -3,6 +3,7 @@ import { buildApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createSupabaseClient } from './db/supabaseClient.js';
 import { startInProcessSchedulerSafely, type InProcessScheduler } from './ingestion/inProcessScheduler.js';
+import { createDataQualityReader } from './repositories/dataQualityRepository.js';
 import { createPolicyRateStore } from './repositories/policyRatesRepository.js';
 import { createIngestionLogReader, createIngestionRepository } from './repositories/ingestionRepository.js';
 
@@ -29,6 +30,7 @@ async function start(): Promise<void> {
         },
         store: createIngestionRepository(supabase),
         policyRateStore: createPolicyRateStore(supabase),
+        dataQualityReader: createDataQualityReader(supabase),
         latestSuccessAt: (job) => createIngestionLogReader(supabase).latestSuccessAt(job),
         latestAttemptStartedAt: (job) => createIngestionLogReader(supabase).latestAttemptStartedAt(job),
         logger: app.log,

@@ -13,6 +13,7 @@
  *   last 30 minutes is skipped too (needs latestAttemptStartedAt; a failing check never blocks the run).
  * - Never logs secrets: only job names, statuses, counts and error messages.
  */
+import type { DataQualityReader } from './dataQuality.js';
 import { assertDevTarget } from './devTarget.js';
 import type { JobResult } from './runner.js';
 import type { PolicyRateStore } from './pipelines/policyRates.js';
@@ -36,6 +37,8 @@ export interface InProcessSchedulerDeps {
   store: IngestionStore;
   /** policy_rates read/write for the policy-rates job (optional; the job reports an error without it). */
   policyRateStore?: PolicyRateStore;
+  /** Read-only queries for the data-quality job (optional; the job reports an error without it). */
+  dataQualityReader?: DataQualityReader;
   /** completed_at (ISO) of the latest SUCCESS of `job`, or null. */
   latestSuccessAt: (job: string) => Promise<string | null>;
   /** started_at (ISO) of the latest attempt of `job` with any status, or null. Optional: without it only the SUCCESS skip applies. */
@@ -113,10 +116,10 @@ export function startInProcessScheduler(deps: InProcessSchedulerDeps): InProcess
           return;
         }
       }
-      const result: JobResult = await def.run(
-        deps.store,
-        deps.policyRateStore ? { policyRateStore: deps.policyRateStore } : {},
-      );
+      const result: JobResult = await def.run(deps.store, {
+        ...(deps.policyRateStore ? { policyRateStore: deps.policyRateStore } : {}),
+        ...(deps.dataQualityReader ? { dataQualityReader: deps.dataQualityReader } : {}),
+      });
       logger.info(
         {
           event: 'ingest_scheduler_job',

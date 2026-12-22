@@ -8,11 +8,14 @@ import { createQualityReader, type QualityReader } from './ingestion/quality/rea
 import { TECHNICAL_RIGHTS_LEDGER } from './domain/technical/rightsRegistry.js';
 import type { RightsLedgerEntry } from './domain/technical/rightsLedger.js';
 import { registerErrorHandler } from './plugins/errorHandler.js';
+import { createStatusReader } from './repositories/dataQualityRepository.js';
+import type { StatusReader } from './ingestion/systemStatus.js';
 import { readWriteModeSetting } from './repositories/communitySettingsRepository.js';
 import { registerApiRoutes } from './routes/api.js';
 import { registerCommunityAdminRoutes } from './routes/communityAdmin.js';
 import { registerCommunityAllowlistAdminRoutes } from './routes/communityAllowlistAdmin.js';
 import { registerQualityReportRoutes } from './routes/qualityReport.js';
+import { registerStatusRoutes } from './routes/status.js';
 import { registerSpeakerPhotoRoutes } from './routes/speakerPhotos.js';
 import { APPLE_ROOT_CA_G3_PEM } from './storekit/appleRootCertificates.js';
 import { createSignedDataVerifier, type SignedDataVerifier } from './storekit/signedDataVerifier.js';
@@ -37,6 +40,12 @@ export interface BuildAppOptions {
   /** Data rights ledger for GET /fx-pairs/{id}/technical. Defaults to the real registry (all 'unconfirmed');
    * tests pass a confirmed fake ledger. */
   technicalRightsLedger?: readonly RightsLedgerEntry[];
+  /** GET /status. Defaults to a real reader over `supabase`; tests pass a fake. */
+  statusReader?: StatusReader;
+  /** Clock for GET /status (tests). */
+  statusNow?: () => Date;
+  /** Git commit of this deploy (default: RENDER_GIT_COMMIT). */
+  commit?: string;
 }
 
 export function buildApp(options: BuildAppOptions): FastifyInstance {
@@ -77,6 +86,11 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
   registerErrorHandler(app);
 
   app.get('/health', () => ({ status: 'ok' }));
+  registerStatusRoutes(app, {
+    reader: options.statusReader ?? createStatusReader(options.supabase),
+    commit: options.commit ?? process.env.RENDER_GIT_COMMIT,
+    now: options.statusNow,
+  });
 
   app.register(registerApiRoutes, { prefix: '/api/v1' });
   // Operator API (B5): a sibling context with its own authentication (owner secret header), outside the JWT hook.

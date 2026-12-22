@@ -237,7 +237,7 @@ describe('in-process scheduler', () => {
     s.stop();
   });
 
-  it('the production job list is the schedule jobs plus the policy-rates loader', () => {
+  it('the production job list is the schedule jobs, the policy-rates loader and the data-quality check', () => {
     expect(SCHEDULE_JOBS.map((j) => j.job)).toEqual([
       'ingest:retail-sales-schedule',
       'ingest:fomc-schedule',
@@ -248,6 +248,7 @@ describe('in-process scheduler', () => {
       'ingest:us-more-schedules',
       'ingest:more-global-schedules',
       'ingest:policy-rates',
+      'ingest:data-quality-check',
     ]);
   });
 });

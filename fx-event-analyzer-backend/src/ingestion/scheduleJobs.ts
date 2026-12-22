@@ -25,6 +25,12 @@ import {
   POLICY_RATES_LOG_PROVIDER,
   type PolicyRateStore,
 } from './pipelines/policyRates.js';
+import {
+  DATA_QUALITY_JOB,
+  DATA_QUALITY_LOG_PROVIDER,
+  runDataQualityCheck,
+  type DataQualityReader,
+} from './dataQuality.js';
 import { JobCounters, runIngestionJob, type JobResult } from './runner.js';
 import type { IngestionStore } from './store.js';
 
@@ -131,6 +137,7 @@ export async function runMoreGlobalSchedulesJob(store: IngestionStore): Promise<
 /** Dependencies only some jobs need (the scheduler passes what server.ts built). */
 export interface ScheduledJobExtras {
   policyRateStore?: PolicyRateStore;
+  dataQualityReader?: DataQualityReader;
 }
 
 /**
@@ -159,6 +166,27 @@ export async function runPolicyRatesJob(store: IngestionStore, extras: Scheduled
   );
 }
 
+/**
+ * Data-quality checks (src/ingestion/dataQuality.ts): READ-ONLY against the data tables; its only write is its own
+ * ingestion_logs row (check results + totals, read by GET /status). Without a reader the job records a failure.
+ */
+export async function runDataQualityCheckJob(
+  store: IngestionStore,
+  extras: ScheduledJobExtras = {},
+): Promise<JobResult> {
+  return runIngestionJob(
+    store,
+    { provider: DATA_QUALITY_LOG_PROVIDER, dataType: 'OTHER', job: DATA_QUALITY_JOB },
+    async (counters) => {
+      if (!extras.dataQualityReader) {
+        counters.error('data-quality reader is not available (nothing checked)');
+        return;
+      }
+      await runDataQualityCheck(extras.dataQualityReader, counters);
+    },
+  );
+}
+
 export interface ScheduledJobDef {
   /** ingestion_logs.job — also what the "recent success" check looks up. */
   job: string;
@@ -176,4 +204,6 @@ export const SCHEDULE_JOBS: readonly ScheduledJobDef[] = [
   { job: 'ingest:us-more-schedules', run: runUsMoreSchedulesJob },
   { job: 'ingest:more-global-schedules', run: runMoreGlobalSchedulesJob },
   { job: POLICY_RATES_JOB, run: runPolicyRatesJob },
+  // Last: it judges the data the jobs above just wrote.
+  { job: DATA_QUALITY_JOB, run: runDataQualityCheckJob },
 ];

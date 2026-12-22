@@ -1,0 +1,81 @@
+# リリース後のデータ運用(データ品質チェックと /status)
+
+設計: HQ「リリース運用・データ品質の仕組み」(2026-12-22)の §2。実装は `ingest:data-quality-check`(`src/ingestion/dataQuality.ts`)と `GET /status`(`src/routes/status.ts`)。
+
+## 1. 仕組み
+
+- `ingest:data-quality-check` は in-process scheduler の各サイクル(6 時間ごと)の最後に動く。DB は**読むだけ**。書くのは自分の `ingestion_logs` 1 行(結果・件数)だけ。手動実行: `npm run ingest:data-quality-check`(ERROR があれば exit 1)。
+- 結果は `ingestion_logs.details`(`checks` / `summary` / `totals`)に入る。`GET /status`(認証なし・秘密なし・30 秒キャッシュ)が最新の 1 回を要約して返す。`/health` は従来どおり(生存確認だけ)。
+- 通知は当面 `/status` と `ingestion_logs` を人が見る。Slack 等への通知はオーナー決定待ち。
+
+## 2. チェック一覧
+
+| code | 見ること | WARN | ERROR |
+|---|---|---|---|
+| SCHEDULE_COVERAGE | 有効な指標ごとに、期待の期間内に SCHEDULED の予定が 1 件以上(週次 14 日 / 月次 45 日 / 四半期・中銀会合 120 日 / FOMC 議事要旨 60 日 / IRREGULAR は対象外) | 表に無い四半期指標の予定切れ | 表にある指標の予定切れ |
+| EVENT_DUPLICATES | 同じ指標・同じ公表時刻の重複 | - | 1 件でも |
+| EVENT_WEEKEND | 現地(国別のタイムゾーン)で土日の予定 | - | 1 件でも |
+| EVENT_HOURS | 現地 05:00 より前の予定 | - | 1 件でも |
+| JOB_FRESHNESS | 各取り込みの最後の SUCCESS(スケジュール系・政策金利は 13 時間、speeches は 8 時間。speeches は一度でも動いた後だけ) | 期限超過 | 期限の 3 倍超過、または 14 日間 SUCCESS なし |
+| JOB_FAILURES | 同じジョブが 3 回連続 FAILURE | - | 3 回連続 |
+| POLICY_RATE_STALE | 系列(国/金利)の最新行が 120 日より古い。追記のみなので「変更なし」は正常。直近 24 時間に `ingest:policy-rates` が SUCCESS なら OK | 古く、かつ 24 時間以内の成功なし | 表が空 |
+| POLICY_RATE_JUMP | 直近 180 日の 1 回の変化が 2.0 ポイント超(古い履歴は永久に鳴るので対象外) | 該当あり | - |
+| COUNT_DROP_EVENTS / COUNT_DROP_POLICY_RATES | `economic_events` / `policy_rates` の総数が、前回の実行より 20% 超減った | - | 該当あり |
+
+## 3. /status の読み方
+
+```
+GET /status
+{ "status": "ok" | "degraded" | "error",
+  "checked_at": ISO,
+  "reason": "...",                      // 任意: data_quality_not_run / data_quality_run_stale / status_read_failed
+  "last_successful_ingest": { "<job>": ISO },
+  "data_quality": { "ran_at": ISO|null, "counts": {OK,WARN,ERROR},
+                    "issues": [ { "code", "severity", "message" } ] },   // OK 以外だけ。行の ID は出さない
+  "version": "<commit 7 桁>" | null }   // RENDER_GIT_COMMIT
+```
+
+- `ok`: 最新の実行(13 時間以内)が全部 OK。
+- `degraded`: WARN がある / 13 時間以内に実行されていない(サーバーが眠っていた可能性)/ まだ 1 回も実行されていない。
+- `error`: ERROR がある、または `/status` 自身が DB を読めなかった(`reason: status_read_failed`。HTTP は 200)。
+- 詳細(`items` = 対象の指標コードなど)は `ingestion_logs` の `job = 'ingest:data-quality-check'` の最新行の `details.checks` を見る(DB 参照はオーナー/HQ のみ)。
+
+## 4. ERROR の意味と直し方
+
+| code | 意味 | 直し方 |
+|---|---|---|
+| SCHEDULE_COVERAGE | その指標の先の予定が無い。人が管理する表の期限切れが主因 | §5 の表を公式で確認して更新 → PR → デプロイ後に該当ジョブ(`npm run ingest:<job>`、scheduler なら次サイクル)。指標を使わなくなったなら `economic_indicators.is_active=false`(オーナー承認) |
+| EVENT_DUPLICATES | 同じ指標・時刻の予定が 2 件以上 | provider_event_id の付け方が変わっていないか確認(表のキー)。重複行の削除は DB 操作なのでオーナー承認。再発防止は表のキーの修正 |
+| EVENT_WEEKEND / EVENT_HOURS | 現地の土日・早朝の予定。時刻・夏時間・タイムゾーンの誤りが主因 | 該当指標の表(§5)の日付・時刻・`timeZone` を公式で確認して直す。夏時間の切替週は特に注意 |
+| JOB_FRESHNESS | 取り込みが止まっている。無料枠のサーバーが眠っていた、またはジョブが失敗している | まず `/health` でサーバーを起こす。`ingestion_logs` の該当ジョブの `error_message` を確認。手動で `npm run ingest:<job>`。常時起動の判断はオーナー |
+| JOB_FAILURES | 同じジョブが 3 回連続失敗 | `error_message` を確認(取得元の URL・形式の変更が主因)。コード修正 → PR。直るまで取得元は公式サイトで人が確認 |
+| POLICY_RATE_STALE(表が空) | `policy_rates` に行が無い(migration 未適用・取り込み未実行) | migration を確認 → `npm run ingest:policy-rates` |
+| COUNT_DROP_* | 前回より総数が 20% 超減った。誤削除・誤った上書き・DB の巻き戻しの疑い | **リリースを止める**。直近の DB 操作・migration・デプロイを確認し、必要なら Supabase のスナップショットから戻す(オーナー作業)。正当な整理なら次の実行で新しい総数が基準になるため ERROR は 1 回で消える(消えた後も原因を記録に残す) |
+
+WARN: POLICY_RATE_JUMP は政策金利の誤りの疑い(追記のみなので、直すには訂正用の新行 + 管理者承認)。JOB_FRESHNESS の WARN は 1 サイクルの遅れで、次で消えなければ ERROR と同じ手順。
+
+## 5. 人が管理する表(取得元と見直し日)
+
+予定の表は `src/ingestion/mappings/` のコードにある。公式の発表予定を取り込んでいるが機械取得できないものは人が確認する。「次の見直し日」は表の最終日の約 3 か月前に置いた**提案**(HQ/オーナーが確認する)。表の最終日の前に SCHEDULE_COVERAGE が鳴るので、それが実質の期限になる。
+
+| 表(ファイル) | 対象 | 取得元 | 前回確認 | 次の見直し日(提案) |
+|---|---|---|---|---|
+| BEA(`usMoreSchedules.ts`) | US_GDP / US_PCE / US_CORE_PCE | https://www.bea.gov/news/schedule 、https://apps.bea.gov/API/signup/release_dates.json | 2026-12-21 | 2027-09-01(翌年分の公表後) |
+| Census(同上) | US_DURABLE_GOODS | https://www.census.gov/economic-indicators/calendar-listview.html | 2026-12-21 | 2027-09-01 |
+| ISM(同上。規則から生成。暫定) | US_ISM_MANUFACTURING / SERVICES | https://www.ismworld.org/supply-management-news-and-reports/reports/ism-pmi-reports/ | 規則(暫定) | 毎月: 公式の公表日で暫定を確定。規則の見直しは 2027-06-01 |
+| BoE MPC(`moreGlobalSchedules.ts`) | GB_BOE_RATE | https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates | 2026-12-22 | 2027-09-01(2028 の日程の公表後) |
+| RBA(同上) | AU_RBA_RATE | https://www.rba.gov.au/schedules-events/board-meeting-schedules.html (自動取得不可) | 2026-12-22 | 2027-09-01 |
+| BoC(同上) | CA_BOC_RATE | https://www.bankofcanada.ca/core-functions/monetary-policy/key-interest-rate/ | 2026-12-22 | 2027-09-01 |
+| Eurostat 四半期 GDP(同上。暫定) | EU_GDP | https://ec.europa.eu/eurostat/documents/24987/6642470/QNA_release_calendar.pdf | 2026-12-22 | 2027-03-01(weekly calendar で暫定を確定) |
+| e-Stat・内閣府(同上。暫定) | JP_UNEMPLOYMENT_RATE / JP_GDP | https://www.e-stat.go.jp/release-calendar/statistics/00200531 、https://www.esri.cao.go.jp/jp/sna/kouhyou/kouhyou_top.html | 2026-12-22 | 2027-03-01 |
+| UMich(同上) | US_CONSUMER_SENTIMENT | https://www.sca.isr.umich.edu/ | 2026-12-22 | 2027-03-01 |
+| ONS / ABS / StatCan(`gbAuCaSchedule.ts`) | GB_* / AU_* / CA_* の統計 | https://www.ons.gov.uk/releasecalendar 、https://www.abs.gov.au/release-calendar/future-releases 、StatCan の schedule JSON | 2026-11-18 ほか | 2027-03-01(表は 2027-05〜08 まで) |
+| BoJ・ECB(`centralBankSchedule.ts`) | JP/EU の金融政策会合 | https://www.boj.or.jp/mopo/mpmsche_minu/index.htm 、https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html | 表の checkedAt | 2027-09-01 |
+
+更新手順: 公式ページで日付・時刻・タイムゾーンを確認 → 表の該当ファイルを更新(`checkedAt` を当日に、出典 URL を残す)→ テスト → PR → デプロイ後に scheduler の次サイクル、または `npm run ingest:<job>`(`--dry-run` があるジョブは先に dry-run)。
+
+## 6. リリース前ゲートとの対応
+
+- 「データ品質チェックが 7 日連続で異常 0」= `/status` の `data_quality.counts.ERROR` と WARN が 7 日間 0(`ingestion_logs` の `ingest:data-quality-check` の履歴で確認)。
+- 「全指標に 60 日先の予定」= SCHEDULE_COVERAGE が OK(月次 45 日・四半期 120 日の期待に従う。設計の 60 日より指標ごとに現実的な値にしてある)。
+- 「/status が正常」= `status: "ok"`。サーバーが眠る無料枠では 13 時間ルールで `degraded` になりうるため、常時起動はオーナー判断。
