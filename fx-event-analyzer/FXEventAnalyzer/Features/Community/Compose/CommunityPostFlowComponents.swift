@@ -200,6 +200,9 @@ struct CommunityFlowChrome<Content: View>: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!isBackEnabled)
+                        // 表示名の下シートでは、見本どおり戻るの文字は出さない(暗くした背景を押すと閉じる)。
+                        .opacity(transparentBackdrop ? 0 : 1)
+                        .allowsHitTesting(!transparentBackdrop)
                         .accessibilityIdentifier("community.postFlow.cancel")
                         Spacer()
                     }
@@ -216,6 +219,9 @@ struct CommunityFlowChrome<Content: View>: View {
             ZStack {
                 if transparentBackdrop {
                     Color.black.opacity(0.6)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if isBackEnabled { onBack() } }
+                        .accessibilityHidden(true)
                 } else {
                     DesignTokens.Colors.backgroundPrimary
                     V5GlowBackground()
