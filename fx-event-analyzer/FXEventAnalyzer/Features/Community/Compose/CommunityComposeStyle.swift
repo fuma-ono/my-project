@@ -68,8 +68,8 @@ enum CommunityComposePalette {
     static let goldTop = CommunityPalette.hex(0xFADE6C)
     static let goldBottom = CommunityPalette.hex(0xF6D04E)
     static let goldText = Color(red: 0.16, green: 0.10, blue: 0.0)
-    static let submitLeft = CommunityPalette.hex(0x0E9AFE)
-    static let submitRight = CommunityPalette.hex(0x483EFA)
+    static let submitLeft = CommunityPalette.hex(0x0B86FF)
+    static let submitRight = CommunityPalette.hex(0x4636F0)
 }
 
 // MARK: 枠(ネオン)

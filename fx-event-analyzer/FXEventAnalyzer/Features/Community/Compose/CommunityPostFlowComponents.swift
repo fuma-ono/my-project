@@ -255,7 +255,9 @@ struct CommunityFlowChrome<Content: View>: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if composeStyle {
                     // 下のタブバー(操作できない飾り)。ホームインジケーターの領域まで含めて画面の下端に置く。
+                    // 高さは「見本の高さ - 下の安全領域」。飾りの下半分は安全領域(画面の下端)にはみ出して描く。
                     CommunityComposeFooterBar(width: proxy.size.width)
+                        .frame(height: max(0, CommunityComposeFooterBar.heightPx * k - proxy.safeAreaInsets.bottom), alignment: .top)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
@@ -279,6 +281,6 @@ struct CommunityFlowChrome<Content: View>: View {
             }
             .ignoresSafeArea()
         )
-        .ignoresSafeArea(.container, edges: composeStyle ? [.top, .bottom] : [.top])
+        .ignoresSafeArea(.container, edges: .top)
     }
 }
