@@ -33,6 +33,8 @@ import {
   getPolicyRateRows,
   type IndicatorBrief,
 } from '../repositories/marketAnalysisRepository.js';
+import { createIngestionLogReader } from '../repositories/ingestionRepository.js';
+import { POLICY_RATES_JOB } from '../ingestion/pipelines/policyRates.js';
 import { TtlCache } from '../utils/ttlCache.js';
 
 /** クライアントが再利用してよい秒数(Cache-Control)。値の更新は日次〜月次なので短くてよい。 */
@@ -147,9 +149,18 @@ async function buildPolicySection(
         policy.rateType,
         HISTORY_LIMIT + 1,
       );
+      // policy_rates は追記のみ: 値が変わらない行の fetched_at は古いままなので、古さは取り込みジョブの最後の SUCCESS で決める。
+      // ログを読めない・まだ SUCCESS が無いときは null(従来の fetched_at の規則に戻る)。
+      let ingestLastSuccessAt: string | null = null;
+      try {
+        ingestLastSuccessAt = await createIngestionLogReader(supabase).latestSuccessAt(POLICY_RATES_JOB);
+      } catch (error) {
+        log.warn({ err: error }, 'market-analysis: ingestion log unavailable; using fetched_at for staleness');
+      }
       return buildPolicyHistory(rows, {
         now,
         attribution,
+        ingestLastSuccessAt,
         // 日銀・ECB の履歴は FREE の過去の発表の制限(FOMC と同じ「直近 N 回」)に合わせる。
         visibleMax,
         emptyReason: {

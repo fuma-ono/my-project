@@ -123,6 +123,7 @@ describe('parseBojPolicyRateCsv', () => {
       row('20250104', 'x'),
       row('2025-01-05', '0.5'),
       row('20250106', '0.75'),
+      row('20250107', '0.75'),
     ].join('\r\n');
     const { points, skipped } = parseBojPolicyRateCsv(csv);
     expect(points).toEqual([{ effectiveOn: '2025-01-06', ratePercent: 0.75 }]);
@@ -152,7 +153,7 @@ describe('parseBoePolicyRateCsv', () => {
 
   it('skips unreadable rows and reports an error response (no header)', () => {
     const { points, skipped } = parseBoePolicyRateCsv(
-      'DATE,IUDBEDR\r\n01 Jan 2026,4\r\n31 Feb 2026,5\r\n02 Jan 2026,x\r\n05 Jan 2026,4.25',
+      'DATE,IUDBEDR\r\n01 Jan 2026,4\r\n31 Feb 2026,5\r\n02 Jan 2026,x\r\n05 Jan 2026,4.25\r\n06 Jan 2026,4.25',
     );
     expect(points).toEqual([{ effectiveOn: '2026-01-05', ratePercent: 4.25 }]);
     expect(skipped.map((s) => s.reason)).toEqual(['DATE_INVALID', 'VALUE_INVALID']);
@@ -181,6 +182,73 @@ describe('parseBocPolicyRateCsv', () => {
 
   it('reports a response without the OBSERVATIONS table', () => {
     expect(parseBocPolicyRateCsv('{"error":"x"}').skipped[0]?.reason).toBe('NO_HEADER');
+  });
+});
+
+describe('one-day glitches are not change points', () => {
+  const boe = (rows: string[]) => ['DATE,IUDBEDR', ...rows].join('\r\n');
+
+  it('BoE X,Y,X yields nothing; a persisting change is recorded on its first day', () => {
+    const glitch = parseBoePolicyRateCsv(boe(['01 Jan 2026,4', '02 Jan 2026,9', '05 Jan 2026,4', '06 Jan 2026,4']));
+    expect(glitch.points).toEqual([]);
+    const real = parseBoePolicyRateCsv(
+      boe(['01 Jan 2026,4', '02 Jan 2026,3.75', '05 Jan 2026,3.75', '06 Jan 2026,3.75']),
+    );
+    expect(real.points).toEqual([{ effectiveOn: '2026-01-02', ratePercent: 3.75 }]);
+  });
+
+  it('a change seen only on the last observation waits for the next run (first day kept)', () => {
+    expect(parseBoePolicyRateCsv(boe(['01 Jan 2026,4', '02 Jan 2026,3.75'])).points).toEqual([]);
+    expect(parseBoePolicyRateCsv(boe(['01 Jan 2026,4', '02 Jan 2026,3.75', '05 Jan 2026,3.75'])).points).toEqual([
+      { effectiveOn: '2026-01-02', ratePercent: 3.75 },
+    ]);
+  });
+
+  it('BoC: a glitch is dropped, REVISIONS without a blank line and trailing blank rows are tolerated', () => {
+    const csv = [
+      '"TERMS AND CONDITIONS","https://www.bankofcanada.ca/terms/"',
+      '"OBSERVATIONS"',
+      '"date","V39079"',
+      '"2026-01-01","2.25"',
+      '"2026-01-02","9"',
+      '"2026-01-03","2.25"',
+      '"2026-01-04","2.5"',
+      '"2026-01-05","2.5"',
+      '"REVISIONS"',
+      '"date","V39079"',
+      '"2026-01-01","R"',
+      '',
+      '',
+    ].join('\n');
+    const { points, skipped } = parseBocPolicyRateCsv(csv);
+    expect(points).toEqual([{ effectiveOn: '2026-01-04', ratePercent: 2.5 }]);
+    expect(skipped).toEqual([]);
+    const trailing = parseBocPolicyRateCsv(
+      [
+        '"OBSERVATIONS"',
+        '"date","V39079"',
+        '"2026-01-01","2.25"',
+        '"2026-01-02","2.5"',
+        '"2026-01-03","2.5"',
+        '',
+        '',
+        '',
+      ].join('\n'),
+    );
+    expect(trailing.points).toEqual([{ effectiveOn: '2026-01-02', ratePercent: 2.5 }]);
+  });
+
+  it('BoJ: the same rule applies', () => {
+    const head = 'SERIES_CODE,NAME_OF_TIME_SERIES,UNIT,FREQUENCY,CATEGORY,LAST_UPDATE,SURVEY_DATES,VALUES';
+    const row = (d: string, v: string) => `S,n,u,DAILY,c,20261214,${d},${v}`;
+    const csv = [
+      head,
+      row('20250101', '0.5'),
+      row('20250102', '0.75'),
+      row('20250103', '0.5'),
+      row('20250104', '0.5'),
+    ].join('\n');
+    expect(parseBojPolicyRateCsv(csv).points).toEqual([]);
   });
 });
 

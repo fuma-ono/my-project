@@ -52,6 +52,39 @@ describe('HttpClient', () => {
     expect(c.sleeps).toEqual([7000]);
   });
 
+  it('refuses a body above the cap (declared and streamed) without retrying', async () => {
+    const big = 'x'.repeat(2000);
+    const declared = stubFetch(() => ({ body: big, headers: { 'content-length': '2000' } }));
+    const a = new HttpClient(
+      'test',
+      { ...SETTINGS, maxBodyBytes: 1000 },
+      { fetch: declared.fetch, sleep: () => Promise.resolve() },
+    );
+    await expect(a.getText('https://example.test/a')).rejects.toThrow('exceeds 1000 bytes');
+    expect(declared.calls).toHaveLength(1);
+    const streamed = stubFetch(() => ({ body: big }));
+    const b = new HttpClient(
+      'test',
+      { ...SETTINGS, maxBodyBytes: 1000 },
+      { fetch: streamed.fetch, sleep: () => Promise.resolve() },
+    );
+    await expect(b.getText('https://example.test/a')).rejects.toThrow('exceeds 1000 bytes');
+    const ok = new HttpClient(
+      'test',
+      { ...SETTINGS, maxBodyBytes: 3000 },
+      { fetch: streamed.fetch, sleep: () => Promise.resolve() },
+    );
+    await expect(ok.getText('https://example.test/a')).resolves.toBe(big);
+  });
+
+  it('the policy-rate and calendar fetchers pass redirect: error', async () => {
+    const stub = stubFetch(() => ({ body: 'DATE,IUDBEDR\n01 Jan 2026,4' }));
+    const { boeBankRateSpec, fetchPolicyRateSeries } =
+      await import('../../src/ingestion/adapters/policyRateSources.js');
+    await fetchPolicyRateSeries(boeBankRateSpec(), { fetch: stub.fetch, sleep: () => Promise.resolve() });
+    expect(stub.calls[0]!.init?.redirect).toBe('error');
+  });
+
   it('does not retry other 4xx and never puts the key in the error', async () => {
     const stub = stubFetch(() => ({ status: 401, body: 'unauthorized' }));
     const http = new HttpClient('test', SETTINGS, { fetch: stub.fetch, sleep: () => Promise.resolve() });

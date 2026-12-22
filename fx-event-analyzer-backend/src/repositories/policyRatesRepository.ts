@@ -58,7 +58,14 @@ export function createPolicyRateStore(supabase: SupabaseClient): PolicyRateStore
     },
     async insertPolicyRates(rows: NewPolicyRate[]): Promise<void> {
       const { error } = await supabase.from('policy_rates').insert(rows);
-      if (error) throw error;
+      if (!error) return;
+      if ((error as { code?: string }).code !== '23505') throw error;
+      // Another instance inserted some of these rows first (zero-downtime deploy): a unique violation means
+      // "already present". Retry row by row, skipping duplicates only; any other error still fails the job.
+      for (const row of rows) {
+        const { error: rowError } = await supabase.from('policy_rates').insert(row);
+        if (rowError && (rowError as { code?: string }).code !== '23505') throw rowError;
+      }
     },
   };
 }

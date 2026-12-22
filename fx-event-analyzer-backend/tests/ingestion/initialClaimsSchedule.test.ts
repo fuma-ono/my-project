@@ -31,6 +31,29 @@ describe('US federal holidays', () => {
   });
 });
 
+describe('US federal holidays at year boundaries and on Thursdays', () => {
+  it('Jan 1 on a Saturday is observed on Dec 31 of the previous year; Jan 1 on a Sunday on Jan 2', () => {
+    // 2022-01-01 is a Saturday
+    expect(isUsFederalHoliday('2021-12-31')).toBe(true);
+    expect(usFederalHolidays(2021).has('2021-12-31')).toBe(true);
+    expect(isUsFederalHoliday('2022-01-01')).toBe(true);
+    expect(isUsFederalHoliday('2022-01-03')).toBe(false);
+    expect(isUsFederalHoliday('2021-12-30')).toBe(false);
+    // 2023-01-01 is a Sunday
+    expect(isUsFederalHoliday('2023-01-02')).toBe(true);
+    expect(usFederalHolidays(2023).has('2023-01-02')).toBe(true);
+    expect(isUsFederalHoliday('2022-12-30')).toBe(false);
+    expect(isUsFederalHoliday('2023-01-03')).toBe(false);
+  });
+
+  it('a Thursday Juneteenth / Veterans Day / New Year moves the claims release to Wednesday', () => {
+    expect(initialClaimsReleaseDate('2025-06-19')).toBe('2025-06-18'); // Juneteenth 2025 is a Thursday
+    expect(initialClaimsReleaseDate('2027-11-11')).toBe('2027-11-10'); // Veterans Day 2027 is a Thursday
+    expect(initialClaimsReleaseDate('2026-01-01')).toBe('2025-12-31');
+    expect(initialClaimsReleaseDate('2025-06-26')).toBe('2025-06-26');
+  });
+});
+
 describe('initialClaimsReleaseDate', () => {
   it('keeps normal Thursdays and moves a holiday Thursday to Wednesday', () => {
     expect(initialClaimsReleaseDate('2026-11-26')).toBe('2026-11-25');

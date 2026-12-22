@@ -5,6 +5,8 @@ import {
   DURABLE_GOODS_SCHEDULE,
   generateIsmManufacturingEntries,
   generateIsmServicesEntries,
+  ismManufacturingScheduleTable,
+  ismServicesScheduleTable,
   nthUsBusinessDay,
   usMoreScheduleTables,
 } from '../../src/ingestion/mappings/usMoreSchedules.js';
@@ -74,6 +76,65 @@ describe('ISM rule', () => {
       (x) => x.releaseDate === '2026-10-01',
     )!;
     expect(utc(octPrev)).toBe('2026-10-01T14:00:00.000Z'); // EDT before 2026-11-01
+  });
+});
+
+describe('ISM window and provisional marking', () => {
+  const ranges = (now: string) => {
+    const list = generateIsmManufacturingEntries(new Date(now));
+    return list.map((e) => e.releaseDate);
+  };
+
+  it('the window is exactly today-7d .. today+400d (inclusive) around a month boundary', () => {
+    // 2027-02-08: from = 2027-02-01 (the first business day of Feb 2027 is Mon 2027-02-01) -> included
+    expect(ranges('2027-02-08T12:00:00Z')[0]).toBe('2027-02-01');
+    // one day later the release is 8 days back -> excluded
+    expect(ranges('2027-02-09T12:00:00Z')[0]).toBe('2027-03-01');
+    // from the previous month: now = 2027-02-03 -> from 2027-01-27, Jan release (Jan 4) is out, Feb 1 is in
+    expect(ranges('2027-02-03T12:00:00Z')[0]).toBe('2027-02-01');
+  });
+
+  it('the upper edge is today+400d, not shifted by the lookback', () => {
+    // 2027-02-03 + 400 days = 2028-03-08 ; services #3 of March 2028 is 2028-03-03 (in), April's is out
+    const svc = generateIsmServicesEntries(new Date('2027-02-03T12:00:00Z')).map((e) => e.releaseDate);
+    expect(svc).toContain('2028-03-03');
+    expect(svc.every((d) => d <= '2028-03-08')).toBe(true);
+    // 2027-02-01 + 400 days = 2028-03-06: still in; with now = 2027-01-20 the edge is 2028-02-23 and March 2028 is out
+    const early = generateIsmServicesEntries(new Date('2027-01-20T12:00:00Z')).map((e) => e.releaseDate);
+    expect(early.some((d) => d.startsWith('2028-03'))).toBe(false);
+    expect(early.some((d) => d.startsWith('2028-02'))).toBe(true);
+    // window length: every date within [now-7d, now+400d]
+    const now = new Date('2027-02-03T12:00:00Z');
+    const dates = [...ranges('2027-02-03T12:00:00Z'), ...svc];
+    expect(dates.every((d) => d >= '2027-01-27' && d <= '2028-03-08')).toBe(true);
+    expect(now.getTime()).toBeGreaterThan(0);
+  });
+
+  it('checkedAt is the real current day, and every ISM row is provisional', () => {
+    const now = new Date('2026-12-21T10:00:00Z');
+    for (const e of [...generateIsmManufacturingEntries(now), ...generateIsmServicesEntries(now)]) {
+      expect(e.checkedAt).toBe('2026-12-21');
+      expect(e.provisional).toBe(true);
+    }
+    // BEA / Census tables are verified official dates: not provisional
+    expect(BEA_SCHEDULE.entries.some((e) => e.provisional)).toBe(false);
+    expect(DURABLE_GOODS_SCHEDULE.entries.some((e) => e.provisional)).toBe(false);
+  });
+
+  it('ingestion stores ISM events as is_provisional', async () => {
+    const store = new MemoryIngestionStore();
+    store.indicators = ['US_ISM_MANUFACTURING', 'US_ISM_SERVICES'].map((code) => ({
+      id: `ind-${code}`,
+      code,
+      importance: 'HIGH',
+      favorable_direction: 'HIGHER_IS_POSITIVE',
+    }));
+    await ingestOfficialScheduleTables(
+      { store, tables: [ismManufacturingScheduleTable(NOW), ismServicesScheduleTable(NOW)], now: () => NOW },
+      new JobCounters(),
+    );
+    expect(store.events.length).toBeGreaterThan(20);
+    expect(store.events.every((e) => e.is_provisional === true)).toBe(true);
   });
 });
 

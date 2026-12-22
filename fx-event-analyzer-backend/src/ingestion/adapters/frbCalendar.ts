@@ -23,7 +23,7 @@
  */
 import { z } from 'zod';
 import { PROVIDER_HTTP_SETTINGS } from '../config.js';
-import { HttpClient, type HttpClientDeps } from '../http.js';
+import { HttpClient, NO_REDIRECT, type HttpClientDeps } from '../http.js';
 import { normalizeSpeakerName, stripRole } from '../mappings/speakers.js';
 import type { SpeechScheduleProvider } from '../providers.js';
 import { zonedWallTimeToUtc } from '../time.js';
@@ -239,7 +239,7 @@ export function parseFrbFomcMinutes(body: unknown): FrbFomcMinutesParseResult {
 /** calendar.json を1回取り、FOMC 議事要旨の項目だけを返す(取れなければ HttpError などを投げる)。 */
 export async function fetchFrbFomcMinutes(deps: HttpClientDeps = {}): Promise<FrbFomcMinutesParseResult> {
   const http = new HttpClient('frb', PROVIDER_HTTP_SETTINGS.frb, deps);
-  return parseFrbFomcMinutes(await http.getJson(FRB_CALENDAR_URL));
+  return parseFrbFomcMinutes(await http.getJson(FRB_CALENDAR_URL, NO_REDIRECT));
 }
 
 export class FrbCalendarAdapter implements SpeechScheduleProvider {
@@ -252,7 +252,7 @@ export class FrbCalendarAdapter implements SpeechScheduleProvider {
   }
 
   async fetchSpeeches(): Promise<NormalizedSpeech[]> {
-    const result = parseFrbCalendar(await this.http.getJson(FRB_CALENDAR_URL));
+    const result = parseFrbCalendar(await this.http.getJson(FRB_CALENDAR_URL, NO_REDIRECT));
     this.lastSkipped = result.skipped;
     return result.speeches;
   }

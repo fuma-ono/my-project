@@ -2,7 +2,7 @@
  * 米国の追加指標の発表日程(オーナー指示 2026-12-22「指標を増やす」。システムが自分で取り込みを完了する)。
  * 2 種類の作り方を使い分ける。どちらも日付を推測で作らない。
  *
- * 1. 規則から決定的に生成(ISM。同じ today なら常に同じ表。範囲は「今日 - 7日 〜 今日 + 400日」のローリング):
+ * 1. 規則から決定的に生成(ISM。同じ today なら常に同じ表。範囲は「今日 - 7日 〜 今日 + 400日」のローリング。日付は暫定 = is_provisional):
  *    - US_ISM_MANUFACTURING(ISM製造業景況指数): 毎月の第1営業日 10:00 America/New_York
  *    - US_ISM_SERVICES(ISM非製造業景況指数): 毎月の第3営業日 10:00 America/New_York
  *    営業日 = 月〜金で米連邦の祝日(mappings/initialClaimsSchedule.ts の isUsFederalHoliday)でない日。
@@ -74,9 +74,10 @@ function generateIsmEntries(now: Date, code: string, nth: number): OfficialSched
   const from = isoOf(today - ISM_LOOKBACK_DAYS * DAY_MS);
   const to = isoOf(today + ISM_LOOKAHEAD_DAYS * DAY_MS);
   const entries: OfficialScheduleEntry[] = [];
-  // start one month before `from` so the first candidate month is never missed
-  let year = now.getUTCFullYear();
-  let month = now.getUTCMonth() + 1; // 1-12
+  // the first candidate month is the month of `from` (today - 7 days): the lookback can reach into the previous month
+  const start = new Date(today - ISM_LOOKBACK_DAYS * DAY_MS);
+  let year = start.getUTCFullYear();
+  let month = start.getUTCMonth() + 1; // 1-12
   for (let i = 0; i < 16; i++) {
     const releaseDate = nthUsBusinessDay(year, month, nth);
     if (releaseDate >= from && releaseDate <= to) {
@@ -91,6 +92,9 @@ function generateIsmEntries(now: Date, code: string, nth: number): OfficialSched
         timeZone: US_MORE_TIME_ZONE,
         sources: [ISM_SOURCE_URL],
         checkedAt: isoOf(today),
+        // The ISM calendar cannot be fetched automatically and ISM's own business-day convention (which holidays it
+        // skips) is unverified: show these dates as tentative.
+        provisional: true,
       });
     }
     month += 1;
@@ -104,17 +108,12 @@ function generateIsmEntries(now: Date, code: string, nth: number): OfficialSched
 
 /** First business day of each month, 10:00 ET. key = reference month (the month before the release). */
 export function generateIsmManufacturingEntries(now: Date): OfficialScheduleEntry[] {
-  return generateIsmEntries(shiftBack(now), ISM_MANUFACTURING_CODE, 1);
+  return generateIsmEntries(now, ISM_MANUFACTURING_CODE, 1);
 }
 
 /** Third business day of each month, 10:00 ET. */
 export function generateIsmServicesEntries(now: Date): OfficialScheduleEntry[] {
-  return generateIsmEntries(shiftBack(now), ISM_SERVICES_CODE, 3);
-}
-
-/** Start from the month of `now - 7 days` (the lookback can reach into the previous month). */
-function shiftBack(now: Date): Date {
-  return new Date(now.getTime() - ISM_LOOKBACK_DAYS * DAY_MS);
+  return generateIsmEntries(now, ISM_SERVICES_CODE, 3);
 }
 
 export function ismManufacturingScheduleTable(now: Date): OfficialScheduleTable {

@@ -31,7 +31,7 @@
  * 決まるまで公開に使わない(ジョブでは環境変数 INGEST_ECB_WEEKLY=1 のときだけ動く)。
  */
 import { PROVIDER_HTTP_SETTINGS } from '../config.js';
-import { HttpClient, type HttpClientDeps } from '../http.js';
+import { HttpClient, NO_REDIRECT, type HttpClientDeps } from '../http.js';
 import { normalizeSpeakerName } from '../mappings/speakers.js';
 import type { SpeechPipelineOptions } from '../pipelines/speeches.js';
 import type { SpeechScheduleProvider } from '../providers.js';
@@ -270,7 +270,7 @@ export class EcbWeeklyScheduleAdapter implements SpeechScheduleProvider {
   }
 
   async fetchSpeeches(): Promise<NormalizedSpeech[]> {
-    const result = parseEcbWeeklySchedule(await this.http.getText(ECB_WEEKLY_URL));
+    const result = parseEcbWeeklySchedule(await this.http.getText(ECB_WEEKLY_URL, NO_REDIRECT));
     this.lastSkipped = result.skipped;
     this.lastReconcile = ecbReconcileOptions(result);
     return result.speeches;

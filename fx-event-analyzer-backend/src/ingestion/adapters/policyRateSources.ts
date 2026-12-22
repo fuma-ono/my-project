@@ -31,7 +31,7 @@
  * RBA のサイトは自動取得(curl)を拒否する(403)。ブラウザを装う取得はしない。
  */
 import { PROVIDER_HTTP_SETTINGS } from '../config.js';
-import { HttpClient, type HttpClientDeps } from '../http.js';
+import { HttpClient, NO_REDIRECT, type HttpClientDeps } from '../http.js';
 
 export interface PolicyRateChangePoint {
   /** 'YYYY-MM-DD'。新しい値が有効になった最初の日。 */
@@ -192,13 +192,22 @@ export function parseBojPolicyRateCsv(text: string): PolicyRateSeriesResult {
   return result;
 }
 
-/** 日次の系列 → 変更点(値が前の観測と違う最初の日)。窓の最初の観測は変更点として入れない。 */
+/**
+ * 日次の系列 → 変更点(値が前の安定した値と違う最初の日)。窓の最初の観測は基準で、変更点として入れない。
+ * 新しい値が **連続する 2 回の観測** で続いたときだけ変更点にする(X, Y, X のような 1 日だけの異常値を恒久的な 2 つの変更点にしない)。
+ * 系列の最後の観測が新しい値の 1 回目のときは、まだ確定させない(次の取り込みで、変更日 = その最初の日のまま確定する)。
+ */
 function dailyChangePoints(daily: { date: string; value: number }[]): PolicyRateChangePoint[] {
   const sorted = [...daily].sort((a, b) => a.date.localeCompare(b.date));
   const points: PolicyRateChangePoint[] = [];
+  let stable = sorted[0]?.value;
   for (let i = 1; i < sorted.length; i++) {
     const current = sorted[i]!;
-    if (current.value !== sorted[i - 1]!.value) points.push({ effectiveOn: current.date, ratePercent: current.value });
+    if (current.value === stable) continue;
+    if (sorted[i + 1]?.value === current.value) {
+      points.push({ effectiveOn: current.date, ratePercent: current.value });
+      stable = current.value;
+    }
   }
   return points;
 }
@@ -265,7 +274,8 @@ export function parseBocPolicyRateCsv(text: string): PolicyRateSeriesResult {
   }
   const daily: { date: string; value: number }[] = [];
   for (const row of all.slice(start + 2)) {
-    if (row.trim() === '') break; // 表の終わり(次は REVISIONS)
+    // 表の終わり(次は REVISIONS)。空行が欠けていても REVISIONS の見出しで止める。
+    if (row.trim() === '' || /^"?REVISIONS"?$/.test(row.trim())) break;
     const cells = splitCsvLine(row);
     const date = validDate((cells[dateCol] ?? '').trim());
     if (!date) {
@@ -363,5 +373,5 @@ export async function fetchPolicyRateSeries(
   deps: HttpClientDeps = {},
 ): Promise<PolicyRateSeriesResult> {
   const http = new HttpClient(HTTP_PROVIDER_NAMES[spec.countryCode], PROVIDER_HTTP_SETTINGS.ecb, deps);
-  return spec.parse(await http.getText(spec.fetchUrl(BOJ_START_YEAR)));
+  return spec.parse(await http.getText(spec.fetchUrl(BOJ_START_YEAR), NO_REDIRECT));
 }

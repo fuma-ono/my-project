@@ -44,6 +44,10 @@ const EVENT_COLUMNS = 'id, indicator_id, release_datetime, release_datetime_prec
 const STAGED_COLUMNS =
   'id, event_id, kind, revision_field, provider, provider_event_id, indicator_code, reference_period, forecast, actual, previous, old_value, new_value, unit, source, source_url, release_status, fetched_at, official_actual, official_source, verification_status, reasons, economic_events!inner(release_datetime)';
 
+export function isUniqueViolation(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === '23505';
+}
+
 const num = (value: unknown): number | null => (value === null || value === undefined ? null : Number(value));
 
 function toStaged(row: Record<string, unknown>): StagedValue {
@@ -168,7 +172,20 @@ export function createIngestionRepository(supabase: SupabaseClient): IngestionSt
 
     async insertEvent(event: NewEvent): Promise<StoredEvent> {
       const { data, error } = await supabase.from('economic_events').insert(event).select(EVENT_COLUMNS).single();
-      if (error) throw error;
+      if (error) {
+        // Two instances (e.g. a zero-downtime deploy) may insert the same schedule row: a unique violation means
+        // "already present" — return the existing row instead of failing the job.
+        if (isUniqueViolation(error) && event.provider_event_id) {
+          const { data: existing, error: readError } = await supabase
+            .from('economic_events')
+            .select(EVENT_COLUMNS)
+            .eq('provider', event.provider)
+            .eq('provider_event_id', event.provider_event_id)
+            .maybeSingle();
+          if (!readError && existing) return existing;
+        }
+        throw error;
+      }
       return data;
     },
 
@@ -573,6 +590,8 @@ export function createIngestionRepository(supabase: SupabaseClient): IngestionSt
 export function createIngestionLogReader(supabase: SupabaseClient): {
   /** completed_at (ISO) of the latest SUCCESS row of `job`, or null. */
   latestSuccessAt(job: string): Promise<string | null>;
+  /** started_at (ISO) of the latest attempt of `job` with any status, or null. */
+  latestAttemptStartedAt(job: string): Promise<string | null>;
 } {
   return {
     async latestSuccessAt(job: string): Promise<string | null> {
@@ -586,6 +605,18 @@ export function createIngestionLogReader(supabase: SupabaseClient): {
         .maybeSingle();
       if (error) throw error;
       const at = (data as { completed_at?: string | null } | null)?.completed_at;
+      return at ? new Date(at).toISOString() : null;
+    },
+    async latestAttemptStartedAt(job: string): Promise<string | null> {
+      const { data, error } = await supabase
+        .from('ingestion_logs')
+        .select('started_at')
+        .eq('job', job)
+        .order('started_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      const at = (data as { started_at?: string | null } | null)?.started_at;
       return at ? new Date(at).toISOString() : null;
     },
   };
