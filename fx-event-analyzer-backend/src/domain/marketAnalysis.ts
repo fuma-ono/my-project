@@ -328,6 +328,8 @@ export interface CountrySection {
 
 /** policy_rates / FOMC の取り込みが 3 日(72 時間)以上止まっていれば「古い」。 */
 export const STALE_AFTER_HOURS = 72;
+/** policy_rates: 取り込みジョブ(ingest:policy-rates)の最後の SUCCESS からこの時間を超えたら「古い」。 */
+export const POLICY_INGEST_STALE_AFTER_HOURS = 24;
 /** 履歴の件数(M4: 約 6 回)。 */
 export const HISTORY_LIMIT = 6;
 
@@ -338,8 +340,25 @@ export function provenanceOf(input: {
   fetchedAt: string | null;
   attribution: Attribution | null;
   now: Date;
+  /**
+   * 取り込みジョブの最後の SUCCESS(ISO)。渡されて読めるときは行の fetched_at ではなくこちらで古さを決める
+   * (policy_rates は追記のみで、値が変わらない行の fetched_at は何週間も前のままになるため)。
+   */
+  ingestLastSuccessAt?: string | null;
 }): Provenance {
   const fetched = input.fetchedAt ? Date.parse(input.fetchedAt) : Number.NaN;
+  const success = input.ingestLastSuccessAt ? Date.parse(input.ingestLastSuccessAt) : Number.NaN;
+  if (Number.isFinite(success)) {
+    return {
+      source_name: input.sourceName,
+      source_url: input.sourceUrl,
+      as_of: input.asOf,
+      fetched_at: input.fetchedAt,
+      is_estimate: false,
+      is_stale: input.now.getTime() - success > POLICY_INGEST_STALE_AFTER_HOURS * 3_600_000,
+      attribution: input.attribution,
+    };
+  }
   return {
     source_name: input.sourceName,
     source_url: input.sourceUrl,
@@ -408,6 +427,8 @@ export function buildPolicyHistory(
     visibleMax: number | null;
     /** DB の表が無い・ジョブ未実行などで、行が無いときの理由。 */
     emptyReason: { code: MissingReasonCode; message: string };
+    /** ingest:policy-rates の最後の SUCCESS(ISO)。無い・読めないときは行の fetched_at で判定する。 */
+    ingestLastSuccessAt?: string | null;
   },
 ): Pick<PolicySection, 'current' | 'last_change' | 'history'> {
   const toPoint = (row: PolicyInputRow): PolicyPoint => ({
@@ -420,6 +441,7 @@ export function buildPolicyHistory(
       fetchedAt: row.fetchedAt,
       attribution: options.attribution,
       now: options.now,
+      ...(options.ingestLastSuccessAt !== undefined ? { ingestLastSuccessAt: options.ingestLastSuccessAt } : {}),
     }),
   });
   if (rows.length === 0) {

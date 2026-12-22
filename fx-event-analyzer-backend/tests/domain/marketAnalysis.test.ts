@@ -133,6 +133,35 @@ describe('buildPolicyHistory', () => {
   });
 });
 
+describe('policy-rate staleness from the ingestion job', () => {
+  const staleOf = (built: ReturnType<typeof buildPolicyHistory>) => {
+    if (built.current.status !== 'AVAILABLE') throw new Error('current');
+    return built.current.data.provenance.is_stale;
+  };
+  // an unchanged rate fetched weeks ago (append-only table)
+  const oldRow = { ...point('2026-09-16', 2.5), fetchedAt: '2026-11-20T00:00:00.000Z' };
+  const opts = { now: NOW, attribution: null, visibleMax: null, emptyReason: EMPTY };
+
+  it('is fresh when the job succeeded recently, even though the row was fetched weeks ago', () => {
+    expect(staleOf(buildPolicyHistory([oldRow], opts))).toBe(true); // old rule (no job info)
+    expect(staleOf(buildPolicyHistory([oldRow], { ...opts, ingestLastSuccessAt: '2026-12-13T12:00:00.000Z' }))).toBe(
+      false,
+    );
+  });
+
+  it('is stale when the last success is older than 24 hours', () => {
+    const at = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
+    expect(staleOf(buildPolicyHistory([oldRow], { ...opts, ingestLastSuccessAt: at(23) }))).toBe(false);
+    expect(staleOf(buildPolicyHistory([oldRow], { ...opts, ingestLastSuccessAt: at(25) }))).toBe(true);
+  });
+
+  it('falls back to the fetched_at rule when the job log is unavailable (null) or unreadable', () => {
+    expect(staleOf(buildPolicyHistory([oldRow], { ...opts, ingestLastSuccessAt: null }))).toBe(true);
+    expect(staleOf(buildPolicyHistory([point('2026-09-16', 2.5)], { ...opts, ingestLastSuccessAt: null }))).toBe(false);
+    expect(staleOf(buildPolicyHistory([oldRow], { ...opts, ingestLastSuccessAt: 'not-a-date' }))).toBe(true);
+  });
+});
+
 describe('buildNextMeeting', () => {
   it('has a reason when no meeting is scheduled; otherwise days until and provenance', () => {
     expect(buildNextMeeting(null, NOW)).toMatchObject({ status: 'MISSING', reason: { code: 'NO_SCHEDULED_MEETING' } });

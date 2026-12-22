@@ -9,6 +9,8 @@
  * - Each job is wrapped: a failure (or a throw) is logged and never stops the other jobs or crashes the server.
  * - A job is skipped when ingestion_logs shows a SUCCESS for it within the last 5 hours (restarts / wake-ups of
  *   the host do not re-run needlessly). If that check itself fails the job runs (all jobs are idempotent).
+ * - Per-job backoff: a job whose latest attempt (any status, e.g. a persistent PARTIAL/FAILURE) started within the
+ *   last 30 minutes is skipped too (needs latestAttemptStartedAt; a failing check never blocks the run).
  * - Never logs secrets: only job names, statuses, counts and error messages.
  */
 import { assertDevTarget } from './devTarget.js';
@@ -20,6 +22,8 @@ import type { IngestionStore } from './store.js';
 export const SCHEDULER_FIRST_RUN_DELAY_MS = 90_000;
 export const SCHEDULER_INTERVAL_MS = 6 * 3_600_000;
 export const SCHEDULER_RECENT_SUCCESS_MS = 5 * 3_600_000;
+/** Backoff for a job whose latest attempt (any status) started this recently: a persistently PARTIAL/FAILURE job is not re-run on every restart. */
+export const SCHEDULER_RECENT_ATTEMPT_MS = 30 * 60_000;
 
 export interface SchedulerLogger {
   info(obj: Record<string, unknown>, msg?: string): void;
@@ -34,12 +38,15 @@ export interface InProcessSchedulerDeps {
   policyRateStore?: PolicyRateStore;
   /** completed_at (ISO) of the latest SUCCESS of `job`, or null. */
   latestSuccessAt: (job: string) => Promise<string | null>;
+  /** started_at (ISO) of the latest attempt of `job` with any status, or null. Optional: without it only the SUCCESS skip applies. */
+  latestAttemptStartedAt?: (job: string) => Promise<string | null>;
   logger: SchedulerLogger;
   jobs?: readonly ScheduledJobDef[];
   now?: () => Date;
   firstRunDelayMs?: number;
   intervalMs?: number;
   recentSuccessMs?: number;
+  recentAttemptMs?: number;
 }
 
 export interface InProcessScheduler {
@@ -70,6 +77,7 @@ export function startInProcessScheduler(deps: InProcessSchedulerDeps): InProcess
   const jobs = deps.jobs ?? SCHEDULE_JOBS;
   const now = deps.now ?? (() => new Date());
   const recentMs = deps.recentSuccessMs ?? SCHEDULER_RECENT_SUCCESS_MS;
+  const attemptMs = deps.recentAttemptMs ?? SCHEDULER_RECENT_ATTEMPT_MS;
   let running = false;
 
   async function runOne(def: ScheduledJobDef): Promise<void> {
@@ -86,6 +94,24 @@ export function startInProcessScheduler(deps: InProcessSchedulerDeps): InProcess
       if (last !== null && now().getTime() - Date.parse(last) < recentMs) {
         logger.info({ event: 'ingest_scheduler_skip_recent', job: def.job, last_success_at: last }, 'job skipped');
         return;
+      }
+      if (deps.latestAttemptStartedAt) {
+        let attempt: string | null = null;
+        try {
+          attempt = await deps.latestAttemptStartedAt(def.job);
+        } catch (error) {
+          logger.warn(
+            { event: 'ingest_scheduler_attempt_check_failed', job: def.job, error: String(error) },
+            'recent-attempt check failed; running the job',
+          );
+        }
+        if (attempt !== null && now().getTime() - Date.parse(attempt) < attemptMs) {
+          logger.info(
+            { event: 'ingest_scheduler_skip_recent_attempt', job: def.job, last_attempt_at: attempt },
+            'job skipped (recent attempt)',
+          );
+          return;
+        }
       }
       const result: JobResult = await def.run(
         deps.store,
@@ -145,4 +171,23 @@ export function startInProcessScheduler(deps: InProcessSchedulerDeps): InProcess
       if (interval) clearInterval(interval);
     },
   };
+}
+
+/**
+ * Builds the deps (repositories etc.) and starts the scheduler, never throwing: the scheduler is optional, so a
+ * synchronous failure (client construction, a bad env) is logged and the API keeps serving. Returns the handle (or null).
+ */
+export function startInProcessSchedulerSafely(
+  buildDeps: () => InProcessSchedulerDeps,
+  logger: SchedulerLogger,
+): InProcessScheduler | null {
+  try {
+    return startInProcessScheduler(buildDeps());
+  } catch (error) {
+    logger.error(
+      { event: 'ingest_scheduler_start_failed', error: error instanceof Error ? error.message : String(error) },
+      'in-process ingestion scheduler could not start; the API continues without it',
+    );
+    return null;
+  }
 }

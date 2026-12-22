@@ -24,7 +24,15 @@ export interface ProviderHttpSettings {
   maxRetries: number;
   /** First backoff; doubles each retry. */
   backoffMs: number;
+  /** Largest response body read (bytes). Default DEFAULT_MAX_BODY_BYTES. */
+  maxBodyBytes?: number;
 }
+
+/** A response larger than this is refused (a misbehaving or hijacked source must not exhaust memory). */
+export const DEFAULT_MAX_BODY_BYTES = 5 * 1024 * 1024;
+
+/** Use for sources where a redirect is never expected (official key-less CSV/JSON feeds): a redirect becomes a NETWORK error. */
+export const NO_REDIRECT: RequestInit = { redirect: 'error' };
 
 export interface HttpClientDeps {
   fetch?: typeof fetch;
@@ -176,7 +184,39 @@ export class HttpClient {
 
   async getText(url: string, init: RequestInit = {}): Promise<string> {
     const response = await this.request(url, init);
-    return response.text();
+    return this.readCapped(response, redactUrl(url));
+  }
+
+  /** Reads the body as text, throwing a (non-retryable) PARSE HttpError once it exceeds the cap. */
+  private async readCapped(response: Response, safeUrl: string): Promise<string> {
+    const max = this.settings.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+    const tooLarge = () =>
+      new HttpError(`${this.provider}: response body exceeds ${max} bytes (${safeUrl})`, null, false, 'PARSE');
+    const declared = Number(response.headers.get('content-length'));
+    if (Number.isFinite(declared) && declared > max) {
+      await response.body?.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    if (!response.body) {
+      const text = await response.text();
+      if (Buffer.byteLength(text) > max) throw tooLarge();
+      return text;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    let text = '';
+    for (;;) {
+      const { done, value } = (await reader.read()) as { done: boolean; value?: Uint8Array };
+      if (done) break;
+      total += value?.byteLength ?? 0;
+      if (total > max) {
+        await reader.cancel().catch(() => undefined);
+        throw tooLarge();
+      }
+      if (value) text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
   }
 
   async getJson(url: string, init: RequestInit = {}): Promise<unknown> {

@@ -5,6 +5,7 @@ import {
   SCHEDULER_INTERVAL_MS,
   isSchedulerEnabled,
   startInProcessScheduler,
+  startInProcessSchedulerSafely,
   type InProcessSchedulerDeps,
 } from '../../src/ingestion/inProcessScheduler.js';
 import { JobCounters, type JobResult } from '../../src/ingestion/runner.js';
@@ -170,6 +171,58 @@ describe('in-process scheduler', () => {
     expect(jobs[1]!.run).toHaveBeenCalledOnce();
     expect(jobs[2]!.run).toHaveBeenCalledOnce();
     s.stop();
+  });
+
+  it('backs off a job whose latest attempt (any status) started within 30 minutes', async () => {
+    const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString();
+    const attempts: Record<string, string | null> = { a: at(10), b: at(45), c: null };
+    const { deps, jobs, logger } = setup({ latestAttemptStartedAt: async (job) => attempts[job] ?? null });
+    const s = startInProcessScheduler(deps)!;
+    await s.runCycle();
+    expect(jobs[0]!.run).not.toHaveBeenCalled();
+    expect(jobs[1]!.run).toHaveBeenCalledOnce();
+    expect(jobs[2]!.run).toHaveBeenCalledOnce();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'ingest_scheduler_skip_recent_attempt', job: 'a' }),
+      expect.any(String),
+    );
+    // 30 minutes later the same job runs again
+    await vi.advanceTimersByTimeAsync(21 * 60_000);
+    await s.runCycle();
+    expect(jobs[0]!.run).toHaveBeenCalledOnce();
+    s.stop();
+  });
+
+  it('still runs the job when the recent-attempt check fails, and keeps the 5h SUCCESS skip', async () => {
+    const recent = new Date(Date.now() - 4 * 3_600_000).toISOString();
+    const { deps, jobs } = setup({
+      latestSuccessAt: async (job) => (job === 'a' ? recent : null),
+      latestAttemptStartedAt: async () => {
+        throw new Error('db down');
+      },
+    });
+    const s = startInProcessScheduler(deps)!;
+    await s.runCycle();
+    expect(jobs[0]!.run).not.toHaveBeenCalled();
+    expect(jobs[1]!.run).toHaveBeenCalledOnce();
+    s.stop();
+  });
+
+  it('startInProcessSchedulerSafely: a synchronous failure while building the deps is logged, never thrown', () => {
+    const logger = makeLogger();
+    const result = startInProcessSchedulerSafely(() => {
+      throw new Error('client construction failed');
+    }, logger);
+    expect(result).toBeNull();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'ingest_scheduler_start_failed', error: 'client construction failed' }),
+      expect.any(String),
+    );
+    // a healthy start returns the handle
+    const { deps } = setup();
+    const ok = startInProcessSchedulerSafely(() => deps, logger);
+    expect(ok).not.toBeNull();
+    ok!.stop();
   });
 
   it('runs the job when the recent-success check itself fails', async () => {
