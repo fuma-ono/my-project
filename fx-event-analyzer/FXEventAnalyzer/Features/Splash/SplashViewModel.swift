@@ -73,7 +73,7 @@ final class SplashViewModel: ObservableObject {
         minimumDisplayDuration: Duration = .seconds(1.6),
         maximumDisplayDuration: Duration = .seconds(60),
         prefetchCoordinator: HomePrefetchCoordinator = .shared,
-        progress: LaunchProgress = LaunchProgress(),
+        progress: LaunchProgress? = nil,
         onFinished: @escaping (SplashOutcome) -> Void
     ) {
         self.authService = authService
@@ -81,7 +81,7 @@ final class SplashViewModel: ObservableObject {
         self.minimumDisplayDuration = minimumDisplayDuration
         self.maximumDisplayDuration = maximumDisplayDuration
         self.prefetchCoordinator = prefetchCoordinator
-        self.progress = progress
+        self.progress = progress ?? LaunchProgress()
         self.onFinished = onFinished
     }
 
