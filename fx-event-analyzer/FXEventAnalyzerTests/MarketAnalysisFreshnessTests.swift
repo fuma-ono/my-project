@@ -55,3 +55,4 @@ final class MarketAnalysisFreshnessTests: XCTestCase {
         XCTAssertEqual(meta.plan, "FREE")
     }
 }
+
