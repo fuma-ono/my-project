@@ -7,6 +7,7 @@
  * next run compares against (sudden-drop check) and that GET /status summarises.
  * Messages carry counts and indicator codes only: no row ids, no secrets (they are shown by the public /status).
  */
+import { expiringTables, TABLE_VALIDITY_WARN_DAYS, type TableValidity } from './mappings/tableValidity.js';
 import type { JobCounters } from './runner.js';
 
 export const DATA_QUALITY_JOB = 'ingest:data-quality-check';
@@ -56,6 +57,12 @@ export interface JobLogEntry {
   completed_at: string | null;
 }
 
+/** A run that the pre-ingest guard stopped (ingestion_logs.error_message carries INGEST_GUARD_MARKER). */
+export interface GuardBlockEntry {
+  job: string;
+  started_at: string;
+}
+
 export interface DataQualityTotals {
   events: number;
   policy_rates: number;
@@ -70,6 +77,10 @@ export interface DataQualitySnapshot {
   /** ingestion_logs rows of the last ~14 days (any job, any status). */
   jobLogs: readonly JobLogEntry[];
   totals: DataQualityTotals;
+  /** Guard-stopped runs of the last ~14 days. Absent = not read (check reports OK). */
+  guardBlocks?: readonly GuardBlockEntry[];
+  /** Override of the human-table registry (tests). Default: TABLE_VALIDITIES. */
+  tableValidities?: readonly TableValidity[];
   /** Totals recorded by the previous data-quality run, or null (first run / unreadable). */
   previousTotals: DataQualityTotals | null;
 }
@@ -81,6 +92,8 @@ export interface DataQualityReader {
   countEvents(): Promise<number>;
   listPolicyRates(): Promise<PolicyRatePoint[]>;
   listJobLogs(sinceIso: string): Promise<JobLogEntry[]>;
+  /** Runs stopped by the pre-ingest guard since `sinceIso`. Optional: a reader without it skips the check. */
+  listGuardBlocks?(sinceIso: string): Promise<GuardBlockEntry[]>;
   /** details of the latest data-quality run, or null. */
   previousRunDetails(): Promise<Record<string, unknown> | null>;
 }
@@ -447,6 +460,54 @@ export function checkCountDrops(s: DataQualitySnapshot): CheckResult[] {
   ];
 }
 
+// ---- (f) table validity and the pre-ingest guard -----------------------------------------------------
+
+export function checkTableValidity(s: DataQualitySnapshot): CheckResult {
+  const code = 'TABLE_VALIDITY';
+  const found = expiringTables(s.now, s.tableValidities);
+  if (found.length === 0)
+    return result(code, 'OK', `no human-verified schedule table expires within ${TABLE_VALIDITY_WARN_DAYS} days`, {
+      expiring: 0,
+    });
+  const expired = found.filter((f) => f.daysLeft < 0).length;
+  const items = found.map((f) => `${f.id} until ${f.validUntil} (${f.daysLeft}d)`);
+  const shown = found
+    .slice(0, COVERAGE_MESSAGE_MAX_CODES)
+    .map((f) => f.id)
+    .join(', ');
+  const more = found.length > COVERAGE_MESSAGE_MAX_CODES ? ` (+${found.length - COVERAGE_MESSAGE_MAX_CODES} more)` : '';
+  return result(
+    code,
+    'WARN',
+    `${found.length} schedule table(s) expire within ${TABLE_VALIDITY_WARN_DAYS} days or already expired (${expired}): ${shown}${more}`,
+    { expiring: found.length, expired },
+    items,
+  );
+}
+
+/** A guard-stopped run that no later SUCCESS of the same job has cleared. */
+export function checkIngestGuard(s: DataQualitySnapshot): CheckResult {
+  const code = 'INGEST_GUARD';
+  const open: string[] = [];
+  const latestBlock = new Map<string, number>();
+  for (const b of s.guardBlocks ?? []) {
+    const t = Date.parse(b.started_at);
+    if (!Number.isNaN(t) && t > (latestBlock.get(b.job) ?? 0)) latestBlock.set(b.job, t);
+  }
+  for (const [job, t] of latestBlock) {
+    const ok = latestSuccessMs(s.jobLogs, job);
+    if (ok === null || ok < t) open.push(job);
+  }
+  if (open.length === 0) return result(code, 'OK', 'no ingest run was stopped by the change guard', { blocked: 0 });
+  return result(
+    code,
+    'WARN',
+    `${open.length} ingest job(s) were stopped: a run would change the event count by more than 20% (not applied; confirm, then re-run with INGEST_GUARD_OVERRIDE=1): ${open.sort().join(', ')}`,
+    { blocked: open.length },
+    open.sort(),
+  );
+}
+
 // ---- all checks, summary, job ---------------------------------------------------------------------------
 
 export function runAllChecks(s: DataQualitySnapshot): CheckResult[] {
@@ -460,6 +521,8 @@ export function runAllChecks(s: DataQualitySnapshot): CheckResult[] {
     checkPolicyRatesFresh(s),
     checkPolicyRateJumps(s),
     ...checkCountDrops(s),
+    checkTableValidity(s),
+    checkIngestGuard(s),
   ];
 }
 
@@ -477,7 +540,8 @@ function parseTotals(details: Record<string, unknown> | null): DataQualityTotals
 
 /** Reads the DB through `reader` (read-only) into a snapshot. Throws on a read failure (the job records it). */
 export async function collectSnapshot(reader: DataQualityReader, now: Date): Promise<DataQualitySnapshot> {
-  const [indicators, upcomingEvents, policyRates, jobLogs, events, previous] = await Promise.all([
+  const since = new Date(now.getTime() - LOG_LOOKBACK_DAYS * DAY_MS).toISOString();
+  const [indicators, upcomingEvents, policyRates, jobLogs, events, previous, guardBlocks] = await Promise.all([
     reader.listIndicators(),
     reader.listScheduledEvents(
       now.toISOString(),
@@ -487,6 +551,7 @@ export async function collectSnapshot(reader: DataQualityReader, now: Date): Pro
     reader.listJobLogs(new Date(now.getTime() - LOG_LOOKBACK_DAYS * DAY_MS).toISOString()),
     reader.countEvents(),
     reader.previousRunDetails().catch(() => null),
+    reader.listGuardBlocks ? reader.listGuardBlocks(since).catch(() => []) : Promise.resolve([]),
   ]);
   return {
     now,
@@ -495,6 +560,7 @@ export async function collectSnapshot(reader: DataQualityReader, now: Date): Pro
     policyRates,
     jobLogs,
     totals: { events, policy_rates: policyRates.length },
+    guardBlocks,
     previousTotals: parseTotals(previous),
   };
 }

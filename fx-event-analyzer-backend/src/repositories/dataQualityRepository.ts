@@ -2,11 +2,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   DATA_QUALITY_JOB,
   type DataQualityReader,
+  type GuardBlockEntry,
   type IndicatorInfo,
   type JobLogEntry,
   type PolicyRatePoint,
   type ScheduledEventInfo,
 } from '../ingestion/dataQuality.js';
+import { INGEST_GUARD_MARKER } from '../ingestion/ingestGuard.js';
 import type { StatusReader } from '../ingestion/systemStatus.js';
 import { createIngestionLogReader } from './ingestionRepository.js';
 
@@ -92,6 +94,19 @@ export function createDataQualityReader(supabase: SupabaseClient): DataQualityRe
           .from('ingestion_logs')
           .select('job, status, started_at, completed_at')
           .not('job', 'is', null)
+          .gte('started_at', sinceIso)
+          .order('started_at', { ascending: false })
+          .range(from, to),
+      );
+    },
+
+    async listGuardBlocks(sinceIso: string): Promise<GuardBlockEntry[]> {
+      return allPages<GuardBlockEntry>((from, to) =>
+        supabase
+          .from('ingestion_logs')
+          .select('job, started_at')
+          .not('job', 'is', null)
+          .like('error_message', `%${INGEST_GUARD_MARKER}%`)
           .gte('started_at', sinceIso)
           .order('started_at', { ascending: false })
           .range(from, to),

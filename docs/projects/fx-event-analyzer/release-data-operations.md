@@ -21,6 +21,8 @@
 | POLICY_RATE_STALE | 系列(国/金利)の最新行が 120 日より古い。追記のみなので「変更なし」は正常。直近 24 時間に `ingest:policy-rates` が SUCCESS なら OK | 古く、かつ 24 時間以内の成功なし | 表が空 |
 | POLICY_RATE_JUMP | 直近 180 日の 1 回の変化が 2.0 ポイント超(古い履歴は永久に鳴るので対象外) | 該当あり | - |
 | COUNT_DROP_EVENTS / COUNT_DROP_POLICY_RATES | `economic_events` / `policy_rates` の総数が、前回の実行より 20% 超減った | - | 該当あり |
+| TABLE_VALIDITY | 人が確認して書く予定の表(`mappings/tableValidity.ts` の `TABLE_VALIDITIES`)の `validUntil` まで 30 日以内、または期限切れ | 該当あり | - |
+| INGEST_GUARD | 取り込み前ガード(§5b)が止めた実行があり、その後に同じジョブの SUCCESS が無い | 該当あり | - |
 
 ## 3. /status の読み方
 
@@ -73,6 +75,18 @@ WARN: POLICY_RATE_JUMP は政策金利の誤りの疑い(追記のみなので�
 | BoJ・ECB(`centralBankSchedule.ts`) | JP/EU の金融政策会合 | https://www.boj.or.jp/mopo/mpmsche_minu/index.htm 、https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html | 表の checkedAt | 2027-09-01 |
 
 更新手順: 公式ページで日付・時刻・タイムゾーンを確認 → 表の該当ファイルを更新(`checkedAt` を当日に、出典 URL を残す)→ テスト → PR → デプロイ後に scheduler の次サイクル、または `npm run ingest:<job>`(`--dry-run` があるジョブは先に dry-run)。
+
+### 5a. 表の有効期限(valid_until)
+
+- 各表の `validUntil`(YYYY-MM-DD = その日までの予定を載せている)は `src/ingestion/mappings/tableValidity.ts` に集約。期限の 30 日前から `TABLE_VALIDITY` が WARN を出し、`/status` の `issues` に表の識別名が出る(期限切れも WARN のまま。予定が実際に無くなれば SCHEDULE_COVERAGE が ERROR)。
+- 表を延長したら `validUntil` を新しい最終日に直す。テストが「`validUntil` は表の最終の日付を超えない」ことを確かめる。規則から生成する表(US_INITIAL_CLAIMS・ISM)は対象外。
+- 現在の確認: FOMC 議事要旨の表は 2026-12-30 までのため、2026-12-22 から WARN が出る(calendar.json に載った議事要旨を足して直す)。
+
+### 5b. 取り込み前ガード(1 回の増減 20% 上限)
+
+- `ingestOfficialScheduleTables`(BoJ/ECB・GB/AU/CA・US 追加・世界追加・US_INITIAL_CLAIMS の表方式)は、書く前に表ごとに「新規に増える件数」「表から消える(未来・SCHEDULED)件数」を既存件数と比べ、どちらかが 20% を超えるなら**その表は何も書かず**止める。`ingestion_logs` の `error_message` に `ingest_guard_blocked: ...`、`details.guard_blocked` に件数が残り、ジョブは PARTIAL/FAILURE になる。ほかの表は続ける。既存 0 件(初回)は止めない。
+- 表を 1 年分延長するなど意図した大きな変更は、中身を確認してから `INGEST_GUARD_OVERRIDE=1` を付けて再実行する(DB に書く実行はこれまでどおり人の承認の範囲)。止まった実行は INGEST_GUARD が WARN にし、`/status` に出る。以後同じジョブが SUCCESS すれば消える。
+- 未対応: FOMC・Retail・JP CPI・BLS・Eurostat の専用パイプラインは同じガードをまだ持たない(別途)。
 
 ## 6. リリース前ゲートとの対応
 

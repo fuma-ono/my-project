@@ -17,6 +17,7 @@
 import type { OfficialScheduleEntry, OfficialScheduleTable } from '../mappings/gbAuCaSchedule.js';
 import type { JobCounters } from '../runner.js';
 import type { EventPatch, IngestionStore, ProviderEventRow } from '../store.js';
+import { evaluateIngestGuard, guardOverrideFromEnv } from '../ingestGuard.js';
 import { zonedWallTimeToUtc } from '../time.js';
 
 /** UTC の時刻を日本時間の 'YYYY-MM-DD HH:mm JST' にする(表示用。夏時間の影響は UTC への変換の側で済んでいる)。 */
@@ -83,6 +84,8 @@ export async function ingestOfficialScheduleTables(
     now?: () => Date;
     /** true = dry-run(HQ指示 2026-11-13): DB に書かない。plan と件数だけ返す */
     dryRun?: boolean;
+    /** true = 1 回で既存件数の 20% 超の増減も適用する(INGEST_GUARD_OVERRIDE=1 でも可)。省略 = 止める */
+    guardOverride?: boolean;
   },
   counters: JobCounters,
 ): Promise<OfficialScheduleResult> {
@@ -100,6 +103,29 @@ export async function ingestOfficialScheduleTables(
     }
     const existing = new Map<string, ProviderEventRow>();
     for (const row of await deps.store.listEventsByProvider(table.provider)) existing.set(row.provider_event_id, row);
+
+    // 取り込み前ガード(§1a): 1 回で既存件数の 20% 超が増える/消える表は、何も書かずに止めて記録する。
+    if (!(deps.guardOverride ?? guardOverrideFromEnv())) {
+      const ids = new Set<string>();
+      let inserts = 0;
+      for (const entry of table.entries) {
+        const id = officialScheduleProviderEventId(table.provider, entry);
+        if (ids.has(id)) continue;
+        ids.add(id);
+        const at = officialScheduleUtc(entry);
+        if (!existing.has(id) && at && at.getTime() > now && !entry.cancelled) inserts += 1;
+      }
+      let removals = 0;
+      for (const [id, row] of existing) {
+        if (!ids.has(id) && row.status === 'SCHEDULED' && Date.parse(row.release_datetime) > now) removals += 1;
+      }
+      const verdict = evaluateIngestGuard({ existing: existing.size, inserts, removals });
+      if (verdict.blocked) {
+        counters.error(`${table.provider}: ${verdict.reason}`);
+        counters.note('guard_blocked', { provider: table.provider, existing: existing.size, inserts, removals });
+        continue; // この表は何も書かない(ほかの表は続ける)
+      }
+    }
 
     const seen = new Set<string>();
     for (const entry of table.entries) {

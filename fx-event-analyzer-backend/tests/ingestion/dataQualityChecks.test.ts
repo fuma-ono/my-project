@@ -60,6 +60,7 @@ function snapshot(over: Partial<DataQualitySnapshot> = {}): DataQualitySnapshot 
     jobLogs: okLogs(),
     totals: { events: 100, policy_rates: 50 },
     previousTotals: { events: 100, policy_rates: 50 },
+    tableValidities: [],
     ...over,
   };
 }
@@ -275,7 +276,7 @@ describe('checkCountDrops', () => {
 describe('runAllChecks / runDataQualityCheck', () => {
   it('a healthy snapshot is all OK, and messages hold no ids', () => {
     const checks = runAllChecks(snapshot());
-    expect(summarizeChecks(checks)).toEqual({ OK: 10, WARN: 0, ERROR: 0 });
+    expect(summarizeChecks(checks)).toEqual({ OK: 12, WARN: 0, ERROR: 0 });
     expect(JSON.stringify(checks)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
   });
 
@@ -295,9 +296,10 @@ describe('runAllChecks / runDataQualityCheck', () => {
     const counters = new JobCounters();
     await runDataQualityCheck(reader(), counters, () => NOW);
     expect(counters.errors).toBe(0);
-    expect(counters.fetched).toBe(10);
-    expect(counters.success).toBe(10);
-    expect(counters.details.summary).toEqual({ OK: 10, WARN: 0, ERROR: 0 });
+    expect(counters.fetched).toBe(12);
+    expect(counters.success).toBe(12);
+    // The real table registry has tables expiring within 30 days of NOW (TABLE_VALIDITY WARN).
+    expect(counters.details.summary).toEqual({ OK: 11, WARN: 1, ERROR: 0 });
     expect(counters.details.totals).toEqual({ events: 100, policy_rates: 2 });
     expect(counters.details.checked_at).toBe(NOW.toISOString());
   });
