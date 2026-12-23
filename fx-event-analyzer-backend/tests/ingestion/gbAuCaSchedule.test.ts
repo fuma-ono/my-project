@@ -304,9 +304,9 @@ describe('ingestOfficialScheduleTables', () => {
       favorable_direction: 'HIGHER_IS_POSITIVE',
     }));
   });
-  const run = (tables: readonly OfficialScheduleTable[] = GB_AU_CA_SCHEDULES, now = NOW) => {
+  const run = (tables: readonly OfficialScheduleTable[] = GB_AU_CA_SCHEDULES, now = NOW, guardOverride = false) => {
     const counters = new JobCounters();
-    return ingestOfficialScheduleTables({ store, tables, now: () => now }, counters).then((result) => ({
+    return ingestOfficialScheduleTables({ store, tables, now: () => now, guardOverride }, counters).then((result) => ({
       result,
       counters,
     }));
@@ -420,7 +420,8 @@ describe('ingestOfficialScheduleTables', () => {
 
   it('an entry removed from the table is only logged, never deleted', async () => {
     await run([{ provider: 'p', entries: [at({ key: 'a' }), at({ key: 'b', releaseDate: '2026-11-19' })] }]);
-    const { result } = await run([{ provider: 'p', entries: [at({ key: 'a' })] }]);
+    // 1 of 2 rows is 50%: the change guard would stop it, so this test of the removal report overrides it.
+    const { result } = await run([{ provider: 'p', entries: [at({ key: 'a' })] }], NOW, true);
     expect(result.removed).toEqual(['p:GB_CPI:b']);
     expect(store.events).toHaveLength(2);
   });
