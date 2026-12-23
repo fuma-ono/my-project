@@ -160,8 +160,17 @@ final class ScreenPreviewRenderTests: XCTestCase {
         }
     }
 
+    /// 鮮度つき(meta.data_as_of)の固定 JSON。`hoursAgo` 時間前が最終更新。
+    private func withFreshness(_ json: String, hoursAgo: Double, stale: Bool) -> String {
+        let asOf = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-hoursAgo * 3600))
+        return json.replacingOccurrences(
+            of: #""plan":"FREE""#,
+            with: #""plan":"FREE","data_as_of":{"as_of":"\#(asOf)","is_stale":\#(stale),"stale_after_hours":13}"#
+        )
+    }
+
     func testRenderMarketAnalysisUSDJPY() throws {
-        let result = try MarketFixtures.comparison(MarketFixtures.usdjpy)
+        let result = try MarketFixtures.comparison(withFreshness(MarketFixtures.usdjpy, hoursAgo: 2, stale: false))
         try render(name: "market-usdjpy") {
             MarketAnalysisRootView(service: PreviewStubProvider(outcome: .success(result)), initialPair: "USDJPY")
         }
@@ -175,7 +184,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
     }
 
     func testRenderMarketAnalysisEURJPY() throws {
-        let result = try MarketFixtures.comparison(MarketFixtures.eurjpy)
+        let result = try MarketFixtures.comparison(withFreshness(MarketFixtures.eurjpy, hoursAgo: 20, stale: true))
         try render(name: "market-eurjpy") {
             MarketAnalysisRootView(service: PreviewStubProvider(outcome: .success(result)), initialPair: "EURJPY")
         }
@@ -205,7 +214,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
     // MARK: - 分析ハブ全体(ヘッダー・4 区分・中身・ボトムバー)
 
     private func hubScreen(name: String, tab: StrategyAnalysisTab, scrollToBottom: Bool = false) throws {
-        let result = try MarketFixtures.comparison(MarketFixtures.usdjpy)
+        let result = try MarketFixtures.comparison(withFreshness(MarketFixtures.usdjpy, hoursAgo: 20, stale: true))
         let builders = StrategyAnalysisSectionBuilders(
             marketAnalysis: {
                 AnyView(MarketAnalysisRootView(service: PreviewStubProvider(outcome: .success(result)), initialPair: "USDJPY"))
@@ -226,6 +235,10 @@ final class ScreenPreviewRenderTests: XCTestCase {
 
     func testRenderHubMarket() throws {
         try hubScreen(name: "hub-market", tab: .marketAnalysis)
+    }
+
+    func testRenderHubMarketBottom() throws {
+        try hubScreen(name: "hub-market-bottom", tab: .marketAnalysis, scrollToBottom: true)
     }
 
     // MARK: - みんなの分析(架空のデータを ScriptedAPIClient から流して描く)

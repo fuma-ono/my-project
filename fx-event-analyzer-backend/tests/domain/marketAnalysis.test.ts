@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildDataAsOf,
   buildMacroRow,
+  freshnessJobsFor,
   buildNextMeeting,
   buildPolicyHistory,
   compareDirection,
@@ -231,5 +233,45 @@ describe('buildMacroRow', () => {
     if (noPrev.reading.status !== 'AVAILABLE') throw new Error('reading');
     expect(reason(noPrev.reading.data.previous)).toBe('INSUFFICIENT_HISTORY');
     expect(reason(noPrev.reading.data.change)).toBe('INSUFFICIENT_HISTORY');
+  });
+});
+
+describe('buildDataAsOf', () => {
+  const at = (hoursAgo: number) => new Date(NOW.getTime() - hoursAgo * 3_600_000).toISOString();
+
+  it('uses the oldest latest-SUCCESS among the jobs and is not stale within 13 hours', () => {
+    const r = buildDataAsOf(
+      [
+        { job: 'a', lastSuccessAt: at(1) },
+        { job: 'b', lastSuccessAt: at(12) },
+      ],
+      NOW,
+    );
+    expect(r.as_of).toBe(at(12));
+    expect(r.is_stale).toBe(false);
+    expect(r.stale_after_hours).toBe(13);
+  });
+
+  it('is stale beyond 13 hours', () => {
+    expect(buildDataAsOf([{ job: 'a', lastSuccessAt: at(13.5) }], NOW).is_stale).toBe(true);
+  });
+
+  it('a job with no SUCCESS yields as_of null and stale (the screen must not claim freshness)', () => {
+    const r = buildDataAsOf(
+      [
+        { job: 'a', lastSuccessAt: at(1) },
+        { job: 'b', lastSuccessAt: null },
+      ],
+      NOW,
+    );
+    expect(r.as_of).toBeNull();
+    expect(r.is_stale).toBe(true);
+    expect(r.jobs).toHaveLength(2);
+  });
+
+  it('maps regions to de-duplicated jobs', () => {
+    const jobs = freshnessJobsFor(['EU', 'JP']);
+    expect(jobs).toContain('ingest:policy-rates');
+    expect(new Set(jobs).size).toBe(jobs.length);
   });
 });

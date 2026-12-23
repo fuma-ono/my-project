@@ -78,7 +78,8 @@ struct MarketAnalysisContentView: View {
                 ForEach(comparison.sections, id: \.region) { section in
                     MarketCountryCard(section: section)
                 }
-                notesCard
+                notesCard(freshness: MarketAnalysisFormat.freshness(
+                    comparison.meta.dataAsOf, now: Date(), timeZone: AppPreferences.shared.timeZone))
             case .gated(let reason):
                 messageCard(MarketAnalysisText.gateText(reason))
             case .preparing(let reason):
@@ -101,11 +102,25 @@ struct MarketAnalysisContentView: View {
     }
 
     /// 仮の注記 3 つを 1 枚にまとめたカード(文言は変えない)。
-    private var notesCard: some View {
+    private func notesCard(freshness: MarketAnalysisFormat.Freshness?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(MarketAnalysisText.provisionalTexts, id: \.self) { text in
                 NotoText.text(text, size: 6.5).foregroundStyle(SettingsCardStyle.subtitleColor)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let freshness, freshness.lastUpdatedText != nil || freshness.isStale {
+                HStack(spacing: 4) {
+                    if let text = freshness.lastUpdatedText {
+                        NotoText.text(text, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
+                            .accessibilityIdentifier("marketLastUpdated")
+                    }
+                    if freshness.isStale {
+                        NotoText.text("更新が遅れています", size: 6).foregroundStyle(Color.black)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(Capsule().fill(V5P.yellow))
+                            .accessibilityIdentifier("marketStaleChip")
+                    }
+                }
             }
         }
         .padding(9)
@@ -290,3 +305,4 @@ struct MarketCountryCard: View {
         }
     }
 }
+
