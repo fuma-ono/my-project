@@ -232,6 +232,16 @@ final class Milestone5Tests: XCTestCase {
         s.reason = "採用: 完成が短すぎるため、評価は低いが足した(海・水辺)"
         s.speech = true
         XCTAssertEqual(SceneReason.plain(s), "長さを整えるために入れた場面（海・水辺）。会話が入っています")
+        // 撮った順に並べるスタイル(掴み・締めの印が無い)でも、最初と最後の場面はそう伝える(3 つとも同じ理由に見えないように)
+        s.reason = "採用: この動画で最も評価の高い場面(海・水辺)"
+        s.speech = false
+        XCTAssertEqual(SceneReason.plain(s, position: .first), "最初に見せる場面・この動画でいちばん良い場面（海・水辺）")
+        XCTAssertEqual(SceneReason.plain(s, position: .middle), "この動画でいちばん良い場面（海・水辺）")
+        XCTAssertEqual(SceneReason.plain(s, position: .last), "最後を締める場面・この動画でいちばん良い場面（海・水辺）")
+        XCTAssertEqual(SceneReason.plain(s, position: .only), "この動画でいちばん良い場面（海・水辺）")
+        XCTAssertEqual(SceneReason.Position(index: 0, count: 3), .first)
+        XCTAssertEqual(SceneReason.Position(index: 2, count: 3), .last)
+        XCTAssertEqual(SceneReason.Position(index: 0, count: 1), .only)
         for text in [SceneReason.plain(s)] {
             XCTAssertFalse(text.contains("評価"), text)
             XCTAssertFalse(text.contains("採用"), text)

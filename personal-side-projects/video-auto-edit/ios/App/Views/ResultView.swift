@@ -48,13 +48,15 @@ struct ResultScreen: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// iPad の縦向きなど、広い画面で上下に並べるとき
+    private var wide: Bool { sizeClass == .regular }
 
     var body: some View {
         Group {
             if let r = model.result(id) {
                 GeometryReader { geo in
-                    if sizeClass == .regular && geo.size.width > 700 {
-                        // iPad など: 左に動画(約 60%)、右に操作
+                    if sizeClass == .regular && geo.size.width > 700 && geo.size.width > geo.size.height {
+                        // iPad の横向きなど: 左に動画(約 60%)、右に操作(縦向きは上下に並べる。横に並べると下が大きく空く)
                         HStack(alignment: .top, spacing: 28) {
                             VStack(alignment: .leading, spacing: 12) {
                                 video(r, width: geo.size.width * 0.58 - 24, maxHeight: geo.size.height * 0.8)
@@ -69,13 +71,13 @@ struct ResultScreen: View {
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 18) {
-                                video(r, width: min(600, geo.size.width - 40), maxHeight: geo.size.height * 0.6)
+                                video(r, width: min(wide ? 760 : 600, geo.size.width - 40), maxHeight: geo.size.height * (wide ? 0.5 : 0.6))
                                 metaLine(r)
                                 actions(r)
                             }
                             .padding(.horizontal, 20)
                             .padding(.vertical, 12)
-                            .frame(maxWidth: 640)
+                            .frame(maxWidth: wide ? 800 : 640)
                             .frame(maxWidth: .infinity)
                         }
                     }
@@ -416,7 +418,7 @@ struct ScenesSheet: View {
                 Text("\(s.name) \(Format.duration(s.start))–\(Format.duration(s.end))")
                     .font(.subheadline.weight(.semibold))
                     .strikethrough(isRemoved)
-                Text(SceneReason.plain(s))
+                Text(SceneReason.plain(s, position: SceneReason.Position(index: i, count: segments.count)))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
@@ -449,12 +451,20 @@ struct ScenesSheet: View {
 
 /// 場面を選んだ理由を、わかる言葉にする(プランナーの理由は開発用の言葉なので、画面には出さない)
 enum SceneReason {
-    static func plain(_ s: PlanSegment) -> String {
+    /// 完成の中の位置(最初・最後は、プランナーが掴み・締めとして置かなくても、そう伝える)
+    enum Position {
+        case first, middle, last, only
+        init(index: Int, count: Int) {
+            if count <= 1 { self = .only } else if index == 0 { self = .first } else if index == count - 1 { self = .last } else { self = .middle }
+        }
+    }
+
+    static func plain(_ s: PlanSegment, position: Position = .middle) -> String {
         let r = s.reason
         var parts: [String] = []
-        if r.contains("冒頭の掴み") {
+        if r.contains("冒頭の掴み") || position == .first {
             parts.append("最初に見せる場面")
-        } else if r.contains("締めの場面") {
+        } else if r.contains("締めの場面") || position == .last {
             parts.append("最後を締める場面")
         }
         if r.contains("最も評価の高い") {
@@ -496,6 +506,7 @@ struct MusicSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color(.systemGroupedBackground))   // 後ろの画面が透けて文字が重なって見えないように
     }
 
     private func option(_ on: Bool, title: String, detail: String) -> some View {

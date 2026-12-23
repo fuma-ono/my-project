@@ -32,8 +32,8 @@ enum ScreenshotHooks {
 
     /// 見本の字幕(完成動画の中の時刻。1 行 16 文字以内)
     static let demoSubtitleEvents: [SubtitleEvent] = [
-        SubtitleEvent(s: 3.8, e: 6.2, lines: ["夕日がすごくきれいだね"]),
-        SubtitleEvent(s: 7.2, e: 9.6, lines: ["鳥の声が聞こえる"]),
+        SubtitleEvent(s: 3.8, e: 6.2, lines: ["ここ、すごくいい景色だね"]),
+        SubtitleEvent(s: 7.2, e: 9.6, lines: ["ちょっと休んでいこうか"]),
         SubtitleEvent(s: 10.6, e: 13.2, lines: ["このあと駅のほうも", "歩いてみようか"]),
     ]
 

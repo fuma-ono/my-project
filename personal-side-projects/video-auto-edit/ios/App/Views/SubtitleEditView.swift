@@ -34,11 +34,14 @@ struct SubtitleEditView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // 動画の形のままの大きさにする(横いっぱいの黒い帯を出さない)
                 VideoPlayer(player: player.player)
                     .aspectRatio(aspect, contentMode: .fit)
                     .frame(maxHeight: 220)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                     .frame(maxWidth: .infinity)
-                    .background(Color.black, ignoresSafeAreaEdges: [])     // 黒を上のバーの裏まで広げない(題名が見えなくなる)
                     .accessibilityLabel("できあがった動画")
                 List {
                     Section {
@@ -46,7 +49,7 @@ struct SubtitleEditView: View {
                             row(item)
                         }
                     } header: {
-                        Text("押すとその場面から再生します。左にスワイプで消せます")
+                        Text("押すとその場面から再生します。ごみ箱のボタンか、左にスワイプで消せます")
                             .textCase(nil)
                     }
                     if edits.hasChanges {
@@ -58,6 +61,7 @@ struct SubtitleEditView: View {
                 }
                 .listStyle(.insetGrouped)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("字幕を直す")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

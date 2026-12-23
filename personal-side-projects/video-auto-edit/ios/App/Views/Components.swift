@@ -78,6 +78,7 @@ struct ClipThumbnail: View {
                     .padding(.vertical, 2)
                     .background(Capsule().fill(.black.opacity(0.55)))
                     .padding(5)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)   // 絵の上の小さな札は大きくしない(絵が隠れる。読み上げでは長さを読む)
             }
         }
         .frame(width: width, height: width * 0.62)
