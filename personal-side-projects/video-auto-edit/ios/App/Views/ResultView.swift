@@ -1,0 +1,509 @@
+import AVFoundation
+import AVKit
+import PhotosUI
+import SwiftUI
+import VAECore
+
+/// くり返し再生するプレイヤー(できあがり・字幕を直す画面)
+@MainActor
+final class LoopingPlayer: ObservableObject {
+    let player = AVQueuePlayer()
+    private var looper: AVPlayerLooper?
+    private(set) var url: URL?
+
+    func load(_ url: URL, autoplay: Bool = true) {
+        if url != self.url {
+            self.url = url
+            player.removeAllItems()
+            looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        }
+        if autoplay { player.play() }
+    }
+
+    func pause() { player.pause() }
+
+    /// t 秒から再生する
+    func play(from t: Double) {
+        player.seek(to: CMTime(seconds: max(0, t), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        player.play()
+    }
+}
+
+/// できあがりの画面のシート
+enum ResultSheet: String, Identifiable {
+    case scenes, music, subtitles
+    var id: String { rawValue }
+}
+
+/// D できあがり
+struct ResultScreen: View {
+    @ObservedObject var model: EditorModel
+    let id: UUID
+    @StateObject private var player = LoopingPlayer()
+    @State private var sheet: ResultSheet?
+    /// シートを閉じた後に行う書き出し直し(シートが閉じきってから処理中の画面を出す)
+    @State private var pending: (() -> Void)?
+    @State private var confirmDone = false
+    @State private var saving = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Group {
+            if let r = model.result(id) {
+                GeometryReader { geo in
+                    if sizeClass == .regular && geo.size.width > 700 {
+                        // iPad など: 左に動画(約 60%)、右に操作
+                        HStack(alignment: .top, spacing: 28) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                video(r, maxHeight: geo.size.height * 0.8)
+                                metaLine(r)
+                            }
+                            .frame(width: geo.size.width * 0.58)
+                            ScrollView {
+                                actions(r).padding(.bottom, 24)
+                            }
+                        }
+                        .padding(24)
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                video(r, maxHeight: geo.size.height * 0.6)
+                                metaLine(r)
+                                actions(r)
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: 640)
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+                .onAppear { player.load(r.outputURL) }
+                .onChange(of: r.outputURL) { _, url in player.load(url) }
+            } else {
+                Color.clear
+            }
+        }
+        .onDisappear { player.pause() }
+        .navigationTitle(model.result(id)?.parentID == nil ? "できあがり" : "SNS用（縦）")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(model.result(id)?.parentID == nil)
+        .toolbar {
+            ToolbarItem(placement: model.result(id)?.parentID == nil ? .topBarLeading : .topBarTrailing) {
+                Button("完了") {
+                    if model.hasUnsavedResults { confirmDone = true } else { model.finish() }
+                }
+                .accessibilityIdentifier("doneButton")
+            }
+        }
+        .confirmationDialog("保存していない動画があります", isPresented: $confirmDone, titleVisibility: .visible) {
+            Button("保存して終わる") { model.saveAndFinish() }
+            Button("保存しないで終わる", role: .destructive) { model.finish() }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("終わると、作った動画はこの端末から消えます")
+        }
+        .sheet(item: $sheet, onDismiss: runPending) { s in
+            sheetContent(s)
+        }
+    }
+
+    private func runPending() {
+        let action = pending
+        pending = nil
+        action?()
+    }
+
+    // MARK: 動画
+
+    private func video(_ r: EditResult, maxHeight: CGFloat) -> some View {
+        let aspect = r.outputSize.height > 0 ? r.outputSize.width / r.outputSize.height : 16.0 / 9.0
+        return VideoPlayer(player: player.player)
+            .aspectRatio(aspect, contentMode: .fit)
+            .frame(maxHeight: max(200, maxHeight))
+            .frame(maxWidth: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityLabel("できあがった動画")
+            .accessibilityIdentifier("resultVideo")
+    }
+
+    /// 「12月23日・14秒・Vlog」
+    private func metaLine(_ r: EditResult) -> some View {
+        let parts = [r.day.map(Format.day), Format.seconds(r.duration), r.style.displayName].compactMap { $0 }
+        return Text(parts.joined(separator: "・"))
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityIdentifier("resultMeta")
+    }
+
+    // MARK: 操作
+
+    private func actions(_ r: EditResult) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            saveShare(r)
+            if let msg = model.resultMessage {
+                Label(msg, systemImage: "info.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .card(padding: 12)
+                    .accessibilityIdentifier("resultMessage")
+            }
+            if r.fromSample && r.parentID == nil { sampleCard }
+            actionList(r)
+            if !r.notes.isEmpty { NotesCard(notes: r.notes) }
+        }
+    }
+
+    @ViewBuilder
+    private func saveShare(_ r: EditResult) -> some View {
+        VStack(spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    saveButton(r)
+                    shareButton(r)
+                }
+                VStack(spacing: 10) {
+                    saveButton(r)
+                    shareButton(r)
+                }
+            }
+            if r.savedToPhotos {
+                Button {
+                    if let u = URL(string: "photos-redirect://") { openURL(u) }
+                } label: {
+                    Label("写真で見る", systemImage: "photo")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("openPhotos")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func saveButton(_ r: EditResult) -> some View {
+        if r.savedToPhotos {
+            Label("保存しました", systemImage: "checkmark")
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(Color.accentColor)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(0.12)))
+                .accessibilityIdentifier("savedLabel")
+        } else {
+            Button {
+                saving = true
+                Task {
+                    await model.save(id)
+                    saving = false
+                }
+            } label: {
+                Label("写真に保存", systemImage: "square.and.arrow.down")
+                    .font(.headline)
+                    .foregroundStyle(saving ? Color.secondary : Color.onAccent)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(saving)
+            .accessibilityIdentifier("saveButton")
+        }
+    }
+
+    @ViewBuilder
+    private func shareButton(_ r: EditResult) -> some View {
+        let title = "Clipwrap・" + [r.day.map(Format.day), r.style.displayName].compactMap { $0 }.joined(separator: "・")
+        Group {
+            if let thumb = r.thumbnail {
+                ShareLink(item: r.outputURL, preview: SharePreview(title, image: Image(uiImage: thumb))) {
+                    shareLabel
+                }
+            } else {
+                ShareLink(item: r.outputURL, preview: SharePreview(title)) {
+                    shareLabel
+                }
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityIdentifier("shareButton")
+    }
+
+    private var shareLabel: some View {
+        Label("共有", systemImage: "square.and.arrow.up")
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 34)
+    }
+
+    private var sampleCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("サンプルです。自分の動画でも作ってみましょう")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos,
+                         preferredItemEncoding: .current) {
+                Label("動画を選ぶ", systemImage: "photo.on.rectangle.angled")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("samplePickVideos")
+        }
+        .card()
+        .accessibilityIdentifier("sampleCard")
+    }
+
+    private func actionList(_ r: EditResult) -> some View {
+        VStack(spacing: 0) {
+            let editable = r.context != nil
+            if editable && r.styleID != EditStyle.sns.id {
+                row("SNS用（縦）も作る", icon: "rectangle.portrait", value: nil, id: "makeSNS") {
+                    model.makeSNSVersion(of: id)
+                }
+                Divider().padding(.leading, 52)
+            }
+            if r.canEditSubtitles, let edits = r.subtitleEdits {
+                row("字幕を直す", icon: "captions.bubble", value: "\(edits.items.count)件", id: "editSubtitles") {
+                    sheet = .subtitles
+                }
+                Divider().padding(.leading, 52)
+            }
+            if editable {
+                row("音楽", icon: "music.note", value: r.musicOn ? "おまかせ" : "なし", id: "musicButton") {
+                    sheet = .music
+                }
+                Divider().padding(.leading, 52)
+            }
+            row("AIが選んだ場面", icon: "sparkles.rectangle.stack", value: "\(r.plan.segments.count)場面", id: "scenesButton") {
+                sheet = .scenes
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemBackground)))
+        .disabled(model.isBusy)
+    }
+
+    private func row(_ title: String, icon: String, value: String?, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 24)
+                Text(title)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let value {
+                    Text(value).foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+    }
+
+    // MARK: シート
+
+    @ViewBuilder
+    private func sheetContent(_ s: ResultSheet) -> some View {
+        if let r = model.result(id) {
+            switch s {
+            case .scenes:
+                ScenesSheet(result: r, canRemove: r.context != nil) { removed in
+                    pending = { model.rerender(id, .removeScenes(removed)) }
+                }
+            case .music:
+                MusicSheet(musicOn: r.musicOn) { on in
+                    pending = { model.rerender(id, .music(on)) }
+                }
+            case .subtitles:
+                if let edits = r.subtitleEdits, let ctx = r.context {
+                    SubtitleEditView(videoURL: r.outputURL, videoSize: r.outputSize, edits: edits,
+                                     layout: ctx.subtitleLayout) { newEdits in
+                        pending = { model.rerender(id, .subtitles(newEdits)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// AI が選んだ場面(場面の絵・わかる言葉の理由)。場面を外して作り直せる(解析はやり直さない)
+struct ScenesSheet: View {
+    let result: EditResult
+    let canRemove: Bool
+    let onApply: ([Int]) -> Void
+    @State private var removed: Set<Int> = []
+    @State private var thumbs: [Int: UIImage] = [:]
+    @Environment(\.dismiss) private var dismiss
+
+    private var segments: [PlanSegment] { result.plan.segments }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(canRemove ? "AIが選んで、この順につないだ場面です。いらない場面を外して作り直せます。"
+                                   : "AIが選んで、この順につないだ場面です。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Section {
+                    ForEach(Array(segments.enumerated()), id: \.offset) { i, s in
+                        row(i, s)
+                    }
+                }
+            }
+            .navigationTitle("AIが選んだ場面")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(canRemove ? "キャンセル" : "閉じる") { dismiss() }
+                }
+                if canRemove {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("反映する") {
+                            onApply(removed.sorted())
+                            dismiss()
+                        }
+                        .disabled(removed.isEmpty)
+                        .accessibilityIdentifier("applySceneRemoval")
+                    }
+                }
+            }
+            .task { await loadThumbs() }
+        }
+    }
+
+    private func row(_ i: Int, _ s: PlanSegment) -> some View {
+        let isRemoved = removed.contains(i)
+        return HStack(alignment: .top, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(.tertiarySystemFill))
+                if let img = thumbs[i] {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 88, height: 50)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+            }
+            .frame(width: 88, height: 50)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(s.name) \(Format.duration(s.start))–\(Format.duration(s.end))")
+                    .font(.subheadline.weight(.semibold))
+                    .strikethrough(isRemoved)
+                Text(SceneReason.plain(s))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if canRemove {
+                Button(isRemoved ? "戻す" : "外す") {
+                    if isRemoved { removed.remove(i) } else { removed.insert(i) }
+                }
+                .buttonStyle(.borderless)
+                .disabled(!isRemoved && removed.count >= segments.count - 1)   // 1 つは残す
+                .accessibilityIdentifier("removeScene-\(i)")
+            }
+        }
+        .opacity(isRemoved ? 0.45 : 1)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// できあがりの動画から、各場面の真ん中のコマ
+    private func loadThumbs() async {
+        var t = 0.0
+        for (i, s) in segments.enumerated() {
+            let mid = t + s.dur / 2
+            t += s.dur
+            if let img = await Thumbnailer.image(result.outputURL, at: mid, maxSide: 200) { thumbs[i] = img }
+        }
+    }
+}
+
+/// 場面を選んだ理由を、わかる言葉にする(プランナーの理由は開発用の言葉なので、画面には出さない)
+enum SceneReason {
+    static func plain(_ s: PlanSegment) -> String {
+        let r = s.reason
+        var parts: [String] = []
+        if r.contains("冒頭の掴み") {
+            parts.append("最初に見せる場面")
+        } else if r.contains("締めの場面") {
+            parts.append("最後を締める場面")
+        }
+        if r.contains("最も評価の高い") {
+            parts.append("この動画でいちばん良い場面")
+        } else if r.contains("評価は低いが") {
+            parts.append("長さを整えるために入れた場面")
+        } else if parts.isEmpty {
+            parts.append("見どころのある場面")
+        }
+        var text = parts.joined(separator: "・")
+        if SceneCategory.names.contains(where: { $0.key == s.cat }) { text += "（\(s.catJa)）" }
+        if s.speech {
+            text += "。会話が入っています"
+        } else if s.faces > 0 {
+            text += "。人が写っています"
+        }
+        return text
+    }
+}
+
+/// 音楽: おまかせ / 音楽なし(元の音だけ)
+struct MusicSheet: View {
+    let musicOn: Bool
+    let onPick: (Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                option(true, title: "おまかせ", detail: "動画の雰囲気に合わせて、アプリが作った音楽を入れます。会話の間は音楽を小さくします")
+                option(false, title: "音楽なし（元の音だけ）", detail: "撮ったときの音だけにします")
+            }
+            .navigationTitle("音楽")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func option(_ on: Bool, title: String, detail: String) -> some View {
+        Button {
+            if on != musicOn { onPick(on) }
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).foregroundStyle(.primary)
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                if on == musicOn {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on == musicOn ? [.isSelected] : [])
+        .accessibilityIdentifier(on ? "musicAuto" : "musicOff")
+    }
+}

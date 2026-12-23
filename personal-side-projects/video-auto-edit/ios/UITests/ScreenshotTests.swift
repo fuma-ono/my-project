@@ -1,17 +1,17 @@
 import UIKit
 import XCTest
 
-/// 画面のスクリーンショット(App Store 用と、実機の前の画面のレビュー用)。アプリの「サンプル動画で試す」で撮る(人の写らない、アプリが描いた映像だけ)。
+/// 画面のスクリーンショット(App Store 用と、実機の前の画面のレビュー用)。アプリの「サンプルで試す」で撮る(人の写らない、アプリが描いた映像だけ)。
 /// iPhone 6.9 インチ(1320×2868)・iPad 13 インチ(2064×2752)のシミュレーターで動かし、PNG を
 /// 環境変数 VAE_SCREENSHOT_DIR のフォルダ(CI が TEST_RUNNER_VAE_SCREENSHOT_DIR で渡す)と、テストの結果の添付に残す。
-/// iPad では CI が test01 だけを動かす(最初の画面・スタイル・処理中・できあがり・保存/共有・字幕を直す・このアプリについて)。
+/// iPhone では test01〜test05、iPad では test06 だけを動かす(CI が選ぶ。違う端末ではテストの中でも飛ばす)。
 ///
-/// 起動の引数(アプリの `ScreenshotHooks`。`-VAEScreenshots` と一緒のときだけ働く):
+/// 起動の引数(アプリの `ScreenshotHooks`。Debug のビルドで `-VAEScreenshots` と一緒のときだけ働く):
 /// - `-VAEDemoSubtitles`: サンプル動画に見本の字幕を入れる(サンプルには会話が無く、シミュレーターには端末内の日本語音声認識が無いため)
 /// - `-VAEFullResolution`: 書き出しをふだんと同じ短辺 1080 にする(字幕・タイトルの大きさがふだんと同じになる)
 /// - `-VAEExportFrames`: できあがった動画から数コマを PNG にする(CI がアプリの書類フォルダから取り出す)
-/// - `-VAESeedPhotoLibrary`: 起動時にサンプル動画 3 本を「写真」に追加する(動画を選ぶ画面に動画が並ぶように)
 /// - `-VAETooShortSamples`: サンプル動画を 0.15 秒にする(使える動画が無いときの、本当のエラーの画面)
+/// - `-VAEDarkMode`: ダークモード、`-VAELargeText`: とても大きな文字(アクセシビリティのサイズ)
 final class ScreenshotTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -47,173 +47,227 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    /// できあがりが出るまで待つ(書き出しの短辺 1080 では CI のシミュレーターで数分かかる)
+    /// ホーム →「サンプルで試す」→ 作る前の確認の画面で、サンプル動画の用意が終わる(「1本にまとめる」が押せる)まで待つ
     @MainActor
-    private func waitForResult(_ app: XCUIApplication) {
-        let result = app.descendants(matching: .any)["resultVideo"]
-        XCTAssertTrue(result.waitForExistence(timeout: 1800), "できあがりが出ない")
-        sleep(4)                                                // 再生が始まり、できあがりの位置まで送られるのを待つ
+    private func openSamples(_ app: XCUIApplication) {
+        let samples = app.buttons["trySamples"]
+        XCTAssertTrue(samples.waitForExistence(timeout: 60), "最初の画面が出ない")
+        samples.tap()
+        let start = app.buttons["startEdit"]
+        XCTAssertTrue(start.waitForExistence(timeout: 30), "作る前の確認の画面が出ない")
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: start)
+        XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: 600), .completed, "サンプル動画の用意が終わらない")
+        sleep(2)                                                // サムネイルが出るのを待つ
     }
 
-    /// 1 最初の画面、3 スタイル選び、4 処理中、5 できあがり、6 共有・保存、7 字幕を直す、9 このアプリについて(iPhone・iPad)
+    /// 処理中の画面が出て、動画を見ている段階になるまで待つ
+    @MainActor
+    private func waitForWorking(_ app: XCUIApplication) {
+        let status = app.staticTexts["workStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 60), "処理中の画面が出ない")
+        let analyzing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS '見ています'"), object: status)
+        XCTAssertEqual(XCTWaiter().wait(for: [analyzing], timeout: 300), .completed, "「動画を見ています」にならない")
+    }
+
+    /// できあがりが出るまで待つ(書き出しの短辺 1080 では CI のシミュレーターで数分かかる)
+    @MainActor
+    private func waitForResult(_ app: XCUIApplication, title: String = "できあがり") {
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 1800), "できあがり(\(title))が出ない")
+        XCTAssertTrue(app.descendants(matching: .any)["resultVideo"].waitForExistence(timeout: 30))
+        sleep(4)                                                // 再生が始まり、処理中の画面が閉じきるのを待つ
+    }
+
+    /// iPhone(ライト): A ホーム、B 作る前の確認・スタイル 3 つ・細かい設定、C 処理中、D できあがり(Vlog)・保存した・
+    /// AI が選んだ場面・音楽・字幕を直す、D SNS 用(縦)、このアプリについて。できあがりの動画のコマも取り出す
     @MainActor
     func test01_MainFlow() throws {
-        // iPhone では書き出しをふだんと同じ大きさにし、できあがりの動画のコマも取り出す(iPad は画面だけなので速い設定)
-        let app = launch(["-VAEDemoSubtitles"] + (isPad ? [] : ["-VAEFullResolution", "-VAEExportFrames"]))
+        try XCTSkipIf(isPad, "iPad は test06")
+        let app = launch(["-VAEDemoSubtitles", "-VAEFullResolution", "-VAEExportFrames"])
         XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60), "最初の画面が出ない")
-        // 画面の名前は「Clipwrap」(オーナー承認 2026-12-23)。スタイルの「ゆったり」(中の名前は cinema)
-        XCTAssertTrue(app.navigationBars["Clipwrap"].exists || app.staticTexts["Clipwrap"].exists, "画面の名前が Clipwrap でない")
-        XCTAssertTrue(app.buttons["ゆったり"].exists, "スタイルに「ゆったり」が無い")
-        XCTAssertFalse(app.buttons["シネマ"].exists, "スタイルに「シネマ」を出さない")
+        XCTAssertTrue(app.staticTexts["appTitle"].exists, "アプリの名前が無い")
+        XCTAssertFalse(app.staticTexts["シネマ"].exists)
         sleep(1)
-        snap("01_home")                                         // スタイルは既定の Vlog
+        snap("01_home")
 
-        app.buttons["SNS"].tap()
+        openSamples(app)
+        XCTAssertTrue(app.buttons["style-cinema"].exists, "スタイル「ゆったり」が無い")
+        snap("02_prepare")                                      // 既定の Vlog
+        app.buttons["style-sns"].tap()
         sleep(1)
         snap("03_style_sns")
-        app.buttons["ゆったり"].tap()
+        app.buttons["style-cinema"].tap()
         sleep(1)
         snap("03_style_yuttari")
-        app.buttons["Vlog"].tap()
-        sleep(1)
+        app.buttons["style-vlog"].tap()
+        let details = app.buttons["細かい設定"]
+        if details.exists {
+            details.tap()
+            sleep(1)
+            app.swipeUp()
+            sleep(1)
+            snap("03_prepare_details")
+        }
 
-        app.buttons["trySamples"].tap()
-        let progress = app.descendants(matching: .any)["progress"]
-        XCTAssertTrue(progress.waitForExistence(timeout: 60), "進み具合が出ない")
-        // 「動画を解析しています」になるまで待つ(サンプルの用意の段階で撮らない)
-        let analyzing = NSPredicate(format: "value CONTAINS '解析'")
-        let reached = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: analyzing, object: progress)], timeout: 120)
-        XCTAssertEqual(reached, .completed, "「動画を解析しています」にならない")
-        sleep(3)
+        app.buttons["startEdit"].tap()
+        waitForWorking(app)
+        sleep(2)
         snap("04_working")
 
         waitForResult(app)
-        snap("05_result")
+        snap("05_result_vlog")
 
-        // 6 共有シート
-        let share = app.buttons["共有"]
-        XCTAssertTrue(share.waitForExistence(timeout: 10), "共有のボタンが無い")
-        share.tap()
-        sleep(4)
-        snap("06_share_sheet")
-        dismissShareSheet(app)
-
-        // 6 写真に保存 → 保存しました
-        let save = app.buttons["写真に保存"]
+        // 写真に保存 → 保存しました
+        let save = app.buttons["saveButton"]
         XCTAssertTrue(save.waitForExistence(timeout: 10), "写真に保存のボタンが無い")
         save.tap()
         allowSystemAlert(timeout: 5)
-        XCTAssertTrue(app.buttons["保存しました"].waitForExistence(timeout: 30), "保存しましたにならない")
+        XCTAssertTrue(app.descendants(matching: .any)["savedLabel"].waitForExistence(timeout: 30), "保存しましたにならない")
         sleep(1)
         snap("06_saved")
 
-        // 7 字幕を直す画面(見本の字幕)。1 つ消した状態も撮る(書き出し直しはしない)
-        let editSubs = app.buttons["editSubtitles"]
-        XCTAssertTrue(editSubs.waitForExistence(timeout: 10), "字幕を直すのボタンが無い")
-        editSubs.tap()
+        // AI が選んだ場面
+        app.buttons["scenesButton"].tap()
+        let scenesBar = app.navigationBars["AIが選んだ場面"]
+        XCTAssertTrue(scenesBar.waitForExistence(timeout: 10), "AI が選んだ場面が出ない")
+        sleep(4)                                                // 場面の絵を読み込む
+        snap("07_scenes")
+        scenesBar.buttons["キャンセル"].tap()
+        XCTAssertTrue(scenesBar.waitForNonExistence(timeout: 10))
+        sleep(1)
+
+        // 音楽
+        app.buttons["musicButton"].tap()
+        let musicBar = app.navigationBars["音楽"]
+        XCTAssertTrue(musicBar.waitForExistence(timeout: 10), "音楽の画面が出ない")
+        sleep(1)
+        snap("08_music")
+        musicBar.buttons["閉じる"].tap()
+        XCTAssertTrue(musicBar.waitForNonExistence(timeout: 10))
+        sleep(1)
+
+        // 字幕を直す(見本の字幕)。1 つを左にスワイプして消した状態も撮る(書き出し直しはしない)
+        app.buttons["editSubtitles"].tap()
         let editorBar = app.navigationBars["字幕を直す"]
         XCTAssertTrue(editorBar.waitForExistence(timeout: 10), "字幕を直す画面が出ない")
-        sleep(1)
-        snap("07_subtitle_edit")
-        let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'removeSubtitle-'")).firstMatch
-        XCTAssertTrue(remove.exists, "字幕を消すボタンが無い")
-        remove.tap()
-        sleep(1)
-        snap("07_subtitle_edit_removed")
-        editorBar.buttons["閉じる"].tap()
+        sleep(2)
+        snap("09_subtitle_edit")
+        let firstRow = app.cells.element(boundBy: 0)
+        if firstRow.exists {
+            firstRow.swipeLeft()
+            sleep(1)
+            let remove = app.buttons["消す"]
+            if remove.exists { remove.tap() }
+            sleep(1)
+            snap("09_subtitle_edit_removed")
+        }
+        editorBar.buttons["キャンセル"].tap()
+        let discard = app.buttons["破棄する"]
+        if discard.waitForExistence(timeout: 5) { discard.tap() }
         XCTAssertTrue(editorBar.waitForNonExistence(timeout: 10), "字幕を直す画面が閉じない")
         sleep(1)
 
-        // 5 使った場面を開いた状態
-        let scenes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '使った場面'")).firstMatch
-        XCTAssertTrue(scenes.exists, "使った場面が無い")
-        scenes.tap()
-        sleep(1)
-        app.scrollViews.firstMatch.swipeUp()
-        sleep(2)
-        snap("05_result_scenes")
+        // SNS 用(縦)も作る(同じ解析から。1920×1080 のサンプルを縦いっぱいに切り抜く)
+        let sns = app.buttons["makeSNS"]
+        XCTAssertTrue(sns.waitForExistence(timeout: 10), "SNS用も作るが無い")
+        sns.tap()
+        waitForResult(app, title: "SNS用（縦）")
+        snap("05_result_sns")
 
-        // 9 このアプリについて
+        // 完了 → ホーム → このアプリについて(サンプルなので、保存の確認は出ない)
+        app.buttons["doneButton"].tap()
+        XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 20), "完了でホームに戻らない")
         app.buttons["aboutButton"].tap()
         sleep(2)
-        snap("09_about")
-        if !isPad { sleep(6) }                                  // 動画のコマの書き出し(-VAEExportFrames)が終わるのを待つ
+        snap("10_about")
+        sleep(6)                                                // 動画のコマの書き出し(-VAEExportFrames)が終わるのを待つ
     }
 
-    /// 2 動画選び(写真の PhotosPicker)。起動時にサンプル動画 3 本を「写真」に追加してから開く(iPhone)
+    /// エラー: 使える動画が無い(0.15 秒の動画だけ。本当のエラーの表示)
     @MainActor
-    func test02_PhotosPicker() throws {
-        let app = launch(["-VAESeedPhotoLibrary"])
-        let pick = app.buttons["pickVideos"]
-        let deadline = Date().addingTimeInterval(180)
-        while !pick.exists && Date() < deadline {
-            allowSystemAlert(timeout: 2)
-        }
-        XCTAssertTrue(pick.waitForExistence(timeout: 5), "サンプルの追加のあとに最初の画面が出ない")
-        sleep(1)
-        pick.tap()
-        sleep(25)                                               // 写真の一覧(別のプロセス)が読み込まれるのを待つ(CI のシミュレーターでは 6 秒では「読み込み中」だった)
-        snap("02_picker")
-    }
-
-    /// 5 できあがり(SNS 縦 9:16)と、SNS の動画のコマ(iPhone)
-    @MainActor
-    func test03_SNSResult() throws {
-        let app = launch(["-VAEDemoSubtitles", "-VAEFullResolution", "-VAEExportFrames"])
-        XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60), "最初の画面が出ない")
-        app.buttons["SNS"].tap()
-        sleep(1)
-        app.buttons["trySamples"].tap()
-        waitForResult(app)
-        snap("05_result_sns")
-        sleep(6)                                                // 動画のコマの書き出しが終わるのを待つ
-    }
-
-    /// 8 エラー: 使える動画が無い(0.15 秒の動画だけ。本当のエラーの表示)(iPhone)
-    @MainActor
-    func test04_ErrorNoUsableVideo() throws {
+    func test02_ErrorCard() throws {
+        try XCTSkipIf(isPad, "iPad は test06")
         let app = launch(["-VAETooShortSamples"])
-        XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60), "最初の画面が出ない")
-        app.buttons["trySamples"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["errorMessage"].waitForExistence(timeout: 120), "エラーが出ない")
-        sleep(1)
-        snap("08_error_no_usable_video")
+        openSamples(app)
+        app.buttons["startEdit"].tap()
+        XCTAssertTrue(app.staticTexts["この動画からは作れませんでした"].waitForExistence(timeout: 300), "エラーのカードが出ない")
+        sleep(2)
+        snap("11_error")
     }
 
-    /// 8 処理中に裏に回った(ホームに戻ってから開き直す。本当の止め方と知らせ)(iPhone)
+    /// 処理中に裏に回った(ホームに戻ってから開き直す。本当の止め方と知らせ)
     @MainActor
-    func test05_StoppedInBackground() throws {
+    func test03_StoppedInBackground() throws {
+        try XCTSkipIf(isPad, "iPad は test06")
         let app = launch()
-        XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60), "最初の画面が出ない")
-        app.buttons["trySamples"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["progress"].waitForExistence(timeout: 60), "進み具合が出ない")
-        sleep(5)
+        openSamples(app)
+        app.buttons["startEdit"].tap()
+        XCTAssertTrue(app.staticTexts["workStatus"].waitForExistence(timeout: 60), "処理中の画面が出ない")
+        sleep(4)
         XCUIDevice.shared.press(.home)
         sleep(4)
         app.activate()
-        XCTAssertTrue(app.descendants(matching: .any)["stoppedMessage"].waitForExistence(timeout: 60), "止めた知らせが出ない")
+        XCTAssertTrue(app.descendants(matching: .any)["stoppedMessage"].waitForExistence(timeout: 120), "止めた知らせが出ない")
         sleep(1)
-        snap("08_stopped_background")
+        snap("12_stopped_background")
     }
 
-    /// 共有シートを閉じる(閉じるボタン → 外を押す → 下に払う)
+    /// ダークモード: ホーム・作る前の確認・できあがり
     @MainActor
-    private func dismissShareSheet(_ app: XCUIApplication) {
-        let save = app.buttons["写真に保存"]
-        for label in ["閉じる", "Close", "キャンセル", "Cancel"] {
-            let b = app.buttons[label]
-            if b.exists && b.isHittable {
-                b.tap()
-                sleep(2)
-                if save.isHittable { return }
-            }
-        }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
-        sleep(2)
-        if save.isHittable { return }
-        let mid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        mid.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
-        sleep(2)
+    func test04_DarkMode() throws {
+        try XCTSkipIf(isPad, "iPad は test06")
+        let app = launch(["-VAEDarkMode", "-VAEDemoSubtitles"])
+        XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60))
+        sleep(1)
+        snap("01_home_dark")
+        openSamples(app)
+        snap("02_prepare_dark")
+        app.buttons["startEdit"].tap()
+        waitForResult(app)
+        snap("05_result_dark")
+    }
+
+    /// とても大きな文字(アクセシビリティのサイズ): ホーム・作る前の確認・できあがり
+    @MainActor
+    func test05_LargeText() throws {
+        try XCTSkipIf(isPad, "iPad は test06")
+        let app = launch(["-VAELargeText", "-VAEDemoSubtitles"])
+        XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60))
+        sleep(1)
+        snap("01_home_ax")
+        openSamples(app)
+        snap("02_prepare_ax")
+        app.buttons["startEdit"].tap()
+        waitForResult(app)
+        snap("05_result_ax")
+        app.swipeUp()
+        sleep(1)
+        snap("05_result_ax_scrolled")
+    }
+
+    /// iPad: 縦と横で、ホーム・作る前の確認・できあがり
+    @MainActor
+    func test06_iPad() throws {
+        try XCTSkipUnless(isPad, "iPad だけ")
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(["-VAEDemoSubtitles"])
+        XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60))
+        sleep(1)
+        snap("01_home_portrait")
+        openSamples(app)
+        snap("02_prepare_portrait")
+        app.buttons["startEdit"].tap()
+        waitForResult(app)
+        snap("05_result_portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        snap("05_result_landscape")
+        app.buttons["doneButton"].tap()
+        XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 20))
+        sleep(1)
+        snap("01_home_landscape")
+        openSamples(app)
+        snap("02_prepare_landscape")
+        XCUIDevice.shared.orientation = .portrait
     }
 
     @MainActor

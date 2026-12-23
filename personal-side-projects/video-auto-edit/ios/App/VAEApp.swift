@@ -2,35 +2,31 @@ import SwiftUI
 
 @main
 struct VAEApp: App {
-    /// App Store のスクリーンショットを撮る UI テスト(-VAEScreenshots で起動)。書き出しを小さくして速くする(画面は同じ)
-    static let screenshotMode = ProcessInfo.processInfo.arguments.contains("-VAEScreenshots")
-
     var body: some Scene {
         WindowGroup {
-            if ScreenshotHooks.seedPhotoLibrary {
-                SeedingGate()
-            } else {
-                ContentView()
-            }
+            RootView()
+                .tint(Color.accentColor)
+                .modifier(ScreenshotAppearance())
         }
     }
 }
 
-/// 画面のレビュー用(-VAEScreenshots -VAESeedPhotoLibrary のときだけ): サンプル動画を「写真」に追加し終えてから、ふつうの画面を出す
-private struct SeedingGate: View {
-    @State private var ready = false
-
-    var body: some View {
-        Group {
-            if ready {
-                ContentView()
-            } else {
-                ProgressView("サンプル動画を写真に追加しています")
-            }
+/// 画面のレビュー用のスクリーンショット(Debug のビルドで -VAEScreenshots のときだけ): ダークモード・とても大きな文字で撮る。
+/// Release のビルドでは何もしない
+private struct ScreenshotAppearance: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if DEBUG
+        if ScreenshotHooks.largeText {
+            content
+                .preferredColorScheme(ScreenshotHooks.darkMode ? .dark : nil)
+                .dynamicTypeSize(.accessibility3)
+        } else {
+            content
+                .preferredColorScheme(ScreenshotHooks.darkMode ? .dark : nil)
         }
-        .task {
-            await ScreenshotHooks.seedLibrary()
-            ready = true
-        }
+        #else
+        content
+        #endif
     }
 }

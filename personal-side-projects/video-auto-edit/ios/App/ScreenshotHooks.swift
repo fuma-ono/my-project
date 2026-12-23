@@ -1,16 +1,19 @@
 import AVFoundation
 import Foundation
-import Photos
 import UIKit
 import VAECore
 
-/// 画面のレビュー用のスクリーンショット(UI テスト `ScreenshotTests`)のためだけの仕掛け。
+#if DEBUG
+/// 画面のレビュー用のスクリーンショット(UI テスト `ScreenshotTests`)のためだけの仕掛け。**Debug のビルドだけに入る**
+/// (Release = App Store のビルドには入らない。CI の Release のビルドで、実行ファイルにこの名前と起動の引数が無いことを確かめる)。
 /// `-VAEScreenshots` で起動したときだけ働き、ふだんの起動では何もしない(下の引数は `-VAEScreenshots` と一緒のときだけ読む)。
 /// 使う映像はアプリが描いたサンプル動画だけ(人の写らない、第三者の素材を使わないもの)。アプリから外への通信はしない
 enum ScreenshotHooks {
+    /// App Store・画面のレビューのスクリーンショットを撮る UI テストで起動した
+    static let enabled = ProcessInfo.processInfo.arguments.contains("-VAEScreenshots")
+
     private static func flag(_ name: String) -> Bool {
-        let args = ProcessInfo.processInfo.arguments
-        return args.contains("-VAEScreenshots") && args.contains(name)
+        enabled && ProcessInfo.processInfo.arguments.contains(name)
     }
 
     /// サンプル動画に、見本の字幕を入れる(サンプル動画には会話が無く、シミュレーターには端末内の日本語音声認識も無いので、
@@ -22,8 +25,10 @@ enum ScreenshotHooks {
     static let fullResolution = flag("-VAEFullResolution")
     /// できあがった動画から数コマを PNG にして、アプリの書類フォルダ(Documents/vae-frames)に書く(CI が取り出す)
     static let exportFrames = flag("-VAEExportFrames")
-    /// 起動したときに、サンプル動画 3 本を「写真」に追加する(動画を選ぶ画面に動画が並ぶように。追加の許可は CI が先に与える)
-    static let seedPhotoLibrary = flag("-VAESeedPhotoLibrary")
+    /// ダークモードで撮る
+    static let darkMode = flag("-VAEDarkMode")
+    /// 文字をとても大きく(アクセシビリティのサイズ)して撮る
+    static let largeText = flag("-VAELargeText")
 
     /// 見本の字幕(完成動画の中の時刻。1 行 16 文字以内)
     static let demoSubtitleEvents: [SubtitleEvent] = [
@@ -31,21 +36,6 @@ enum ScreenshotHooks {
         SubtitleEvent(s: 7.2, e: 9.6, lines: ["鳥の声が聞こえる"]),
         SubtitleEvent(s: 10.6, e: 13.2, lines: ["このあと駅のほうも", "歩いてみようか"]),
     ]
-
-    /// サンプル動画 3 本を作って「写真」に追加する(-VAESeedPhotoLibrary)
-    static func seedLibrary() async {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("seed-samples", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        do {
-            let made = try await SampleVideoMaker.make(in: dir)
-            for (url, _) in made {
-                try await PhotoSaver.save(videoAt: url)
-            }
-            print("VAE-HOOK seeded \(made.count) videos")
-        } catch {
-            print("VAE-HOOK seed failed: \(error)")
-        }
-    }
 
     /// できあがった動画から、撮影日のタイトルが出ているコマ・字幕が出ているコマ(無ければ真ん中)を PNG にする
     static func exportFrames(of url: URL, style: String, hasTitle: Bool, subtitles: [SubtitleEvent], duration: Double) async {
@@ -75,3 +65,4 @@ enum ScreenshotHooks {
         }
     }
 }
+#endif

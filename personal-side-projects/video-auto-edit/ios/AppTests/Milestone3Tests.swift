@@ -230,6 +230,7 @@ final class Milestone3Tests: XCTestCase {
             XCTFail("読めない動画だけなのに成功した")
         } catch let e as VAEError {
             XCTAssertTrue([VAEError.noVideoTrack("broken"), .loadFailed("broken"), .unreadableVideo("broken")].contains(e), "\(e)")
+            XCTAssertFalse(e.isTransient, "動画が原因の失敗では「もう一度作る」を出さない")
         }
     }
 
@@ -328,7 +329,7 @@ final class Milestone3Tests: XCTestCase {
         model.enteredBackground()
         try await waitUntilIdle(model, timeout: 60)
         XCTAssertEqual(model.phase, .stopped(VAEError.backgrounded.localizedDescription))
-        XCTAssertTrue(VAEError.backgrounded.localizedDescription.contains("処理中はアプリを開いたままにしてください"))
+        XCTAssertEqual(VAEError.backgrounded.localizedDescription, "アプリを離れたので止めました。もう一度作りますか？")
         XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
         print("VAE-TEST editor stops: \(model.phase)")
     }

@@ -136,11 +136,11 @@ final class Milestone4Tests: XCTestCase {
         XCTAssertEqual(model.phase, .done)
         XCTAssertEqual(model.outputURL, old)
         XCTAssertTrue(FileManager.default.fileExists(atPath: old.path))
-        XCTAssertEqual(model.subtitleMessage, "字幕の書き出し直しを中止しました。前の動画のままです")
+        XCTAssertEqual(model.resultMessage, "中止しました。前の動画のままです")
         XCTAssertNotEqual(model.subtitleEdits, edits, "書き出していない直しは、今の動画のものにしない")
         XCTAssertTrue(model.canEditSubtitles, "もう一度直せる")
-        let mp4s = try FileManager.default.contentsOfDirectory(atPath: first.context.workDir.path).filter { $0.hasSuffix(".mp4") }
-        XCTAssertEqual(mp4s, [old.lastPathComponent], "途中まで書いた動画を残さない")
+        let mp4s = Self.mp4s(in: first.context.workDir)
+        XCTAssertEqual(mp4s, [Self.tail(old)], "途中まで書いた動画を残さない")
         model.reset()
     }
 
@@ -161,7 +161,7 @@ final class Milestone4Tests: XCTestCase {
             + [AppInfo.pricing, AppInfo.summary, AppInfo.displayName, AppInfo.storeName, AppInfo.subtitle,
                VAEError.photoAccessDenied.errorDescription ?? ""]
         for word in ["ツムギ", "AI動画自動編集", "AI動画まとめ", "トキマド", "シネマル", "ヒビマト",
-                     "Pro", "プロ版", "有料", "購入", "プレミアム", "サブスク", "シネマ", "映画"] {
+                     "Pro", "プロ版", "有料", "購入", "プレミアム", "サブスク", "シネマ", "映画", "思い出"] {
             XCTAssertFalse(shown.contains { $0.contains(word) }, "「\(word)」を画面に出さない")
         }
         XCTAssertTrue(VAEError.photoAccessDenied.errorDescription?.contains("「Clipwrap」") ?? false, "設定アプリでの名前と同じ")
@@ -178,6 +178,19 @@ final class Milestone4Tests: XCTestCase {
         XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 640, height: 360), 36)
         XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1920, height: 1080), 54)
         print("VAE-TEST layout: tall lines \(SubtitleEditList.lines(for: text, layout: tall))")
+    }
+
+    /// ファイルの名前と、それを入れたフォルダの名前(書き出しごとのフォルダ out-…/Clipwrap_….mp4)
+    static func tail(_ u: URL) -> String { u.deletingLastPathComponent().lastPathComponent + "/" + u.lastPathComponent }
+
+    /// フォルダの中(下のフォルダも)の mp4
+    static func mp4s(in dir: URL) -> [String] {
+        let e = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)
+        var out: [String] = []
+        while let u = e?.nextObject() as? URL {
+            if u.pathExtension == "mp4" { out.append(tail(u)) }
+        }
+        return out.sorted()
     }
 
     @MainActor

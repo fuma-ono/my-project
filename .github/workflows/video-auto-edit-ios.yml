@@ -149,6 +149,49 @@ jobs:
             build > build-logs/xcodebuild-device.log 2>&1 || status=$?
           grep -E "error:|\*\* BUILD " build-logs/xcodebuild-device.log | sort | uniq | head -n 60 || true
           exit $status
+      - name: Release build has no screenshot/demo hooks (generic iOS, no signing)
+        if: success() || failure()
+        run: |
+          set -u
+          mkdir -p build-logs
+          # App Store に出すのは Release のビルド。画面のレビュー用の仕掛け(ScreenshotHooks・起動の引数・コマの書き出し)は
+          # `#if DEBUG` の中だけにあり、Release の実行ファイルには入らないことを確かめる
+          if ! xcodebuild \
+            -project AIVideoEdit.xcodeproj \
+            -scheme AIVideoEdit \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedDataRelease \
+            CODE_SIGNING_ALLOWED=NO \
+            build > build-logs/xcodebuild-release.log 2>&1; then
+            grep -E "error:|\*\* BUILD " build-logs/xcodebuild-release.log | sort | uniq | head -n 60
+            exit 1
+          fi
+          grep -E "\*\* BUILD " build-logs/xcodebuild-release.log | tail -n 1
+          APP="build/DerivedDataRelease/Build/Products/Release-iphoneos/AIVideoEdit.app"
+          test -f "$APP/AIVideoEdit" || { echo "::error::Release の実行ファイルが無い"; exit 1; }
+          find "$APP" -type f -exec strings -a {} + > "$RUNNER_TEMP/release-strings.txt" 2>/dev/null || true
+          echo "Release のアプリの文字列: $(wc -l < "$RUNNER_TEMP/release-strings.txt") 行"
+          found=0
+          for w in VAEScreenshots ScreenshotHooks VAEDemoSubtitles VAEExportFrames VAEFullResolution VAETooShortSamples VAEDarkMode VAELargeText vae-frames SeedingGate; do
+            if grep -q "$w" "$RUNNER_TEMP/release-strings.txt"; then
+              echo "::error::Release のアプリに「$w」がある"
+              found=1
+            else
+              echo "ok: Release のアプリに「$w」は無い"
+            fi
+          done
+          # 確かめ方が働いていることの確認: Debug のアプリ(上のテストで作ったもの)には入っている
+          DBG="build/DerivedData/Build/Products/Debug-iphonesimulator/AIVideoEdit.app"
+          if [ -d "$DBG" ]; then
+            find "$DBG" -type f -exec strings -a {} + > "$RUNNER_TEMP/debug-strings.txt" 2>/dev/null || true
+            if grep -q "VAEDemoSubtitles" "$RUNNER_TEMP/debug-strings.txt" && grep -q "ScreenshotHooks" "$RUNNER_TEMP/debug-strings.txt"; then
+              echo "ok: Debug のアプリには VAEDemoSubtitles・ScreenshotHooks がある(確かめ方は働いている)"
+            else
+              echo "::warning::Debug のアプリにも VAEDemoSubtitles・ScreenshotHooks が見つからない(確かめ方を見直す)"
+            fi
+          fi
+          exit $found
       - name: Concurrency warnings (strict concurrency = complete)
         if: success() || failure()
         run: |
@@ -264,12 +307,12 @@ jobs:
             # 撮影用に状態の表示をそろえる(9:41、電池満タン、電波あり)
             xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
               --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
-            # 「写真に保存」と、動画を選ぶ画面に並べるサンプルの追加のために、写真への追加だけを先に許可する(許可の画面を撮らない)
+            # 「写真に保存」のために、写真への追加だけを先に許可する(許可の画面を撮らない)
             xcrun simctl install "$UDID" build/DerivedDataShots/Build/Products/Debug-iphonesimulator/AIVideoEdit.app || true
             xcrun simctl privacy "$UDID" grant photos-add jp.fuma.vae.aivideoedit || echo "::warning::photos-add を先に許可できなかった(UI テストが許可の画面で許可する)"
-            # iPad は主な流れ(test01)だけ。iPhone はすべて(動画選び・SNS・エラー・裏に回ったとき)
-            ONLY=()
-            if [ "$NAME" = ipad ]; then ONLY=(-only-testing:AIVideoEditUITests/ScreenshotTests/test01_MainFlow); fi
+            # iPad は縦と横の画面(test06)だけ。iPhone はそれ以外(主な流れ・エラー・裏に回ったとき・ダークモード・大きな文字)
+            ONLY=(-skip-testing:AIVideoEditUITests/ScreenshotTests/test06_iPad)
+            if [ "$NAME" = ipad ]; then ONLY=(-only-testing:AIVideoEditUITests/ScreenshotTests/test06_iPad); fi
             TEST_RUNNER_VAE_SCREENSHOT_DIR="$OUT" xcodebuild test-without-building \
               -project AIVideoEdit.xcodeproj \
               -scheme AIVideoEditScreenshots \
@@ -313,7 +356,7 @@ jobs:
           SRC="$PWD/build/screenshots"
           DEST="$RUNNER_TEMP/screens-branch"
           rm -rf "$DEST" && mkdir -p "$DEST/screens"
-          # iphone_1320x2868_01_home.png → screens/01_home_iphone.png、frames/frame_vlog_title.png → screens/10_frame_vlog_title.png
+          # iphone_1320x2868_01_home.png → screens/01_home_iphone.png、frames/frame_vlog_title.png → screens/20_frame_vlog_title.png
           for f in "$SRC"/iphone_*.png "$SRC"/ipad_*.png; do
             [ -e "$f" ] || continue
             b="$(basename "$f" .png)"; dev="${b%%_*}"; rest="${b#*_}"; rest="${rest#*_}"
@@ -321,7 +364,7 @@ jobs:
           done
           for f in "$SRC"/frames/frame_*.png; do
             [ -e "$f" ] || continue
-            cp "$f" "$DEST/screens/10_$(basename "$f")"
+            cp "$f" "$DEST/screens/20_$(basename "$f")"
           done
           # 画像だけを置く(念のため PNG 以外は入れない)
           find "$DEST/screens" -type f ! -name '*.png' -delete

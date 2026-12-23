@@ -1,10 +1,73 @@
+import AVFoundation
 import Foundation
 import PhotosUI
 import SwiftUI
 import UIKit
 import VAECore
 
-/// 画面の状態と、編集の実行(解析 → 計画 → 書き出し)
+/// 画面の行き先(ホーム → 作る前の確認 → できあがり)
+enum Route: Hashable {
+    case prepare
+    case result(UUID)
+}
+
+/// 選んだ動画(作る前の確認の画面に並べる)。写真から選んだ動画・サンプル動画は、アプリの一時フォルダに写してある
+struct StagedClip: Identifiable {
+    let id = UUID()
+    var name: String
+    /// 写した動画(読み込み中・読み込めなかったときは nil)
+    var url: URL?
+    var thumbnail: UIImage?
+    var duration: Double?
+    var day: TitlePlanner.Day?
+    var loading = true
+    var failed = false
+}
+
+/// できあがった 1 本(同じ素材から SNS 用(縦)も作れるので、複数持つ)
+struct EditResult: Identifiable {
+    let id = UUID()
+    var outputURL: URL
+    var plan: EditPlan
+    var outputSize: CGSize
+    var duration: Double
+    var styleID: String
+    /// 解析をやり直さずに書き出し直すための材料(元の動画を作業フォルダに残せなかったときは nil)
+    var context: EditPipeline.RenderContext?
+    /// 最初に書き出した字幕(直すときの元。時刻は完成動画の中の時刻)
+    var subtitleBase: [SubtitleEvent]
+    /// 今の動画に入れてある字幕の直し。字幕の無い動画では nil
+    var subtitleEdits: SubtitleEditList?
+    /// 今の動画に焼き込んである字幕
+    var subtitleEvents: [SubtitleEvent]
+    /// 使わなかった動画・字幕についての知らせ
+    var baseNotes: [String]
+    var savedToPhotos = false
+    var fromSample = false
+    /// この動画から作った(SNS 用)ときの、元のできあがり
+    var parentID: UUID?
+    var thumbnail: UIImage?
+
+    var style: EditStyle { EditStyle.named(styleID) }
+    var musicOn: Bool { context?.music ?? true }
+    var canEditSubtitles: Bool { context != nil && subtitleEdits != nil && !subtitleBase.isEmpty }
+    /// 知らせ(素材が少なくて SNS が短くなったときの知らせを足す)
+    var notes: [String] { baseNotes + EditResult.lengthNotes(styleID: styleID, duration: duration) }
+    /// 撮影日(使った場面の動画のいちばん早い日)
+    var day: TitlePlanner.Day? {
+        guard let clips = context?.clips else { return nil }
+        let used = Set(plan.segments.map { $0.clip })
+        return clips.filter { used.contains($0.idx) }.compactMap { $0.captureDate.flatMap(TitlePlanner.Day.init(iso:)) }.min()
+    }
+
+    /// SNS 用が 15 秒より短くなったときの知らせ
+    static func lengthNotes(styleID: String, duration: Double) -> [String] {
+        guard styleID == EditStyle.sns.id, duration > 0, duration < 15 else { return [] }
+        return ["素材が少ないため\(Int(duration.rounded()))秒になりました。動画を増やすと長くなります"]
+    }
+}
+
+/// 画面の状態と、編集の実行(読み込み → 解析 → 計画 → 書き出し)と、できあがりの直し(字幕・音楽・場面・SNS 用)
 @MainActor
 final class EditorModel: ObservableObject {
     enum Phase: Equatable {
@@ -19,51 +82,63 @@ final class EditorModel: ObservableObject {
 
     /// 編集する動画の出どころ
     enum Source {
-        case picker([PhotosPickerItem])
-        /// 端末のファイル(テストで使う。写真から選んだときと同じく、写したものとして扱い、終わったら消す)
+        /// 作る前の確認の画面に並べた動画(写真から選んだもの・サンプル)
+        case staged
+        /// 端末のファイル(テストで使う。写したものとして扱い、終わったら作業フォルダに移すか消す)
         case files([URL])
-        case samples
     }
 
-    @Published var pickerItems: [PhotosPickerItem] = [] {
-        didSet { if !isBusy { phase = .idle } }
+    /// できあがりの直し(解析・場面の選び直しはしない)
+    enum Change {
+        case subtitles(SubtitleEditList)
+        case music(Bool)
+        /// 外す場面(できあがりの計画の区間の番号)
+        case removeScenes([Int])
     }
+
+    @Published var path: [Route] = []
+    /// 写真から選んだ動画(PhotosPicker の選択)。変わったら RootView が usePicked を呼ぶ
+    @Published var pickerItems: [PhotosPickerItem] = []
+    @Published private(set) var clips: [StagedClip] = []
+    /// 並べている動画がサンプル
+    @Published private(set) var stagedSamples = false
+    @Published private(set) var isLoadingClips = false
     @Published var styleID: String = EditStyle.defaultStyle.id
     /// 会話を字幕にする(端末内の音声認識。初めて使うときに許可を求める)
     @Published var subtitlesOn = true
-    /// 冒頭に撮影日を出す
+    /// 冒頭に撮影日を出す(SNS では出さない)
     @Published var titleOn = true
-    /// 会話・字幕・使わなかった動画についての知らせ
-    @Published private(set) var notes: [String] = []
-    /// サンプル動画で作っている
-    @Published private(set) var usingSamples = false
     @Published private(set) var phase: Phase = .idle {
         didSet {
             // 長い処理の間は画面を自動でロックしない(ロックされると裏に回って処理が止まるため)
             UIApplication.shared.isIdleTimerDisabled = isBusy
         }
     }
+    /// 失敗が一時的なもの(「もう一度作る」を出す)
+    @Published private(set) var failureIsTransient = true
     @Published private(set) var progress: Double = 0
     @Published private(set) var status: String = ""
-    @Published private(set) var outputURL: URL?
-    @Published private(set) var plan: EditPlan?
-    @Published private(set) var outputSize = CGSize(width: 16, height: 9)
-    @Published private(set) var savedToPhotos = false
-    @Published var saveMessage: String?
-    /// 字幕の直し(書き出したときの字幕に対して、今の動画に入れてある直し)。字幕の無い動画では nil
-    @Published private(set) var subtitleEdits: SubtitleEditList?
-    /// 字幕を直した書き出しについての知らせ(止めた・失敗したときは前の動画のまま)
-    @Published private(set) var subtitleMessage: String?
-    /// 最初に書き出した字幕(直すときの元。時刻は完成動画の中の時刻)
-    private(set) var subtitleBase: [SubtitleEvent] = []
-    /// 解析をやり直さずに書き出し直すための材料(元の動画は作業フォルダに移して残してある)
-    private(set) var renderContext: EditPipeline.RenderContext?
+    /// 処理中の画面の見出し
+    @Published private(set) var workTitle = "1本にまとめています"
+    @Published private(set) var results: [EditResult] = []
+    /// できあがりの画面の知らせ(書き出し直しを止めた・失敗した・保存の失敗など。前の動画のまま)
+    @Published var resultMessage: String?
+    /// できあがった回数(完成の振動の合図)
+    @Published private(set) var completions = 0
+
     /// 書き出しの短辺(1080 = フル HD)。テストでは小さくして速くする
-    var renderShortSide = VAEApp.screenshotMode && !ScreenshotHooks.fullResolution ? 540 : 1080
+    var renderShortSide: Int = {
+        #if DEBUG
+        if ScreenshotHooks.enabled && !ScreenshotHooks.fullResolution { return 540 }
+        #endif
+        return 1080
+    }()
 
     private var task: Task<Void, Never>?
+    private var loadTask: Task<Void, Never>?
+    private var loadGeneration = 0
     private var workDir: URL?
-    /// 今の編集の番号。古い編集の進み具合・結果は画面に出さない(終わった後に遅れて届く知らせを捨てる)
+    /// 今の処理の番号。古い処理の進み具合・結果は画面に出さない(終わった後に遅れて届く知らせを捨てる)
     private var job = 0
     /// 止めた理由(裏に回った / 利用者が中止)
     private enum StopReason { case user, background }
@@ -72,28 +147,145 @@ final class EditorModel: ObservableObject {
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     var style: EditStyle { EditStyle.named(styleID) }
-    var canStart: Bool { !pickerItems.isEmpty && !isBusy }
-    /// できあがった動画の字幕を直せる(字幕があり、元の動画を残してある)
-    var canEditSubtitles: Bool { phase == .done && renderContext != nil && subtitleEdits != nil && !subtitleBase.isEmpty }
     var isBusy: Bool { phase == .working || phase == .importing }
+    var usableClips: [StagedClip] { clips.filter { !$0.failed } }
+    var canCreate: Bool { !isBusy && !usableClips.isEmpty }
     /// 止めた・失敗したあとに「もう一度作る」を出す
     var canRetry: Bool {
         guard !isBusy, lastSource != nil else { return false }
         switch phase {
-        case .stopped, .failed: return true
+        case .stopped: return true
+        case .failed: return failureIsTransient
         default: return false
         }
     }
 
-    func start() {
-        guard canStart else { return }
-        begin(.picker(pickerItems))
+    // MARK: - 今のできあがり(画面で見ているもの。テストからも使う)
+
+    /// 今見ているできあがり(画面の行き先の最後。無ければ最後に作ったもの)
+    var current: EditResult? {
+        if case .result(let id)? = path.last, let r = result(id) { return r }
+        return results.last
+    }
+    var outputURL: URL? { current?.outputURL }
+    var plan: EditPlan? { current?.plan }
+    var outputSize: CGSize { current?.outputSize ?? CGSize(width: 16, height: 9) }
+    var subtitleEdits: SubtitleEditList? { current?.subtitleEdits }
+    var subtitleBase: [SubtitleEvent] { current?.subtitleBase ?? [] }
+    var renderContext: EditPipeline.RenderContext? { current?.context }
+    var notes: [String] { current?.notes ?? [] }
+    var savedToPhotos: Bool { current?.savedToPhotos ?? false }
+    /// できあがった動画の字幕を直せる(字幕があり、元の動画を残してある)
+    var canEditSubtitles: Bool { phase == .done && (current?.canEditSubtitles ?? false) }
+
+    func result(_ id: UUID) -> EditResult? { results.first { $0.id == id } }
+    private func index(_ id: UUID) -> Int? { results.firstIndex { $0.id == id } }
+
+    /// まだ写真に保存していない、自分の動画のできあがりがある(「完了」で確かめる)
+    var hasUnsavedResults: Bool { results.contains { !$0.savedToPhotos && !$0.fromSample } }
+
+    // MARK: - 動画を選ぶ・サンプル
+
+    /// 写真から動画を選んだ: 一時フォルダに写し、サムネイル・長さ・撮影日を読んで、作る前の確認の画面に並べる
+    func usePicked(_ items: [PhotosPickerItem]) {
+        guard !isBusy, !items.isEmpty else { return }
+        discardResults()
+        phase = .idle
+        stagedSamples = false
+        let gen = restartStaging(names: items.indices.map { "動画\($0 + 1)" })
+        loadTask = Task { [weak self] in
+            for (i, item) in items.enumerated() {
+                if Task.isCancelled { return }
+                // 1 本が読めなくても(iCloud から取れない・壊れている)、残りで作る
+                var url: URL?
+                do {
+                    url = try await item.loadTransferable(type: PickedMovie.self)?.url
+                } catch {
+                    url = nil
+                }
+                let info = await StagedClip.load(url)
+                self?.finishLoading(i, url: url, name: nil, info: info, gen: gen)
+            }
+            self?.doneLoading(gen)
+        }
+        if path != [.prepare] { path = [.prepare] }
     }
 
-    /// 写真に動画が無くても試せるように、コードで描いたサンプル動画で作る
+    /// 写真に動画が無くても試せるように、コードで描いたサンプル動画(3 本、1920×1080)を並べる。
+    /// サンプルから作った動画は、自動では写真に保存しない
     func startWithSamples() {
         guard !isBusy else { return }
-        begin(.samples)
+        discardResults()
+        phase = .idle
+        pickerItems = []
+        stagedSamples = true
+        let gen = restartStaging(names: SampleVideoMaker.Scene.allCases.map { $0.name })
+        var seconds = 7.0
+        #if DEBUG
+        // 画面のレビュー用(-VAEScreenshots のときだけ): 短すぎて使えないサンプルで、本当のエラーの画面を出す
+        if ScreenshotHooks.tooShortSamples { seconds = 0.15 }
+        #endif
+        let dir = PickedMovie.copiesDir.appendingPathComponent("samples", isDirectory: true)
+        let length = seconds
+        loadTask = Task { [weak self] in
+            let made = (try? await SampleVideoMaker.make(in: dir, width: 1920, height: 1080, seconds: length)) ?? []
+            for (i, m) in made.enumerated() {
+                if Task.isCancelled { return }
+                let info = await StagedClip.load(m.0)
+                self?.finishLoading(i, url: m.0, name: m.1, info: info, gen: gen)
+            }
+            self?.doneLoading(gen)
+        }
+        if path != [.prepare] { path = [.prepare] }
+    }
+
+    /// 前の読み込みを止め、写した動画を消して、名前だけの行を並べる
+    private func restartStaging(names: [String]) -> Int {
+        loadTask?.cancel()
+        loadGeneration += 1
+        PickedMovie.clearCopies()
+        clips = names.map { StagedClip(name: $0) }
+        isLoadingClips = true
+        return loadGeneration
+    }
+
+    private func finishLoading(_ i: Int, url: URL?, name: String?, info: StagedClip.Info, gen: Int) {
+        guard gen == loadGeneration, clips.indices.contains(i) else { return }
+        var c = clips[i]
+        if let name { c.name = name }
+        c.url = url
+        c.loading = false
+        c.failed = url == nil || !info.readable
+        c.thumbnail = info.thumbnail
+        c.duration = info.duration
+        c.day = info.day
+        clips[i] = c
+    }
+
+    private func doneLoading(_ gen: Int) {
+        guard gen == loadGeneration else { return }
+        for i in clips.indices where clips[i].loading {
+            clips[i].loading = false
+            clips[i].failed = true
+        }
+        isLoadingClips = false
+    }
+
+    /// 並べた動画のまとめ(「3本・計0:21・12月23日」)
+    var clipSummary: String {
+        var parts = ["\(usableClips.count)本"]
+        let total = usableClips.compactMap { $0.duration }.reduce(0, +)
+        if total > 0 { parts.append("計" + Format.duration(total)) }
+        if let days = Format.dayRange(usableClips.compactMap { $0.day }) { parts.append(days) }
+        return parts.joined(separator: "・")
+    }
+
+    // MARK: - 作る
+
+    /// 作る前の確認の画面の「1本にまとめる」
+    func create() {
+        guard canCreate else { return }
+        begin(.staged)
     }
 
     /// 止めた・失敗した編集を、同じ動画・同じ設定でやり直す
@@ -107,29 +299,26 @@ final class EditorModel: ObservableObject {
         let style = self.style
         var options = EditPipeline.Options()
         options.subtitles = subtitlesOn
-        options.title = titleOn
-        if case .samples = source { usingSamples = true } else { usingSamples = false }
-        if usingSamples && ScreenshotHooks.demoSubtitles && subtitlesOn {
+        options.title = titleOn && style.id != EditStyle.sns.id
+        #if DEBUG
+        if stagedSamples && ScreenshotHooks.demoSubtitles && subtitlesOn {
             // 画面のレビュー用(-VAEScreenshots のときだけ): 見本の字幕をそのまま焼き込む。音声認識はしない
             options.subtitles = false
             options.fixedSubtitles = ScreenshotHooks.demoSubtitleEvents
         }
+        #endif
         lastSource = source
-        notes = []
         stopReason = nil
-        cleanup()
+        discardResults()
         Self.clearOldJobs()                                            // アプリが途中で終了したときの作業フォルダの残り
-        clearSubtitleEditing()
-        if case .files = source {} else { PickedMovie.clearCopies() }     // 前の編集で写した動画が残っていれば消す
         job += 1
         let id = job
+        failureIsTransient = true
+        resultMessage = nil
+        workTitle = "1本にまとめています"
         phase = .importing
         progress = 0
         status = "動画を読み込んでいます"
-        outputURL = nil
-        plan = nil
-        savedToPhotos = false
-        saveMessage = nil
         let short = renderShortSide
         task = Task { [weak self] in
             await self?.run(source: source, style: style, options: options, short: short, job: id)
@@ -162,28 +351,49 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// 最初からにする(作った動画・写した動画を消す。元の写真の動画は残る)
     func reset() {
         task?.cancel()
-        job += 1                                                       // 止めた編集の知らせは捨てる
-        cleanup()
+        loadTask?.cancel()
+        loadTask = nil
+        loadGeneration += 1
+        job += 1                                                       // 止めた処理の知らせは捨てる
+        discardResults()
+        PickedMovie.clearCopies()
+        clips = []
+        isLoadingClips = false
         pickerItems = []
-        notes = []
-        usingSamples = false
+        stagedSamples = false
         lastSource = nil
         stopReason = nil
+        resultMessage = nil
         phase = .idle
         progress = 0
         status = ""
-        outputURL = nil
-        plan = nil
-        clearSubtitleEditing()
     }
 
-    private func clearSubtitleEditing() {
-        renderContext = nil
-        subtitleBase = []
-        subtitleEdits = nil
-        subtitleMessage = nil
+    /// 「完了」: 最初の画面に戻る
+    func finish() {
+        reset()
+        path = []
+    }
+
+    /// 「保存して終わる」
+    func saveAndFinish() {
+        let ids = results.filter { !$0.savedToPhotos && !$0.fromSample }.map { $0.id }
+        Task {
+            for id in ids {
+                guard await save(id) else { return }                   // 保存できなければ、知らせを出してできあがりの画面に残る
+            }
+            finish()
+        }
+    }
+
+    private func discardResults() {
+        if let w = workDir { try? FileManager.default.removeItem(at: w) }
+        workDir = nil
+        results = []
+        resultMessage = nil
     }
 
     /// 前の起動で残った作業フォルダ(job-…)を消す。作った動画・写した元の動画はここにしか無い(元の写真は残る)
@@ -195,7 +405,7 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    /// 写した動画を、この編集の作業フォルダに移す。字幕を直して書き出し直すときに使い、「最初から」・次の編集・失敗で
+    /// 写した動画を、この編集の作業フォルダに移す。書き出し直すときに使い、「完了」・次の編集・失敗で
     /// 作業フォルダごと消える(元の写真の動画は残る)。移せなかったものは編集の終わりに消し、書き出し直しはできないことにする
     static func moveCopiesIntoWork(_ inputs: inout [EditPipeline.Input], copies: inout [URL], work: URL) -> Bool {
         let dir = work.appendingPathComponent("sources", isDirectory: true)
@@ -220,6 +430,33 @@ final class EditorModel: ObservableObject {
         return ok
     }
 
+    /// 並べた動画を作業フォルダに置く(ハードリンク。できなければ写す)。並べた動画は「選び直す」「完了」まで残し、やり直しに使う
+    static func linkIntoWork(_ clips: [StagedClip], work: URL, base: Double) throws -> (inputs: [EditPipeline.Input], skipped: [String]) {
+        let dir = work.appendingPathComponent("sources", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var inputs: [EditPipeline.Input] = []
+        var skipped: [String] = []
+        for (i, c) in clips.enumerated() {
+            guard let src = c.url, !c.failed else {
+                skipped.append(c.name)
+                continue
+            }
+            let dst = dir.appendingPathComponent("\(i)-\(src.lastPathComponent)")
+            do {
+                try FileManager.default.linkItem(at: src, to: dst)
+            } catch {
+                do {
+                    try FileManager.default.copyItem(at: src, to: dst)
+                } catch {
+                    skipped.append(c.name)
+                    continue
+                }
+            }
+            inputs.append(EditPipeline.Input(url: dst, name: c.name, fallbackCreated: base + Double(i)))
+        }
+        return (inputs, skipped)
+    }
+
     private func setProgress(_ p: Double, _ s: String?, job id: Int) {
         guard id == job, isBusy else { return }                       // 終わった後に遅れて届いた知らせは捨てる
         progress = max(progress, min(1, p))
@@ -238,49 +475,28 @@ final class EditorModel: ObservableObject {
         do {
             var inputs: [EditPipeline.Input] = []
             var loadSkipped: [String] = []
+            var sourcesKept = true
             let base = Date().timeIntervalSince1970
             switch source {
-            case .samples:
-                status = "サンプル動画を用意しています"
-                // 画面のレビュー用(-VAEScreenshots のときだけ): 短すぎて使えないサンプルで、本当のエラーの画面を出す
-                let seconds = ScreenshotHooks.tooShortSamples ? 0.15 : 7
-                let made = try await SampleVideoMaker.make(in: work.appendingPathComponent("samples"),
-                                                           seconds: seconds) { [weak self] p in
-                    Task { @MainActor in self?.setProgress(0.05 * p, nil, job: id) }
+            case .staged:
+                if let t = loadTask {
+                    status = "動画を読み込んでいます"
+                    await t.value
                 }
-                for (i, m) in made.enumerated() {
-                    inputs.append(EditPipeline.Input(url: m.0, name: m.1, fallbackCreated: base + Double(i)))
-                }
+                try Task.checkCancellation()
+                let linked = try Self.linkIntoWork(clips, work: work, base: base)
+                inputs = linked.inputs
+                loadSkipped = linked.skipped
+                if inputs.isEmpty { throw VAEError.loadFailed(loadSkipped.first ?? "動画1") }
             case .files(let urls):
                 copies = urls
                 for (i, u) in urls.enumerated() {
                     inputs.append(EditPipeline.Input(url: u, name: "動画\(i + 1)", fallbackCreated: base + Double(i)))
                 }
-            case .picker(let items):
-                for (i, item) in items.enumerated() {
-                    try Task.checkCancellation()
-                    status = "動画を読み込んでいます(\(i + 1)/\(items.count))"
-                    progress = 0.05 * Double(i) / Double(items.count)
-                    let name = "動画\(i + 1)"
-                    // 1 本が読めなくても(iCloud から取れない・壊れている)、残りで作る
-                    let movie: PickedMovie?
-                    do {
-                        movie = try await item.loadTransferable(type: PickedMovie.self)
-                    } catch {
-                        if Task.isCancelled { throw CancellationError() }
-                        movie = nil
-                    }
-                    guard let movie else {
-                        loadSkipped.append(name)
-                        continue
-                    }
-                    copies.append(movie.url)
-                    inputs.append(EditPipeline.Input(url: movie.url, name: name, fallbackCreated: base + Double(i)))
-                }
-                if inputs.isEmpty { throw VAEError.loadFailed(loadSkipped.first ?? "動画1") }
+                sourcesKept = Self.moveCopiesIntoWork(&inputs, copies: &copies, work: work)
             }
             try Task.checkCancellation()
-            let sourcesKept = Self.moveCopiesIntoWork(&inputs, copies: &copies, work: work)
+            var notes: [String] = []
             // 字幕を選んでいれば、ここで初めて音声認識の許可を求める(端末内だけで認識する)
             if options.subtitles && SpeechDetector.onDeviceAvailable && !SpeechDetector.authorized {
                 options.subtitles = await SpeechDetector.requestAuthorization()
@@ -298,14 +514,7 @@ final class EditorModel: ObservableObject {
             if !loadSkipped.isEmpty { notes.append(EditPipeline.skippedWarning(loadSkipped)) }
             if let w = out.plan.warning, !notes.contains(w) { notes.insert(w, at: 0) }
             for n in out.speechNotes where options.subtitles && !notes.contains(n) { notes.append(n) }
-            present(out, rerenderable: sourcesKept)
-            if ScreenshotHooks.exportFrames {
-                let (url, sid, hasTitle, subs, dur) = (out.videoURL, style.id, options.title && out.context.text.title != nil,
-                                                       out.subtitles, out.render.duration)
-                Task.detached {
-                    await ScreenshotHooks.exportFrames(of: url, style: sid, hasTitle: hasTitle, subtitles: subs, duration: dur)
-                }
-            }
+            present(out, rerenderable: sourcesKept, notes: notes)
         } catch {
             guard id == job else { return }
             let e = VAEError.from(error)
@@ -315,84 +524,238 @@ final class EditorModel: ObservableObject {
             case (.user?, _), (_, .cancelled?):
                 phase = .stopped(VAEError.cancelled.localizedDescription)
             case (_, let v?):
+                failureIsTransient = v.isTransient
                 phase = .failed(v.localizedDescription)
             default:
-                phase = .failed("処理中に問題が起きました(\(e.localizedDescription))。もう一度お試しください。")
+                failureIsTransient = true
+                phase = .failed("途中で問題が起きました（\(e.localizedDescription)）。")
             }
-            cleanup()                                                  // 途中まで作ったものは残さない
+            discardResults()                                           // 途中まで作ったものは残さない
         }
     }
 
-    /// 書き出した結果を画面に出す(できあがり)。字幕があれば、後から直せるようにする。
+    /// 書き出した結果を、できあがりの画面に出す。字幕があれば、後から直せるようにする。
     /// rerenderable = 元の動画を作業フォルダに残してあり、解析をやり直さずに書き出し直せる
-    func present(_ out: EditPipeline.Output, rerenderable: Bool = true) {
-        workDir = out.context.workDir                                  // 作った動画・残した元の動画は「最初から」で消す
-        outputURL = out.videoURL
-        plan = out.plan
-        outputSize = CGSize(width: out.render.width, height: out.render.height)
-        renderContext = rerenderable ? out.context : nil
-        subtitleBase = out.subtitles
-        subtitleEdits = out.subtitles.isEmpty ? nil : SubtitleEditList(events: out.subtitles)
-        subtitleMessage = nil
-        savedToPhotos = false
+    @discardableResult
+    func present(_ out: EditPipeline.Output, rerenderable: Bool = true, notes: [String] = [], parent: UUID? = nil) -> UUID {
+        workDir = out.context.workDir                                  // 作った動画・残した元の動画は「完了」で消す
+        let subs = out.subtitles
+        let r = EditResult(outputURL: out.videoURL, plan: out.plan,
+                           outputSize: CGSize(width: out.render.width, height: out.render.height),
+                           duration: out.render.duration, styleID: out.context.style.id,
+                           context: rerenderable ? out.context : nil, subtitleBase: subs,
+                           subtitleEdits: subs.isEmpty ? nil : SubtitleEditList(events: subs), subtitleEvents: subs,
+                           baseNotes: notes, fromSample: stagedSamples, parentID: parent)
+        results.append(r)
+        resultMessage = nil
         progress = 1
-        status = "できあがりました(\(String(format: "%.0f", out.render.duration)) 秒)"
+        status = "できあがりました"
         phase = .done
+        completions += 1
+        path.append(.result(r.id))
+        loadThumbnail(r.id)
+        exportFramesIfNeeded(out)
+        return r.id
     }
 
-    /// 直した字幕で書き出し直す(解析・場面の選び直しはしない)。止めた・失敗したときは前の動画のまま
+    private func loadThumbnail(_ id: UUID) {
+        guard let r = result(id) else { return }
+        let url = r.outputURL
+        let t = min(max(0.5, r.duration / 2), max(0, r.duration - 0.1))
+        Task { [weak self] in
+            let img = await Thumbnailer.image(url, at: t, maxSide: 600)
+            guard let self, let i = self.index(id), self.results[i].outputURL == url else { return }
+            self.results[i].thumbnail = img
+        }
+    }
+
+    private func exportFramesIfNeeded(_ out: EditPipeline.Output) {
+        #if DEBUG
+        if ScreenshotHooks.exportFrames {
+            let (url, sid, hasTitle, subs, dur) = (out.videoURL, out.context.style.id, out.context.text.title != nil,
+                                                   out.subtitles, out.render.duration)
+            Task.detached {
+                await ScreenshotHooks.exportFrames(of: url, style: sid, hasTitle: hasTitle, subtitles: subs, duration: dur)
+            }
+        }
+        #endif
+    }
+
+    // MARK: - できあがりの直し(解析・場面の選び直しはしない)
+
+    /// 直した字幕で書き出し直す(今見ているできあがり)
     func rerenderSubtitles(_ edits: SubtitleEditList) {
-        guard canEditSubtitles, let ctx = renderContext, let old = outputURL else { return }
-        let events = edits.apply(to: subtitleBase, layout: ctx.subtitleLayout)
+        guard canEditSubtitles, let id = current?.id else { return }
+        rerender(id, .subtitles(edits))
+    }
+
+    /// 字幕・音楽・場面を外す の書き出し直し。止めた・失敗したときは前の動画のまま
+    func rerender(_ id: UUID, _ change: Change) {
+        guard !isBusy, let i = index(id), let base = results[i].context else { return }
+        let r = results[i]
+        var ctx = base                                                 // 書き出しに使う
+        var stored = base                                              // できあがりに残す(字幕の直しは入れない)
+        let stage: String
+        switch change {
+        case .subtitles(let edits):
+            ctx.text.fixedSubtitles = edits.apply(to: r.subtitleBase, layout: base.subtitleLayout)
+            stage = "字幕を直しています"
+        case .music(let on):
+            guard on != base.music else { return }
+            ctx.music = on
+            stored.music = on
+            if r.subtitleEdits != nil { ctx.text.fixedSubtitles = r.subtitleEvents }   // 字幕は今のまま
+            stage = on ? "音楽を入れています" : "音楽を外しています"
+        case .removeScenes(let idxs):
+            let drop = Set(idxs.filter { r.plan.segments.indices.contains($0) }.map { Self.sceneKey(r.plan.segments[$0]) })
+            var plan = base.plan
+            plan.segments.removeAll { drop.contains(Self.sceneKey($0)) }
+            guard !drop.isEmpty, !plan.segments.isEmpty, plan.segments.count < base.plan.segments.count else { return }
+            plan.totalSec = (plan.segments.reduce(0) { $0 + $1.dur } * 100).rounded() / 100
+            let spec = RenderPlanner.makeSpec(plan: &plan, clips: base.clips, short: min(base.spec.width, base.spec.height))
+            ctx.plan = plan
+            ctx.spec = spec
+            if base.text.title != nil {
+                ctx.text.title = TitlePlanner.plan(clips: base.clips, segments: plan.segments, style: base.style.id)
+            }
+            stored.plan = ctx.plan
+            stored.spec = ctx.spec
+            stored.text.title = ctx.text.title
+            stage = "場面を外してまとめ直しています"
+        }
         stopReason = nil
         job += 1
-        let id = job
-        subtitleMessage = nil
-        saveMessage = nil
+        let jid = job
+        resultMessage = nil
+        workTitle = stage
         phase = .working
         progress = 0
-        status = "字幕を直して書き出しています"
+        status = stage
         task = Task { [weak self] in
-            await self?.runRerender(ctx, events: events, edits: edits, old: old, job: id)
+            await self?.runRerender(id, ctx: ctx, stored: stored, change: change, stage: stage, job: jid)
         }
     }
 
-    private func runRerender(_ ctx: EditPipeline.RenderContext, events: [SubtitleEvent], edits: SubtitleEditList,
-                             old: URL, job id: Int) async {
+    /// 場面を見分ける鍵(元の動画と、その中の始まりの時刻)
+    static func sceneKey(_ s: PlanSegment) -> String { "\(s.clip)-\(Int((s.start * 1000).rounded()))" }
+
+    private func runRerender(_ id: UUID, ctx: EditPipeline.RenderContext, stored: EditPipeline.RenderContext, change: Change,
+                             stage: String, job jid: Int) async {
         defer { endBackgroundTask() }
         do {
-            let out = try await EditPipeline.rerender(ctx, subtitles: events) { [weak self] p, s in
-                Task { @MainActor in self?.setProgress(p, s, job: id) }
+            let out = try await EditPipeline.rerender(ctx, stage: stage) { [weak self] p, s in
+                Task { @MainActor in self?.setProgress(p, s, job: jid) }
             }
-            guard id == job else {
-                try? FileManager.default.removeItem(at: out.videoURL)
+            guard jid == job, let i = index(id) else {
+                EditPipeline.removeOutput(out.videoURL)
                 return
             }
-            if out.videoURL != old { try? FileManager.default.removeItem(at: old) }
-            outputURL = out.videoURL
-            plan = out.plan
-            outputSize = CGSize(width: out.render.width, height: out.render.height)
-            subtitleEdits = edits
-            savedToPhotos = false
+            var r = results[i]
+            if out.videoURL != r.outputURL { EditPipeline.removeOutput(r.outputURL) }
+            r.outputURL = out.videoURL
+            r.plan = out.plan
+            r.outputSize = CGSize(width: out.render.width, height: out.render.height)
+            r.duration = out.render.duration
+            r.context = stored
+            r.savedToPhotos = false
+            r.thumbnail = nil
+            r.subtitleEvents = out.subtitles
+            switch change {
+            case .subtitles(let edits):
+                r.subtitleEdits = edits
+            case .music:
+                break
+            case .removeScenes:
+                // 場面が変わると字幕の時刻も変わるので、字幕は作り直す(直しは元に戻る)
+                if r.subtitleEdits?.hasChanges == true { resultMessage = "場面を外したので、字幕の直しは元に戻りました" }
+                r.subtitleBase = out.subtitles
+                r.subtitleEdits = out.subtitles.isEmpty ? nil : SubtitleEditList(events: out.subtitles)
+            }
+            results[i] = r
             progress = 1
-            let changed = edits.editedCount + edits.removedCount
-            status = "字幕を直しました(\(changed) か所、\(String(format: "%.0f", out.render.duration)) 秒)"
+            status = "できあがりました"
             phase = .done
+            completions += 1
+            loadThumbnail(id)
+            exportFramesIfNeeded(out)
         } catch {
-            guard id == job else { return }
-            // 前の動画はそのまま残っている。灰色の知らせにして、できあがりの画面に戻す
+            guard jid == job else { return }
+            resultMessage = Self.rerenderStopMessage(stopReason, error)
+            stopReason = nil
+            progress = 1
+            status = "できあがりました"
+            phase = .done
+        }
+    }
+
+    /// 書き出し直しを止めた・失敗したときの知らせ(前の動画はそのまま残っている)
+    private static func rerenderStopMessage(_ reason: StopReason?, _ error: Error) -> String {
+        switch reason {
+        case .background?:
+            return "アプリを離れたので止めました。前の動画のままです"
+        case .user?:
+            return "中止しました。前の動画のままです"
+        case nil:
+            if error is CancellationError { return "中止しました。前の動画のままです" }
+            return "うまく作り直せませんでした（\(VAEError.from(error).localizedDescription)）。前の動画のままです"
+        }
+    }
+
+    /// 同じ解析から SNS 用(縦)を作る(解析はやり直さない)。作ったら、そのできあがりを出す。作ってあれば、それを出す
+    func makeSNSVersion(of id: UUID) {
+        guard !isBusy, let parent = result(id), let base = parent.context else { return }
+        if let made = results.first(where: { $0.parentID == id && $0.styleID == EditStyle.sns.id }) {
+            path.append(.result(made.id))
+            return
+        }
+        stopReason = nil
+        job += 1
+        let jid = job
+        resultMessage = nil
+        workTitle = "SNS用（縦）を作っています"
+        phase = .working
+        progress = 0
+        status = "縦に合う場面を選んでいます"
+        task = Task { [weak self] in
+            await self?.runSNS(parent: id, base: base, job: jid)
+        }
+    }
+
+    private func runSNS(parent: UUID, base: EditPipeline.RenderContext, job jid: Int) async {
+        defer { endBackgroundTask() }
+        do {
+            let clips = base.clips
+            var plan = await Task.detached { Planner.planWithMusic(clips, style: .sns) }.value
+            try Task.checkCancellation()
+            guard !plan.segments.isEmpty else { throw VAEError.noUsableScenes }
+            let spec = RenderPlanner.makeSpec(plan: &plan, clips: clips, short: min(base.spec.width, base.spec.height))
+            let planURL = base.workDir.appendingPathComponent("edit_plan_sns.json")
+            try? plan.jsonData().write(to: planURL)
+            var text = base.text
+            text.title = nil                                           // SNS では撮影日を出さない
+            let ctx = EditPipeline.RenderContext(style: .sns, plan: plan, spec: spec, clips: clips, sources: base.sources,
+                                                 workDir: base.workDir, text: text, tweaks: base.tweaks, planURL: planURL,
+                                                 music: base.music)
+            let out = try await EditPipeline.rerender(ctx, stage: "縦の1本にまとめています") { [weak self] p, s in
+                Task { @MainActor in self?.setProgress(p, s, job: jid) }
+            }
+            guard jid == job, result(parent) != nil else {
+                EditPipeline.removeOutput(out.videoURL)
+                return
+            }
+            var notes: [String] = []
+            if let w = out.plan.warning { notes.append(w) }
+            present(out, rerenderable: true, notes: notes, parent: parent)
+        } catch {
+            guard jid == job else { return }
             switch stopReason {
             case .background?:
-                subtitleMessage = "字幕の書き出し直しは、アプリが裏に回ったので止めました。前の動画のままです"
+                resultMessage = "アプリを離れたので、SNS用を作るのを止めました"
             case .user?:
-                subtitleMessage = "字幕の書き出し直しを中止しました。前の動画のままです"
+                resultMessage = "SNS用を作るのを中止しました"
             case nil:
-                if error is CancellationError {
-                    subtitleMessage = "字幕の書き出し直しを中止しました。前の動画のままです"
-                } else {
-                    let e = VAEError.from(error)
-                    subtitleMessage = "字幕を直した書き出しに失敗しました(\(e.localizedDescription))。前の動画のままです"
-                }
+                resultMessage = error is CancellationError ? "SNS用を作るのを中止しました"
+                    : "SNS用を作れませんでした（\(VAEError.from(error).localizedDescription)）"
             }
             stopReason = nil
             progress = 1
@@ -401,21 +764,90 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    func saveToPhotos() {
-        guard let url = outputURL else { return }
-        Task {
-            do {
-                try await PhotoSaver.save(videoAt: url)
-                savedToPhotos = true
-                saveMessage = "写真に保存しました"
-            } catch {
-                saveMessage = (error as? VAEError)?.localizedDescription ?? error.localizedDescription
-            }
+    // MARK: - 保存
+
+    /// 写真に保存する。できなければ知らせを出して false
+    @discardableResult
+    func save(_ id: UUID) async -> Bool {
+        guard let r = result(id) else { return false }
+        do {
+            try await PhotoSaver.save(videoAt: r.outputURL)
+            if let i = index(id) { results[i].savedToPhotos = true }
+            resultMessage = nil
+            return true
+        } catch {
+            resultMessage = (error as? VAEError)?.localizedDescription ?? error.localizedDescription
+            return false
         }
     }
 
-    private func cleanup() {
-        if let w = workDir { try? FileManager.default.removeItem(at: w) }
-        workDir = nil
+    /// 今見ているできあがりを写真に保存する
+    func saveToPhotos() {
+        guard let id = current?.id else { return }
+        Task { await save(id) }
+    }
+}
+
+extension StagedClip {
+    /// 並べるために読むもの(サムネイル・長さ・撮影日)。作った後は変えない(UIImage は変更しない)ので、別の処理に渡してよい
+    struct Info: @unchecked Sendable {
+        var readable = false
+        var thumbnail: UIImage?
+        var duration: Double?
+        var day: TitlePlanner.Day?
+    }
+
+    static func load(_ url: URL?) async -> Info {
+        guard let url else { return Info() }
+        let asset = AVURLAsset(url: url)
+        var info = Info()
+        guard let d = try? await asset.load(.duration).seconds, d.isFinite, d > 0,
+              let tracks = try? await asset.loadTracks(withMediaType: .video), !tracks.isEmpty else { return info }
+        info.readable = true
+        info.duration = d
+        var utc: Date?
+        if let item = try? await asset.load(.creationDate), let date = try? await item.load(.dateValue) { utc = date }
+        info.day = TitlePlanner.captureDay(quickTime: await VideoAnalyzer.quickTimeCreationDate(asset), utc: utc)
+        info.thumbnail = await Thumbnailer.image(url, at: min(1.0, d / 2), maxSide: 360)
+        return info
+    }
+}
+
+/// 動画の 1 コマを小さな画像にする(画面のサムネイル・共有のプレビュー)
+enum Thumbnailer {
+    static func image(_ url: URL, at t: Double, maxSide: CGFloat) async -> UIImage? {
+        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: maxSide, height: maxSide)
+        gen.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+        gen.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+        guard let cg = try? await gen.image(at: CMTime(seconds: max(0, t), preferredTimescale: 600)).image else { return nil }
+        return UIImage(cgImage: cg)
+    }
+}
+
+/// 画面の文字の形(数字・英字と日本語の間に空白を入れない)
+enum Format {
+    /// 21 → "0:21"
+    static func duration(_ s: Double) -> String {
+        let n = max(0, Int(s.rounded()))
+        return String(format: "%d:%02d", n / 60, n % 60)
+    }
+
+    /// 完成動画の長さ(「14秒」「1分5秒」)
+    static func seconds(_ s: Double) -> String {
+        let n = max(0, Int(s.rounded()))
+        if n < 60 { return "\(n)秒" }
+        return n % 60 == 0 ? "\(n / 60)分" : "\(n / 60)分\(n % 60)秒"
+    }
+
+    static func day(_ d: TitlePlanner.Day) -> String { "\(d.month)月\(d.day)日" }
+
+    /// 撮影日の範囲(「12月23日」「12月20日〜23日」「12月30日〜1月2日」)
+    static func dayRange(_ days: [TitlePlanner.Day]) -> String? {
+        guard let a = days.min(), let b = days.max() else { return nil }
+        if a == b { return day(a) }
+        if a.year == b.year && a.month == b.month { return "\(day(a))〜\(b.day)日" }
+        return "\(day(a))〜\(day(b))"
     }
 }
