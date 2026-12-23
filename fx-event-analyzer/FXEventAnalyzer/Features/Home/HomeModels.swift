@@ -114,6 +114,9 @@ struct HomeResponse: Decodable {
     let speechesStatus: HomeSpeechesStatus?
     /// 無料プランの過去の発表の上限(api-design v1.33 §12)。古いBackendではnil。
     let pastReleaseLimit: PastReleaseLimit?
+    /// 取り込みの鮮度(`data_as_of`、api-design v1.50。追加フィールド)。キーなし・読めない形・古いBackendはnil
+    /// (= 「最終更新」を出さない)。
+    let dataAsOf: MarketDataAsOf?
 
     init(
         date: String,
@@ -122,7 +125,8 @@ struct HomeResponse: Decodable {
         majorFx: [MajorFxSummary],
         speeches: [HomeSpeechSummary]? = nil,
         speechesStatus: HomeSpeechesStatus? = nil,
-        pastReleaseLimit: PastReleaseLimit? = nil
+        pastReleaseLimit: PastReleaseLimit? = nil,
+        dataAsOf: MarketDataAsOf? = nil
     ) {
         self.date = date
         self.timezone = timezone
@@ -131,6 +135,19 @@ struct HomeResponse: Decodable {
         self.speeches = speeches
         self.speechesStatus = speechesStatus
         self.pastReleaseLimit = pastReleaseLimit
+        self.dataAsOf = dataAsOf
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = try c.decode(String.self, forKey: .date)
+        timezone = try c.decode(String.self, forKey: .timezone)
+        events = try c.decode([HomeEventSummary].self, forKey: .events)
+        majorFx = try c.decode([MajorFxSummary].self, forKey: .majorFx)
+        speeches = try c.decodeIfPresent([HomeSpeechSummary].self, forKey: .speeches)
+        speechesStatus = try c.decodeIfPresent(HomeSpeechesStatus.self, forKey: .speechesStatus)
+        pastReleaseLimit = try c.decodeIfPresent(PastReleaseLimit.self, forKey: .pastReleaseLimit)
+        dataAsOf = try? c.decodeIfPresent(MarketDataAsOf.self, forKey: .dataAsOf)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -141,6 +158,7 @@ struct HomeResponse: Decodable {
         case majorFx = "major_fx"
         case speeches
         case speechesStatus = "speeches_status"
+        case dataAsOf = "data_as_of"
     }
 }
 

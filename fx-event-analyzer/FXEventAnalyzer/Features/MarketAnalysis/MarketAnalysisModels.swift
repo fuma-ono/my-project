@@ -505,7 +505,7 @@ struct MarketPairInfo: Decodable, Equatable {
 }
 
 /// 取り込みの鮮度(`meta.data_as_of`。追加フィールド。キーが無い古い応答は nil = 「最終更新」を出さない)。
-struct MarketDataAsOf: Decodable, Equatable {
+struct MarketDataAsOf: Codable, Equatable {
     /// 関連ジョブの最後の成功のうち最も古い時刻(ISO)。nil = 未取得・不明。
     let asOf: String?
     let isStale: Bool

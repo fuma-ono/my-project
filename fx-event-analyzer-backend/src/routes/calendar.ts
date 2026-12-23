@@ -10,6 +10,8 @@ import { formatIsoSeconds } from '../domain/notifications.js';
 import { checkCalendarRange } from '../domain/planLimits.js';
 import { resolvePublicBaseUrl, withResolvedSpeakerPhoto } from '../domain/speakerPhotos.js';
 import { withTiming } from '../utils/requestTiming.js';
+import { createEventDataAsOfProvider } from '../domain/eventDataAsOf.js';
+import { createIngestionLogReader } from '../repositories/ingestionRepository.js';
 
 /** SCR-010 経済指標カレンダー — GET /calendar (api-design.md §14.6).
  * Same Entitlement as GET /speeches. The range is capped at 62 days, so
@@ -18,6 +20,11 @@ import { withTiming } from '../utils/requestTiming.js';
  * may go depends on the plan (§28.1): past what PRO allows → 403
  * PLAN_LIMIT_EXCEEDED, past what any plan allows → 422. */
 export function registerCalendarRoutes(app: FastifyInstance): void {
+  // app.supabase は登録時ではなく最初の要求で読む(テストの差し替え・登録順に依存しない)。
+  const readDataAsOf = createEventDataAsOfProvider(
+    { latestSuccessAt: (job) => createIngestionLogReader(app.supabase).latestSuccessAt(job) },
+    app.log,
+  );
   app.get('/calendar', async (request) =>
     withTiming('GET /calendar', async () => {
       const userId = request.user!.id;
@@ -47,9 +54,12 @@ export function registerCalendarRoutes(app: FastifyInstance): void {
       ]);
 
       const baseUrl = resolvePublicBaseUrl(app.env.PUBLIC_BASE_URL, request);
+      const dataAsOf = await readDataAsOf(now);
       return {
         from: query.from,
         to: query.to,
+        // 追加フィールド(v1.50): 予定の取り込みの最終成功時刻。古いクライアントは無視する。
+        data_as_of: dataAsOf,
         items: buildCalendarItems(
           events,
           speeches.map((speech) => withResolvedSpeakerPhoto(speech, baseUrl)),

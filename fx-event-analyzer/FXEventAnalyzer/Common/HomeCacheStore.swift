@@ -25,6 +25,9 @@ struct HomeCacheSnapshot: Codable, Equatable {
     var speechesStatus: HomeSpeechesStatus?
     /// ホームのお気に入り(先頭3件の中身)。お気に入りの登録そのものは`FavoritesStore`。
     var favorites: [HomeFavoriteItem]
+    /// `GET /home`の`data_as_of`(取り込みの鮮度)。古い保存・古いBackendはnil。端末の時計でも遅れを判定するので、
+    /// キャッシュを出すときも「更新が遅れています」を正しく出せる。
+    var dataAsOf: MarketDataAsOf? = nil
 }
 
 /// ホームのキャッシュを出してよいかを決める条件(呼び出し側が今の値を渡す)。
@@ -93,7 +96,8 @@ final class HomeCacheStore {
             majorFx: response.majorFx,
             speeches: response.speeches ?? [],
             speechesStatus: response.speechesStatus,
-            favorites: favorites
+            favorites: favorites,
+            dataAsOf: response.dataAsOf
         ))
     }
 

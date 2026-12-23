@@ -79,3 +79,9 @@ WARN: POLICY_RATE_JUMP は政策金利の誤りの疑い(追記のみなので�
 - 「データ品質チェックが 7 日連続で異常 0」= `/status` の `data_quality.counts.ERROR` と WARN が 7 日間 0(`ingestion_logs` の `ingest:data-quality-check` の履歴で確認)。
 - 「全指標に 60 日先の予定」= SCHEDULE_COVERAGE が OK(月次 45 日・四半期 120 日の期待に従う。設計の 60 日より指標ごとに現実的な値にしてある)。
 - 「/status が正常」= `status: "ok"`。サーバーが眠る無料枠では 13 時間ルールで `degraded` になりうるため、常時起動はオーナー判断。
+
+## 7. 画面の鮮度表示(「画面で嘘をつかない」の監査 2026-12-23)
+
+- `data_as_of`(最終更新 + 「更新が遅れています」)を出す画面: 市場分析(`meta.data_as_of`)、カレンダー(`GET /calendar` の `data_as_of`、選択日の見出しの右)、ホーム(`GET /home` の `data_as_of`、画面下)。形は同じ(`as_of` / `is_stale` / `stale_after_hours` / `jobs`)。予定を作る 8 ジョブの最後の SUCCESS のうち最も古い時刻で決め、1 つでも SUCCESS が無い・ログが読めないときは `as_of: null` + `is_stale: true`(時刻を作らず「遅れ」だけ出す)。キーが無い古いサーバーでは何も出さない。キャッシュ表示中のホームは保存時の値を端末の時計でも判定する。
+- 個別の欠損の扱い: 価格帯分析は `as_of`(時点)と `missing_reasons`(STALE_DATA など)を文言で出す。イベント詳細・ホームの予想/結果の値は無いとき `--`(0 で埋めない)、`DATA_PENDING` は「結果待ち」。ホームの要人発言は `speeches_status`(取得できていない / 0 件)で言い分ける。検索・指標一覧・要人発言一覧は 0 件と取得失敗を別の文言にしている。
+- 未対応(残り): 検索・指標一覧・指標詳細・イベント詳細・要人発言一覧には「最終更新」の表示が無い(各 API に鮮度フィールドが無い。必要なら同じ `createEventDataAsOfProvider` を足す)。

@@ -133,6 +133,9 @@ final class HomeViewModel: ObservableObject {
     @Published private(set) var recentSpeeches: [HomeSpeechSummary] = []
     /// GET /home `speeches_status`(v1.34)。古いサーバーでは nil。`recentSpeeches` が空のときの文言にだけ使う。
     @Published private(set) var speechesStatus: HomeSpeechesStatus?
+    /// GET /home `data_as_of`(api-design v1.50)。取り込みの鮮度で、画面下の「最終更新」と「更新が遅れています」の元。
+    /// 古いサーバー・キーなしは nil(何も出さない)。キャッシュを出しているときは保存時点の値(端末の時計でも遅れを判定する)。
+    @Published private(set) var dataAsOf: MarketDataAsOf?
     /// キャッシュの表示中・更新の失敗の案内。nil = 最新のデータ。
     @Published private(set) var refreshNotice: HomeRefreshNotice?
     /// `GET /home`の最新のデータを反映するたびに増える(起動診断の「ホームの表示」を、キャッシュの
@@ -243,6 +246,7 @@ final class HomeViewModel: ObservableObject {
         DiagnosticsStore.shared.recordHomeStateApplied()
         recentSpeeches = response.speeches ?? []
         speechesStatus = response.speechesStatus
+        dataAsOf = response.dataAsOf
         let fetchedAt = now()
         lastFetchFailed = false
         displayedCacheSavedAt = nil
@@ -262,6 +266,7 @@ final class HomeViewModel: ObservableObject {
         state = .loaded(events: snapshot.displayEvents(now: current), majorFx: snapshot.displayMajorFx(now: current))
         recentSpeeches = snapshot.speeches
         speechesStatus = snapshot.speechesStatus
+        dataAsOf = snapshot.dataAsOf
         if !hasFreshFavorites {
             favoriteItems = snapshot.displayFavorites(entries: favoritesStore.entries)
         }

@@ -76,9 +76,18 @@ struct CalendarTabView: View {
                 // 凡例(HIGH/MEDIUM/LOW)はカレンダーの外枠の中に含めたため、
                 // `CalendarMonthCard`側へ移した。
                 CalendarMonthCard(viewModel: viewModel) { planPrompt = CalendarViewModel.rangeMessage }
-                NotoText.text(viewModel.selectedTitle, size: 10)
-                    .foregroundStyle(SettingsListLayout.sectionTitleColor)
-                    .padding(.horizontal, 4)
+                HStack(alignment: .center, spacing: 6) {
+                    NotoText.text(viewModel.selectedTitle, size: 10)
+                        .foregroundStyle(SettingsListLayout.sectionTitleColor)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    // 取り込みの鮮度(api-design v1.50)。サーバーが返さないときは何も出さない。
+                    DataFreshnessLine(
+                        freshness: MarketAnalysisFormat.freshness(
+                            viewModel.dataAsOf, now: Date(), timeZone: AppPreferences.shared.timeZone),
+                        idPrefix: "calendar")
+                }
+                .padding(.horizontal, 4)
                 ScrollView(showsIndicators: false) {
                     CalendarDayList(items: viewModel.selectedItems)
                         .padding(.bottom, 6)

@@ -17,6 +17,9 @@ final class CalendarViewModel: ObservableObject {
     @Published private(set) var month: Date
     @Published private(set) var selectedDate: Date
     @Published private(set) var itemsByDay: [Date: [CalendarItem]] = [:]
+    /// `GET /calendar`の`data_as_of`(取り込みの鮮度。api-design v1.50)。表示中の月を最後に取得した応答の値。
+    /// 古いBackend・キーなしはnil(「最終更新」を出さない)。
+    @Published private(set) var dataAsOf: MarketDataAsOf?
 
     private let service: CalendarService
     private let plan: PlanStore
@@ -120,6 +123,7 @@ final class CalendarViewModel: ObservableObject {
             let response = try await service.fetch(from: first, to: end, timeZone: calendar.timeZone)
             guard current == revision else { return }
             mergeItems(response.items)
+            dataAsOf = response.dataAsOf
             loadedMonths.insert(month)
             loadState = .loaded
             prefetchAdjacentMonths()

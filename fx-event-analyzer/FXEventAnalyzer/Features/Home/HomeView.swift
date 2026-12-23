@@ -580,6 +580,12 @@ struct HomeView: View {
                     }
                     favoritesCard(favorites)
                     speechesCard(speeches)
+                    // 取り込みの鮮度(api-design v1.50)。サーバーが返さないときは何も出さない。
+                    DataFreshnessLine(
+                        freshness: MarketAnalysisFormat.freshness(
+                            viewModel.dataAsOf, now: Date(), timeZone: AppPreferences.shared.timeZone),
+                        textColor: V5P.muted, idPrefix: "home")
+                        .frame(width: Self.cardWidth, alignment: .leading)
                 }
                 .padding(.bottom, 16)
             }
