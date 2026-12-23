@@ -175,10 +175,10 @@ jobs:
           found=0
           for w in VAEScreenshots ScreenshotHooks VAEDemoSubtitles VAEExportFrames VAEFullResolution VAETooShortSamples VAEDarkMode VAELargeText vae-frames SeedingGate; do
             if grep -q "$w" "$RUNNER_TEMP/release-strings.txt"; then
-              echo "::error::Release のアプリに「$w」がある"
+              echo "::error::Release のアプリに「${w}」がある"
               found=1
             else
-              echo "ok: Release のアプリに「$w」は無い"
+              echo "ok: Release のアプリに「${w}」は無い"
             fi
           done
           # 確かめ方が働いていることの確認: Debug のアプリ(上のテストで作ったもの)には入っている
