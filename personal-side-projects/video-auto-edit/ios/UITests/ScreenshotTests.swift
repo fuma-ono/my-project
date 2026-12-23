@@ -55,8 +55,8 @@ final class ScreenshotTests: XCTestCase {
         samples.tap()
         let start = app.buttons["startEdit"]
         XCTAssertTrue(start.waitForExistence(timeout: 30), "作る前の確認の画面が出ない")
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: start)
-        XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: 600), .completed, "サンプル動画の用意が終わらない")
+        // サンプル動画の用意が終わると、動画のまとめ(「3本・計0:21・12月23日」)が出る
+        require(app.staticTexts["clipSummary"], timeout: 600, "サンプル動画の用意が終わらない")
         sleep(2)                                                // サムネイルが出るのを待つ
     }
 
@@ -121,7 +121,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 10), "写真に保存のボタンが無い")
         save.tap()
         allowSystemAlert(timeout: 5)
-        XCTAssertTrue(app.descendants(matching: .any)["savedLabel"].waitForExistence(timeout: 30), "保存しましたにならない")
+        require(app.descendants(matching: .any)["savedLabel"], timeout: 30, "保存しましたにならない")
         sleep(1)
         snap("06_saved")
 
@@ -206,7 +206,7 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         sleep(4)
         app.activate()
-        XCTAssertTrue(app.descendants(matching: .any)["stoppedMessage"].waitForExistence(timeout: 120), "止めた知らせが出ない")
+        require(app.staticTexts["アプリを離れたので止めました。もう一度作りますか？"], timeout: 120, "止めた知らせが出ない")
         sleep(1)
         snap("12_stopped_background")
     }
@@ -270,6 +270,19 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// 要素が出るのを待つ。出なければ、その時の画面を撮り、見えている文字・ボタンをログに出してから失敗にする(CI のログで原因がわかるように)
+    @MainActor
+    func require(_ element: XCUIElement, timeout: TimeInterval, _ message: String) {
+        if element.waitForExistence(timeout: timeout) { return }
+        snap("FAIL_\(name.replacingOccurrences(of: " ", with: "_").prefix(40))")
+        let app = XCUIApplication()
+        let texts = app.staticTexts.allElementsBoundByIndex.prefix(40).map { "\($0.identifier)=\($0.label)" }
+        let buttons = app.buttons.allElementsBoundByIndex.prefix(40).map { "\($0.identifier)=\($0.label)" }
+        print("VAE-FAIL \(message) texts: \(texts)")
+        print("VAE-FAIL \(message) buttons: \(buttons)")
+        XCTFail(message)
+    }
+
     @MainActor
     func snap(_ name: String) {
         let shot = XCUIScreen.main.screenshot()
@@ -285,8 +298,13 @@ final class ScreenshotTests: XCTestCase {
             let folder = URL(fileURLWithPath: dir, isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let url = folder.appendingPathComponent("\(device)_\(px)_\(name).png")
+            // 横向きの画面は、画像の向きの情報だけが横になっている。描き直して、画素を横向きにする
+            let img = shot.image
+            let fmt = UIGraphicsImageRendererFormat()
+            fmt.scale = img.scale
+            let baked = UIGraphicsImageRenderer(size: img.size, format: fmt).image { _ in img.draw(in: CGRect(origin: .zero, size: img.size)) }
             do {
-                try shot.pngRepresentation.write(to: url)
+                try (baked.pngData() ?? shot.pngRepresentation).write(to: url)
             } catch {
                 XCTFail("スクリーンショットを保存できない: \(error)")
             }

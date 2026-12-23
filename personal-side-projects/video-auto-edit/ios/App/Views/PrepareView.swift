@@ -6,6 +6,7 @@ import VAECore
 struct PrepareView: View {
     @ObservedObject var model: EditorModel
     @State private var showDetails = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
@@ -97,7 +98,6 @@ struct PrepareView: View {
                 }
             }
             .card()
-            .accessibilityIdentifier("errorCard")
         case .stopped(let message):
             VStack(alignment: .leading, spacing: 10) {
                 Label(message, systemImage: "pause.circle.fill")
@@ -114,7 +114,6 @@ struct PrepareView: View {
                 .accessibilityIdentifier("retryEdit")
             }
             .card()
-            .accessibilityIdentifier("stoppedCard")
         default:
             EmptyView()
         }
@@ -154,7 +153,9 @@ struct PrepareView: View {
             model.styleID = s.id
         } label: {
             HStack(spacing: 14) {
-                AspectPictogram(portrait: s.isPortrait, selected: selected)
+                if !typeSize.isAccessibilitySize {                     // とても大きな文字では、絵を出さずに文字を広く
+                    AspectPictogram(portrait: s.isPortrait, selected: selected)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(s.displayName)
                         .font(.headline)

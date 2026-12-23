@@ -41,7 +41,27 @@ struct HomeView: View {
     @State private var showAbout = false
 
     var body: some View {
-        ScrollView {
+        GeometryReader { geo in
+            ScrollView {
+                content
+                    .frame(minHeight: geo.size.height)                 // 画面の高さより短いときは、上下の真ん中に
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showAbout = true
+                } label: {
+                    Label("このアプリについて", systemImage: "info.circle")
+                }
+                .accessibilityIdentifier("aboutButton")
+            }
+        }
+        .sheet(isPresented: $showAbout) { AboutView() }
+    }
+
+    private var content: some View {
             VStack(spacing: 28) {
                 VStack(spacing: 10) {
                     Text(AppInfo.displayName)
@@ -91,18 +111,5 @@ struct HomeView: View {
             .padding(24)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showAbout = true
-                } label: {
-                    Label("このアプリについて", systemImage: "info.circle")
-                }
-                .accessibilityIdentifier("aboutButton")
-            }
-        }
-        .sheet(isPresented: $showAbout) { AboutView() }
     }
 }

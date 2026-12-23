@@ -71,7 +71,7 @@ struct ClipThumbnail: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if let d = clip.duration {
-                Text(Format.duration(d))
+                Text(d < 1 ? "1秒未満" : Format.duration(d))
                     .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5)

@@ -275,7 +275,7 @@ final class EditorModel: ObservableObject {
     var clipSummary: String {
         var parts = ["\(usableClips.count)本"]
         let total = usableClips.compactMap { $0.duration }.reduce(0, +)
-        if total > 0 { parts.append("計" + Format.duration(total)) }
+        if total >= 1 { parts.append("計" + Format.duration(total)) }
         if let days = Format.dayRange(usableClips.compactMap { $0.day }) { parts.append(days) }
         return parts.joined(separator: "・")
     }

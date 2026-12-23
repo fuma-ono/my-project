@@ -321,7 +321,7 @@ jobs:
               -resultBundlePath "build/shots-$NAME.xcresult" \
               "${ONLY[@]}" \
               CODE_SIGNING_ALLOWED=NO > "build-logs/shots-$NAME.log" 2>&1 || status=1
-            grep -E "VAE-SCREENSHOT|VAE-HOOK|error:|Test Case .* (passed|failed|skipped)|Executed [0-9]+ test|\*\* TEST " "build-logs/shots-$NAME.log" | tail -n 60 || true
+            grep -E "VAE-SCREENSHOT|VAE-HOOK|VAE-FAIL|error:|Test Case .* (passed|failed|skipped)|Executed [0-9]+ test|\*\* TEST " "build-logs/shots-$NAME.log" | tail -n 80 || true
             # できあがりの動画のコマ(-VAEExportFrames。iPhone のアプリの書類フォルダ)
             if [ "$NAME" = iphone ]; then
               DATA="$(xcrun simctl get_app_container "$UDID" jp.fuma.vae.aivideoedit data 2>/dev/null || true)"

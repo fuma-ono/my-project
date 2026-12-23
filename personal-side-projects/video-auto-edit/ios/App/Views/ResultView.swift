@@ -47,6 +47,7 @@ struct ResultScreen: View {
     @State private var saving = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
@@ -56,10 +57,10 @@ struct ResultScreen: View {
                         // iPad など: 左に動画(約 60%)、右に操作
                         HStack(alignment: .top, spacing: 28) {
                             VStack(alignment: .leading, spacing: 12) {
-                                video(r, maxHeight: geo.size.height * 0.8)
+                                video(r, width: geo.size.width * 0.58 - 24, maxHeight: geo.size.height * 0.8)
                                 metaLine(r)
                             }
-                            .frame(width: geo.size.width * 0.58)
+                            .frame(width: geo.size.width * 0.58 - 24)
                             ScrollView {
                                 actions(r).padding(.bottom, 24)
                             }
@@ -68,7 +69,7 @@ struct ResultScreen: View {
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 18) {
-                                video(r, maxHeight: geo.size.height * 0.6)
+                                video(r, width: min(600, geo.size.width - 40), maxHeight: geo.size.height * 0.6)
                                 metaLine(r)
                                 actions(r)
                             }
@@ -117,11 +118,12 @@ struct ResultScreen: View {
 
     // MARK: 動画
 
-    private func video(_ r: EditResult, maxHeight: CGFloat) -> some View {
+    /// 動画の大きさは幅と高さの上限から決める(縦の動画は画面の高さの約 60% まで)
+    private func video(_ r: EditResult, width: CGFloat, maxHeight: CGFloat) -> some View {
         let aspect = r.outputSize.height > 0 ? r.outputSize.width / r.outputSize.height : 16.0 / 9.0
+        let h = max(120, min(width / aspect, max(200, maxHeight)))
         return VideoPlayer(player: player.player)
-            .aspectRatio(aspect, contentMode: .fit)
-            .frame(maxHeight: max(200, maxHeight))
+            .frame(width: h * aspect, height: h)
             .frame(maxWidth: .infinity)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .accessibilityLabel("できあがった動画")
@@ -249,7 +251,6 @@ struct ResultScreen: View {
             .accessibilityIdentifier("samplePickVideos")
         }
         .card()
-        .accessibilityIdentifier("sampleCard")
     }
 
     private func actionList(_ r: EditResult) -> some View {
@@ -284,15 +285,26 @@ struct ResultScreen: View {
     private func row(_ title: String, icon: String, value: String?, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 24)
-                Text(title)
-                    .foregroundStyle(.primary)
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: icon)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 24)
+                }
+                if typeSize.isAccessibilitySize {
+                    // とても大きな文字: 値は名前の下に(横に並べると 1 文字ずつ折り返すため)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).foregroundStyle(.primary)
+                        if let value { Text(value).font(.subheadline).foregroundStyle(.secondary) }
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if let value {
-                    Text(value).foregroundStyle(.secondary)
+                } else {
+                    Text(title)
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let value {
+                        Text(value).foregroundStyle(.secondary)
+                    }
                 }
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
