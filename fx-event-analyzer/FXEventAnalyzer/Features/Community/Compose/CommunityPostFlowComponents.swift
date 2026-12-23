@@ -179,7 +179,7 @@ struct CommunityFlowChrome<Content: View>: View {
     let onBack: () -> Void
     @ViewBuilder let content: () -> Content
 
-    @ObservedObject private var plan: PlanStore = .shared
+    @ObservedObject private var plan: PlanStore
     @State private var showsHelp = false
 
     init(
@@ -188,6 +188,7 @@ struct CommunityFlowChrome<Content: View>: View {
         dimmed: Bool = false,
         transparentBackdrop: Bool = false,
         composeStyle: Bool = false,
+        planStore: PlanStore = .shared,
         onBack: @escaping () -> Void,
         @ViewBuilder content: @escaping () -> Content
     ) {
@@ -196,6 +197,7 @@ struct CommunityFlowChrome<Content: View>: View {
         self.dimmed = dimmed
         self.transparentBackdrop = transparentBackdrop
         self.composeStyle = composeStyle
+        _plan = ObservedObject(wrappedValue: planStore)
         self.onBack = onBack
         self.content = content
     }

@@ -11,6 +11,7 @@ struct CommunityComposeView: View {
     @StateObject private var tagOptions: CommunityComposeOptionsViewModel
     @State private var dialogMessage: String?
     @State private var reportedResult = false
+    @State private var shouldDefaultPair: Bool
     @Environment(\.flowUnit) private var unit
 
     private let options: CommunityComposeOptions
@@ -28,6 +29,8 @@ struct CommunityComposeView: View {
         initialBody: String = "",
         initialPairId: String? = nil
     ) {
+        // 見本は USD/JPY を最初から選んだ状態。初期値の指定があるとき(プレビュー)は既定を入れない。
+        _shouldDefaultPair = State(initialValue: initialPairId == nil)
         let service = CommunityPostService(apiClient: apiClient)
         let composerModel = CommunityComposerViewModel(service: service)
         // 見た目の書き出し(プレビュー)用の初期値。通常は空のまま。
@@ -44,7 +47,17 @@ struct CommunityComposeView: View {
 
     var body: some View {
         content
-            .task { await tagOptions.load() }
+            .task {
+                await tagOptions.load()
+                // 候補が読めたら USD/JPY を最初から選ぶ(任意の項目。もう一度押せば外せる。外したあとは入れ直さない)。
+                if shouldDefaultPair {
+                    shouldDefaultPair = false
+                    if composer.selectedPairId == nil,
+                       let item = CommunityComposePairChips.item(forPrimary: CommunityComposePairChips.primarySymbols[0], in: tagOptions.pairs) {
+                        composer.selectedPairId = item.fxPairId
+                    }
+                }
+            }
             .onChange(of: composer.state) { _, newState in
                 handle(newState)
             }
@@ -140,7 +153,7 @@ struct CommunityComposeView: View {
                                 .frame(maxWidth: 470 * unit, alignment: .leading)
                                 .allowsHitTesting(false)
                         }
-                        Image(systemName: "doc.text")
+                        Image(systemName: "doc.plaintext")
                             .font(.system(size: 40 * unit, weight: .regular))
                             .foregroundStyle(CommunityComposePalette.iconBlue)
                             .frame(width: 40 * unit)

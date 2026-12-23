@@ -242,7 +242,7 @@ struct CommunityComposeSubmitButton: View {
                     )
                     .shadow(color: Color(red: 0, green: 0.55, blue: 1).opacity(0.75), radius: 20 * k)
             )
-            .opacity(isEnabled || isLoading ? 1 : 0.8)
+            .opacity(isEnabled || isLoading ? 1 : 0.92)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

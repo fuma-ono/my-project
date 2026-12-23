@@ -314,23 +314,39 @@ final class ScreenPreviewRenderTests: XCTestCase {
         }
     }
 
+    /// Pro プランの利用者のストア(作成画面の見出しの右に PRO バッジが出る。ハブと同じ規則)。
+    private func proPlanStore() -> PlanStore {
+        let api = MockAPIClient()
+        api.results["entitlements"] = .success(EntitlementsResponse(features: [], plan: .pro, limits: nil))
+        let store = PlanStore()
+        let loaded = expectation(description: "plan loaded")
+        Task { await store.load(apiClient: api); loaded.fulfill() }
+        wait(for: [loaded], timeout: 5)
+        return store
+    }
+
     func testRenderCommunityCompose() throws {
         let client = CommunityPreviewFixtures.client()
-        let access = CommunityAccessViewModel(service: CommunityAccessService(apiClient: client))
+        let store = proPlanStore()
         try renderFullScreen(name: "community-compose", settle: 3.0) {
-            CommunityPostFlowView(
-                apiClient: client, access: access,
-                options: CommunityComposeOptions(predictionsEnabled: false),
-                onFinished: { _ in }
-            )
+            CommunityFlowChrome(title: "分析を投稿", composeStyle: true, planStore: store, onBack: {}) {
+                CommunityComposeView(
+                    apiClient: client,
+                    options: CommunityComposeOptions(predictionsEnabled: false),
+                    onPosted: { _ in },
+                    onClose: { _ in },
+                    onTermsRequired: {}
+                )
+            }
         }
     }
 
     /// 入力済み(タイトル・本文あり。投稿するが押せる状態)。PRO プランの表示(王冠のバッジ)も確かめる。
     func testRenderCommunityComposeFilled() throws {
         let client = CommunityPreviewFixtures.client()
+        let store = proPlanStore()
         try renderFullScreen(name: "community-compose-filled", settle: 3.0) {
-            CommunityFlowChrome(title: "分析を投稿", composeStyle: true, onBack: {}) {
+            CommunityFlowChrome(title: "分析を投稿", composeStyle: true, planStore: store, onBack: {}) {
                 CommunityComposeView(
                     apiClient: client,
                     options: CommunityComposeOptions(predictionsEnabled: false),
@@ -348,8 +364,9 @@ final class ScreenPreviewRenderTests: XCTestCase {
     /// チップにないペア(「その他」のメニューの中のもの)を選んだ状態。
     func testRenderCommunityComposeOtherPair() throws {
         let client = CommunityPreviewFixtures.client()
+        let store = proPlanStore()
         try renderFullScreen(name: "community-compose-otherpair", settle: 3.0) {
-            CommunityFlowChrome(title: "分析を投稿", composeStyle: true, onBack: {}) {
+            CommunityFlowChrome(title: "分析を投稿", composeStyle: true, planStore: store, onBack: {}) {
                 CommunityComposeView(
                     apiClient: client,
                     options: CommunityComposeOptions(predictionsEnabled: false),
