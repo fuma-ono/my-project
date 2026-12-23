@@ -22,26 +22,26 @@ public struct EditStyle: Sendable, Equatable {
     public let xfade: Double
     public let orientation: Orientation
     public let fill: Fill
-    /// 画面に出す短い説明
+    /// 画面に出す短い説明(向きと編集の仕方。長さは素材で変わるので、数字は書かない)
     public let summary: String
 
     public static func == (l: EditStyle, r: EditStyle) -> Bool { l.id == r.id }
 
     public static let vlog = EditStyle(
-        id: "vlog", label: "Vlog(思い出)", target: (10.0, 0.3, 15.0, 75.0), secPerCut: nil, maxCut: nil, candMax: nil,
+        id: "vlog", label: "Vlog", target: (10.0, 0.3, 15.0, 75.0), secPerCut: nil, maxCut: nil, candMax: nil,
         fillMin: nil, weakSec: nil, boost: [:], faceBoost: 0.0, mood: nil, dissolve: .chapter, xfade: 0.5,
-        orientation: .auto, fill: .blur, summary: "撮った順に、良い場面をつないだ 15〜75 秒の思い出の動画")
+        orientation: .auto, fill: .blur, summary: "横・撮った順に良い場面をつなぐ")
 
     public static let sns = EditStyle(
-        id: "sns", label: "SNS(短く・テンポよく)", target: (8.0, 0.15, 15.0, 30.0), secPerCut: 2.0, maxCut: 3.0, candMax: nil,
+        id: "sns", label: "SNS", target: (8.0, 0.15, 15.0, 30.0), secPerCut: 2.0, maxCut: 3.0, candMax: nil,
         fillMin: 1.0, weakSec: 2.0, boost: [:], faceBoost: 0.2, mood: "bright", dissolve: .none, xfade: 0.0,
-        orientation: .portrait, fill: .crop, summary: "縦 9:16・約 15 秒。1 カット 3 秒までのテンポのよい動画")
+        orientation: .portrait, fill: .crop, summary: "縦・短くテンポよく切り替える")
 
     public static let cinema = EditStyle(
         id: "cinema", label: "ゆったり", target: (15.0, 0.4, 30.0, 90.0), secPerCut: 4.5, maxCut: nil, candMax: 8.0,
         fillMin: nil, weakSec: 3.0, boost: ["scenery": 0.5, "night": 0.5, "water": 0.4, "nature": 0.4], faceBoost: 0.0,
         mood: "emotional", dissolve: .clip, xfade: 0.8, orientation: .auto, fill: .blur,
-        summary: "長めの場面を、ふんわり重ねてつなぐ落ち着いた動画")
+        summary: "横・長めの場面をふんわりつなぐ")
 
     public static let all: [EditStyle] = [.vlog, .sns, .cinema]
     public static let defaultStyle = EditStyle.vlog

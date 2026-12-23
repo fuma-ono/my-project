@@ -37,7 +37,10 @@ final class RenderPlannerTests: XCTestCase {
         XCTAssertNil(RenderPlanner.cropCenter(sourceWidth: 1920, sourceHeight: 1080, canvasWidth: 1080, canvasHeight: 1920,
                                               faces: [FaceBox(x0: 0.05, x1: 0.1, area: 0.01), FaceBox(x0: 0.9, x1: 0.95, area: 0.01)]))
         XCTAssertNil(RenderPlanner.cropCenter(sourceWidth: 1080, sourceHeight: 1920, canvasWidth: 1080, canvasHeight: 1920, faces: []))
-        XCTAssertNil(RenderPlanner.cropCenter(sourceWidth: 1280, sourceHeight: 720, canvasWidth: 1080, canvasHeight: 1920, faces: []))   // 2.67 倍は拡大しすぎ
+        // アプリでは 2.7 倍まで(2026-12-23): 720p の横の動画(2.67 倍)も縦いっぱいに切り抜く。540p(3.56 倍)は拡大しすぎ
+        XCTAssertEqual(RenderPlanner.cropMaxUpscale, 2.7)
+        XCTAssertEqual(RenderPlanner.cropCenter(sourceWidth: 1280, sourceHeight: 720, canvasWidth: 1080, canvasHeight: 1920, faces: []), 0.5)
+        XCTAssertNil(RenderPlanner.cropCenter(sourceWidth: 960, sourceHeight: 540, canvasWidth: 1080, canvasHeight: 1920, faces: []))
     }
 
     func testCanvasFollowsMajorityOrientation() {

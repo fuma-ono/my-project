@@ -19,8 +19,10 @@ public enum RenderPlanner {
     public static let kbStillShare = 0.4
     public static let kbMinSec = 1.5
     public static let kbZoom = 0.06
-    // Q-23 縦の書き出しに横の素材を切り抜いて全面にする
-    public static let cropMaxUpscale = 2.0
+    // Q-23 縦の書き出しに横の素材を切り抜いて全面にする。
+    // アプリでは 2.7(2026-12-23、画面のレビュー): 720p の横の動画(縦 1920 にすると 2.67 倍)も縦いっぱいにする。
+    // Python 版(render.py の CROP_MAX_UPSCALE)は 2.0 のまま
+    public static let cropMaxUpscale = 2.7
     // Q-24 環境音どうしのカットで音を重ねる
     public static let ambientOverlapSec = 0.25
     /// 最初のフェードイン・最後のフェードアウト(秒)

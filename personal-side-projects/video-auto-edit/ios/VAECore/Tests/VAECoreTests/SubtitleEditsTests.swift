@@ -94,8 +94,8 @@ final class SubtitleEditsTests: XCTestCase {
 
     func testProblemsForTooLongOrTooManyLines() {
         let long = String(repeating: "あ", count: 33)
-        XCTAssertEqual(SubtitleEditList.problem(long, layout: layout), "32 文字までにしてください(今は 33 文字)")
-        XCTAssertEqual(SubtitleEditList.problem("一\n二\n三", layout: layout), "字幕は 2 行までです")
+        XCTAssertEqual(SubtitleEditList.problem(long, layout: layout), "32文字までにしてください（今は33文字）")
+        XCTAssertEqual(SubtitleEditList.problem("一\n二\n三", layout: layout), "字幕は2行までです")
         XCTAssertNil(SubtitleEditList.problem("", layout: layout), "空 = 出さない。問題ではない")
         // 字数は足りても、狭い画面(縦の SNS)で 2 行に収まらない
         let narrow = SubtitleLayout.forCanvas(width: 360, fontSize: 36)

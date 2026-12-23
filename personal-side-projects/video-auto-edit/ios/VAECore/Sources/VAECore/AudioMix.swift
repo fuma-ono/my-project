@@ -86,9 +86,10 @@ public enum AudioMix {
         return (applyGain(mix, g), (l * 10).rounded() / 10, (g * 10).rounded() / 10)
     }
 
-    /// 元の音と BGM を混ぜて、完成動画の音を作る
+    /// 元の音と BGM を混ぜて、完成動画の音を作る。ambientLevel は会話の無い区間の元の音の大きさ
+    /// (BGM があるときは雰囲気として小さく = ambientDB。音楽なし(元の音だけ)のときは会話と同じ speechDB にする)
     public static func mix(segments: [SegmentAudio], music: [Float]?, total: Double, xfade: Double,
-                           sampleRate sr: Int = 48000) -> (samples: [Float], info: Info) {
+                           sampleRate sr: Int = 48000, ambientLevel: Double = ambientDB) -> (samples: [Float], info: Info) {
         let n = Int((total * Double(sr)).rounded())
         var orig = [Float](repeating: 0, count: n * 2)
         var duck = [Float](repeating: 1, count: n)
@@ -102,7 +103,7 @@ public enum AudioMix {
             let level = Loudness.rmsDB(body)
             let len = max(0, min(frames, n - i0))
             guard len > 0, i0 >= 0 || i0 + len > 0 else { continue }
-            let target = s.speech ? speechDB : ambientDB                  // 会話ははっきり、環境音は小さく残す
+            let target = s.speech ? speechDB : ambientLevel               // 会話ははっきり、環境音は小さく残す
             let g: Float = level > -70 ? Float(min(pow(10.0, (target - level) / 20.0), 10.0)) : 0
             var env = ramp(len, sr: sr)
             let kk = min(len, Int(xfade * Double(sr)))

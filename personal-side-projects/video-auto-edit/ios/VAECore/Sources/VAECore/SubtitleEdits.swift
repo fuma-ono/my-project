@@ -117,10 +117,10 @@ public struct SubtitleEditList: Sendable, Equatable {
     public static func problem(_ text: String, layout: SubtitleLayout) -> String? {
         let user = userLines(text)
         guard !user.isEmpty else { return nil }                    // 空 = この字幕を出さない
-        if user.count > maxLines { return "字幕は 2 行までです" }
+        if user.count > maxLines { return "字幕は2行までです" }
         let n = Captions.chars([user.joined()])
-        if n > maxChars { return "\(maxChars) 文字までにしてください(今は \(n) 文字)" }
-        if lines(for: text, layout: layout).count > maxLines { return "画面の幅に 2 行で収まりません。少し短くしてください" }
+        if n > maxChars { return "\(maxChars)文字までにしてください（今は\(n)文字）" }
+        if lines(for: text, layout: layout).count > maxLines { return "画面の幅に2行で収まりません。少し短くしてください" }
         return nil
     }
 
