@@ -187,12 +187,18 @@ struct ResultScreen: View {
     @ViewBuilder
     private func saveButton(_ r: EditResult) -> some View {
         if r.savedToPhotos {
-            Label("保存しました", systemImage: "checkmark")
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .foregroundStyle(Color.accentColor)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.accentColor.opacity(0.12)))
-                .accessibilityIdentifier("savedLabel")
+            // 「共有」と同じ大きさ・形にする(押しても何もしない。読み上げではボタンではなく文字)
+            Button {} label: {
+                Label("保存しました", systemImage: "checkmark")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .allowsHitTesting(false)
+            .accessibilityRemoveTraits(.isButton)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityIdentifier("savedLabel")
         } else {
             Button {
                 saving = true

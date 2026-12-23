@@ -38,7 +38,7 @@ struct SubtitleEditView: View {
                     .aspectRatio(aspect, contentMode: .fit)
                     .frame(maxHeight: 220)
                     .frame(maxWidth: .infinity)
-                    .background(Color.black)
+                    .background(Color.black, ignoresSafeAreaEdges: [])     // 黒を上のバーの裏まで広げない(題名が見えなくなる)
                     .accessibilityLabel("できあがった動画")
                 List {
                     Section {
