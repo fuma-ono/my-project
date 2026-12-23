@@ -1,93 +1,54 @@
-# OWNER_ACTIONS — Owner にしかできないこと(1 回でまとめて依頼する文)
+# OWNER_ACTIONS — Owner にしかできないこと(残りをまとめた一覧)
 
-作成: 2026-12-18(UTC)/ 更新: 2026-12-23(名前が「Clipwrap」に決まった。①-2 のアプリの名前を合わせた)/ 2026-12-19(② は Owner の「全部OK」で済んだ。① と ③ を決まったことに合わせた)/ 担当: リリース準備
+作成: 2026-12-18(UTC)/ 更新: 2026-12-23(残りを ① 今・② 公開の前 の 2 つにまとめ直し、短くした。前の版は git の履歴にある)/ 担当: リリース準備
 Owner の方針(2026-12-18):「俺から指示をもらうのではなく、この中で完結させて 俺が欲しいのはそのできたアプリだけ」。
-そのため、ここには **Owner のアカウント・お金・本人の端末・公開の承認**が要るものだけを書く。それ以外(文書・設定・実装・テスト・申請の文面・スクリーンショット・BGM・無料の範囲)はチームが決めて進める。
-金額は Apple の公開ページで確かめたもの。確かめられなかったものは「未確認」と書いた。
+ここには、**Owner のアカウント・お金・公開の OK** が要るものだけを書く。ほかは全部チームで進める。
 
 ---
 
 ## Owner への依頼文(このまま送る)
 
-楓真さん、アプリを完成させるために、楓真さんにしかできないことを 1 回にまとめました。上から順にお願いします。
-**① が済めば、チームが楓真さんの iPhone で試せる形(TestFlight)まで自動で進めます。** ② は「全部OK」をいただいたので済みました。③ は公開の前なので、今は読むだけで大丈夫です。
+楓真さんにしかできないことは、残り下の 2 つだけです。
 
-### ① いま必要: 実機で試せるようにする(費用: 年 99 米ドル)
-アプリは今、GitHub のクラウドの Mac(無料)でビルドとテストが通っています。でも、本物の iPhone で動かす(特に、端末の中だけで行う字幕と、速さの確認)には、Apple の開発者の登録が必要です。
+### ① いま: 実機で試せるようにする(費用: 年 99 米ドル)
+これが済めば、楓真さんの iPhone で試せる形(TestFlight)まで、チームが自動で進めます。
+1. **Apple Developer Program に個人で登録する**(年 99 米ドル。円の金額は登録の画面に出ます)
+   - 2 ファクタ認証をオンにした Apple アカウントと本名が要ります。個人の登録では、App Store の「販売元」に**本名が表示**されます
+2. **アプリの ID と、App Store Connect のアプリを作る**(5 分ほど)
+   - developer.apple.com →「Certificates, Identifiers & Profiles」→「Identifiers」→「+」→「App IDs」→「App」で、Bundle ID(Explicit)`jp.fuma.vae.aivideoedit` を登録
+   - App Store Connect →「アプリ」→「+」→「新規 App」: iOS、名前「**Clipwrap - 撮った動画をAIで1本に**」(そのまま貼り付け。「すでに使われています」と出たら予備「Tidyclip - 撮りためた動画をAIで1本に」にして教えてください)、主言語 日本語、上の Bundle ID、SKU `vae-ios-001`
+3. **自動でビルドを届けるための鍵を作り、GitHub に入れる**
+   - App Store Connect →「ユーザとアクセス」→「統合」→「App Store Connect API」→「チームキー」で、名前 `vae-ci`、アクセス「Admin」のキーを作る(.p8 は 1 回しかダウンロードできません)
+   - GitHub `fuma-ono/my-project` →「Settings」→「Secrets and variables」→「Actions」に 4 つ登録: `ASC_KEY_ID`(キー ID)、`ASC_ISSUER_ID`(発行者 ID)、`ASC_KEY_P8`(.p8 の中身を全部)、`APPLE_TEAM_ID`(「メンバーシップの詳細」の 10 文字のチーム ID)
+   - **鍵はチャットに貼らないでください。** Secrets に入れればチームにも中身は見えません。キーはいつでも取り消せます
+4. **iPhone に「TestFlight」アプリを入れる**(無料)。招待が届いたら、自分の動画で 1 回作って「最後までできた / 止まった」「字幕が出た / 出なかった」「だいたい何秒か」だけ教えてください
 
-1. **Apple Developer Program に登録する**(個人で)
-   - 費用: **年 99 米ドル**。Apple の日本語のページには「年間登録料は、99米ドル(または現地通貨の同等額)」とあります。円での金額は登録の画面に出ます(チームでは未確認)
-   - 必要なもの: 2 ファクタ認証をオンにした Apple アカウントと、本名
-   - 注意: 個人で登録すると、App Store の「販売元」に**楓真さんの本名が表示**されます
-   - 承認まで時間がかかることがあります
-2. **アプリの ID を登録して、App Store Connect にアプリを作る**(5 分ほど)
-   - developer.apple.com の「Certificates, Identifiers & Profiles」→「Identifiers」→「+」→「App IDs」→「App」で、Bundle ID(Explicit)を `jp.fuma.vae.aivideoedit` にして登録
-   - App Store Connect の「アプリ」→「+」→「新規 App」で: プラットフォーム iOS、名前「**Clipwrap - 撮った動画をAIで1本に**」(2026-12-23 に決まった名前。そのまま貼り付けてください。「すでに使われています」と出たら、予備の「Tidyclip - 撮りためた動画をAIで1本に」を入れてチームに教えてください)、主言語 日本語、バンドル ID は上で登録したもの、SKU `vae-ios-001`
-   - Bundle ID は、最初のビルドを上げた後は変えられません
-3. **チームが自動でビルドを届けるための鍵を作り、GitHub に登録する**
-   - App Store Connect の「ユーザとアクセス」→「統合」→「App Store Connect API」→「チームキー」(初めてのときは、先にアクセスのリクエストが要ります)
-   - キーを作る: 名前は `vae-ci`、アクセスは「Admin」(署名の証明書を自動で作るのに必要なため)。できた鍵のファイル(.p8)は**1 回しかダウンロードできません**
-   - GitHub の `fuma-ono/my-project` →「Settings」→「Secrets and variables」→「Actions」→「New repository secret」で、次の 4 つを登録:
-     - `ASC_KEY_ID`: キー ID
-     - `ASC_ISSUER_ID`: 発行者 ID(同じページの上に出ています)
-     - `ASC_KEY_P8`: .p8 ファイルの中身をそのまま全部
-     - `APPLE_TEAM_ID`: developer.apple.com の「アカウント」→「メンバーシップの詳細」にある 10 文字のチーム ID
-   - **鍵はチャットに貼らないでください。** GitHub の Secrets に入れれば、チームにも中身は見えず、ログにも出ません。鍵は App Store Connect でいつでも取り消せます
-4. **iPhone に「TestFlight」アプリを入れる**(App Store から無料)
-   - チームから招待が届いたら、アプリを入れて「サンプル動画で試す」と、会話の入った自分の動画で 1 回ずつ作ってみて、「最後までできた / 止まった」「字幕が出た / 出なかった」「だいたい何秒かかったか」だけ教えてください
-
-**① の後にチームがやること**: CI に署名と TestFlight への送信を足す → ビルドを上げて楓真さんをテスターに入れる → 楓真さんの結果で、字幕・速さ・メモリを直す → 並行して、スクリーンショット(アプリのサンプル動画で撮るので素材は不要)・説明文・審査用のメモを仕上げる。
-
-**無料の代わり**: Mac をお持ちなら、無料の Apple アカウントと Xcode で、自分の iPhone に直接入れて試せます(Apple のページで、無料アカウントに「Xcodeを使用した自分のデバイスでのアプリのテスト」が含まれると確認しました)。ただし、毎回 Mac につないで楓真さんが操作する必要があり、しばらくすると入れ直しが必要になります(期間は未確認)。TestFlight と App Store への公開はできません。Mac が無い場合、実機で試す無料の方法はありません(登録しない間も、クラウドのシミュレーターでの開発とテストは続けます)。
-
-### ② 決まったこと(2026-12-19 の「全部OK」と 2026-12-23 の「ClipwrapでOK」。作業は不要)
-| # | 内容 | 決まったこと |
-|---|---|---|
-| ②-1 | アプリの名前 | **「Clipwrap - 撮った動画をAIで1本に」**(ホーム画面の名前「Clipwrap」、読み クリップラップ。2026-12-23「ClipwrapでOK」)。コンセプトは「撮りっぱなしの日常の動画を、選ぶだけでいい感じの 1 本に」。前の「ツムギ」は同じ読みの商標があったため見送り。無料の簡易な確認で、法的な判断ではありません(`NAME_SEARCH_2026-12-20.md`) |
-| ②-2 | 最初の版の値段 | **無料・課金なし・広告なし**。有料の Pro は、無料版との差になる機能を作ってから、そのとき値段をもう一度確かめてもらいます。有料 App 契約・税・銀行口座の登録は今は要りません |
-| ②-3 | 配信する国 | **まず日本だけ** |
-
-### ③ 公開の前にお願いすること(TestFlight で動いた後。今は不要)
-1. **問い合わせ用のメールアドレスを作る**(無料のメールで可。本名の入らない名前で)→ アドレスだけ教えてください。プライバシーポリシーとサポートのページに載せます
-2. **プライバシーポリシーとサポートのページの公開の OK**(本文はチームが用意済みです: `pages/`。置き場の案: 新しい公開リポジトリの GitHub Pages、無料。今のリポジトリは他の事業と同居しているので別にします)
-3. **App Store Connect で、アカウントの持ち主しかできない入力**(答えの案はチームが用意します)
-   - 著作権の欄の名前(案: App Store の「販売元」と同じ名前。例「2027 〇〇」)
-   - EU のデジタルサービス法の「事業者かどうか」の申告(配信は日本だけに決まりましたが、この申告は必要です。案は「事業者ではない」。最終の判断は楓真さん)
-   - 審査の担当者からの連絡先(氏名・電話・メール)
-   - App のプライバシーの答え「データの収集なし」
-4. **「公開して良い」の最後の OK**。審査への提出と公開は、この OK の後だけ行います
-
-課金を入れるとき(後日)に、もう一度お願いすること: 値段の確認、有料 App 契約・税・銀行口座の登録、App Store Small Business Program への登録(無料。手数料が 30% から 15% に)。
+### ② 公開の前に(TestFlight で動いた後。今は不要)
+1. **問い合わせ用のメールアドレス**: 無料のメールで、本名の入らない名前で作り、アドレスだけ教えてください(プライバシーポリシーとサポートのページに載せます)
+2. **ページを無料の場所に公開する OK**: プライバシーポリシーとサポートのページ(本文はチームが用意済み)を、新しい公開の GitHub リポジトリ(GitHub Pages、無料)に置きます。誰でも見られる場所になるので、リポジトリは楓真さんが作るか、楓真さんの OK の後にチームが作ります。置く中身はチームが用意します
+3. **著作権の表示名**: App Store の「著作権」欄に出す名前(例「2027 〇〇」。販売元と同じ名前が普通です)。あわせて、App Store Connect で持ち主しかできない入力(EU の「事業者かどうか」の申告など)があれば、答えの案をチームが用意するので入れてください
+4. **「公開して良い」の最後の OK**: 審査への提出と公開は、この OK の後だけ行います
 
 ---
 
-## チームで決めたこと(Owner の作業は不要)
-| 以前の依頼 | 決めたこと | 理由 |
-|---|---|---|
-| Mac と Xcode | 要らない。ビルド・テスト・TestFlight への送信は GitHub Actions の macOS(公開リポジトリは無料)で行う | iOS ブランチの CI で、ビルドとテストが通っている |
-| 無料でできる範囲・無料体験 | 初版は全機能が無料(Vlog・SNS・ゆったり、30 本まで、フル HD)。無料体験は付けない | `PRICING_ONDEVICE.md`、`../DECISIONS.md` 2026-12-18 |
-| スクリーンショット・審査用の映像 | アプリの「サンプル動画で試す」の映像(アプリが描いた、人の写らない映像)を使う | 権利がはっきりしている。Owner の動画は要らない |
-| BGM | アプリがコードで合成する音楽で出す。有料の音楽ライブラリは使わない | 外部の音源を使わないので、権利の心配が少ない(法的な確認はしていない) |
-| 特定商取引法の表記 | 初版は課金が無いので不要の見込み。課金を入れるときに調べる | 売買が無い(② で無料に決定) |
-| 掲載情報・ページの本文 | 提出用の掲載情報(`APP_STORE_LISTING.md`)、プライバシーポリシーとサポートのページの最終の下書き(`pages/`)を用意した | 2026-12-19 |
-| 名前の商標 | 「ツムギ」「ヨイン」は同じ読みの登録がアプリに関係する区分にあった。決まった「Clipwrap」は、J-PlatPat の第 9 類・第 42 類に同じ・近い読みなし、USPTO 0 件、WIPO で 9・42 類の生きている同名なし、同名の App Store アプリなし(無料の簡易な確認) | `NAME_SEARCH_2026-12-20.md` 13〜17 章 |
-| 審査メモ・説明文・年齢区分・暗号の答え | チームが用意済み(`REVIEW_CHECKLIST.md`・`APP_STORE_LISTING.md`) | — |
+## 決まったこと(Owner の作業は不要)
+- 名前「Clipwrap - 撮った動画をAIで1本に」(2026-12-23「ClipwrapでOK」)/ 初版は無料・課金なし・広告なし、日本だけ(2026-12-19「全部OK」)
+- 課金(Pro)を入れるときだけ、もう一度お願いする: 値段の OK、有料 App 契約・税・銀行口座の登録、Small Business Program(無料、手数料 15%)。値段と中身の案は `PRICING_ONDEVICE.md` 7 章
+- Mac・Xcode は不要(GitHub Actions の macOS で、ビルド・テスト・TestFlight への送信をする)。スクリーンショット・審査用の映像はアプリのサンプル動画を使うので、Owner の動画は不要
+- 無料の代わり: Mac があれば、登録なしで自分の iPhone に入れて試せる(毎回 Mac につなぐ必要があり、TestFlight と公開はできない)
 
-## 根拠・注意
-- Apple Developer Program の費用: Apple の日本語のページ(下の出典 1・2)。円の金額は**未確認**(登録の画面に出る)。
-- 個人で登録すると本名が販売元として表示される・2 ファクタ認証が要る: 出典 3。法人なら法人名(D-U-N-S 番号が必要)。
-- App Store Connect の画面の名前(「ユーザとアクセス」「統合」など)は、この環境から画面を見ていないので**未確認**。名前が違っても、同じ場所にある。
-- API キーの役割を「Admin」にするのは、CI で署名の証明書・プロファイルを自動で作るため(App Manager では足りない見込み、**未確認**)。取り消しは App Store Connect でいつでもできる。
-- App Store Connect API では、アプリの登録(新規 App)はできない見込み(**未確認**)なので、①-2 は Owner の作業にした。
-- 鍵(.p8)はリポジトリにも、チャットにも置かない(公開リポジトリ。`../API_KEY_SAFETY.md`)。
-- 無料のアカウントで自分の端末に入れられることは出典 2 で確認。署名の期限の長さは未確認。
-- GitHub Actions の標準ランナーは公開リポジトリで無料: 出典 4。
+## 根拠・注意(チーム向け)
+- 費用: Apple の日本語のページに「年間登録料は、99米ドル(または現地通貨の同等額)」(出典 1・2)。円の金額は未確認。
+- 個人の登録は本名が販売元に表示・2 ファクタ認証が必要(出典 3)。Bundle ID は最初のビルドの後は変えられない(出典 6)。
+- App Store Connect の画面の名前(「ユーザとアクセス」「統合」など)は、この環境から画面を見ていないので未確認。API キーを「Admin」にするのは CI で署名の証明書を作るため(App Manager で足りるかは未確認)。アプリの新規作成は API ではできない見込み(未確認)なので Owner の作業にした。
+- 鍵(.p8)はリポジトリにもチャットにも置かない(公開リポジトリ。`../API_KEY_SAFETY.md`)。
+- EU の事業者の申告は、日本だけの配信でも必要(出典 5)。案は「事業者ではない」、最終の判断は Owner。
+- ページの公開は外部への公開なので Owner の OK が要る。今のリポジトリは他の事業と同居しているので、別のリポジトリにする。
 
 ## 出典(このとき実際に読んだページ)
-1. Apple Developer Program のメンバーシップ(日本語、「年間登録料は、99米ドル(または現地通貨の同等額)」、2026-12-18 に取得): https://developer.apple.com/jp/programs/whats-included/
-2. Apple Developer Program(日本語、「年間メンバーシップ/99ドル」、無料アカウントの「Xcodeを使用した自分のデバイスでのアプリのテスト」、2026-12-18 に取得): https://developer.apple.com/jp/programs/
-3. 登録の条件(個人は本名が販売元として表示、2 ファクタ認証): https://developer.apple.com/help/account/membership/program-enrollment/
+1. Apple Developer Program のメンバーシップ(日本語、2026-12-18 に取得): https://developer.apple.com/jp/programs/whats-included/
+2. Apple Developer Program(日本語、無料アカウントの「Xcodeを使用した自分のデバイスでのアプリのテスト」、2026-12-18 に取得): https://developer.apple.com/jp/programs/
+3. 登録の条件: https://developer.apple.com/help/account/membership/program-enrollment/
 4. GitHub Actions の料金(公開リポジトリの標準ランナーは無料): https://docs.github.com/en/billing/concepts/product-billing/github-actions
-5. App Store Small Business Program: https://developer.apple.com/app-store/small-business-program/
-6. EU デジタルサービス法の事業者の要件: https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/
-7. App Store Connect ヘルプ「App information」(Bundle ID は最初のビルドの後に変更不可): https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/
+5. EU デジタルサービス法の事業者の要件: https://developer.apple.com/help/app-store-connect/manage-compliance-information/manage-european-union-digital-services-act-trader-requirements/
+6. App Store Connect ヘルプ「App information」: https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/
