@@ -174,7 +174,7 @@ struct ContentView: View {
     private func shortLabel(_ s: EditStyle) -> String {
         switch s.id {
         case "sns": return "SNS"
-        case "cinema": return "シネマ"
+        case "cinema": return "ゆったり"   // 中の名前は cinema のまま(2026-12-23、映画の言葉を画面に出さない)
         default: return "Vlog"
         }
     }

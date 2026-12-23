@@ -38,10 +38,10 @@ public struct EditStyle: Sendable, Equatable {
         orientation: .portrait, fill: .crop, summary: "縦 9:16・約 15 秒。1 カット 3 秒までのテンポのよい動画")
 
     public static let cinema = EditStyle(
-        id: "cinema", label: "シネマ(ゆったり)", target: (15.0, 0.4, 30.0, 90.0), secPerCut: 4.5, maxCut: nil, candMax: 8.0,
+        id: "cinema", label: "ゆったり", target: (15.0, 0.4, 30.0, 90.0), secPerCut: 4.5, maxCut: nil, candMax: 8.0,
         fillMin: nil, weakSec: 3.0, boost: ["scenery": 0.5, "night": 0.5, "water": 0.4, "nature": 0.4], faceBoost: 0.0,
         mood: "emotional", dissolve: .clip, xfade: 0.8, orientation: .auto, fill: .blur,
-        summary: "長めの場面をディゾルブでつなぐ、ゆったりした動画")
+        summary: "長めの場面を、ふんわり重ねてつなぐ落ち着いた動画")
 
     public static let all: [EditStyle] = [.vlog, .sns, .cinema]
     public static let defaultStyle = EditStyle.vlog

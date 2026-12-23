@@ -34,9 +34,9 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        # アプリの名前(ホーム画面の下に出る名前)。App Store の名前は「ツムギ - AI動画まとめ」(App Store Connect で設定する。オーナー承認 2026-12-19)
-        CFBundleDisplayName: ツムギ
-        CFBundleName: ツムギ
+        # アプリの名前(ホーム画面の下に出る名前)。App Store の名前は「Clipwrap - 撮った動画をAIで1本に」(App Store Connect で設定する。オーナー承認 2026-12-23「ClipwrapでOK」)
+        CFBundleDisplayName: Clipwrap
+        CFBundleName: Clipwrap
         CFBundleDevelopmentRegion: ja
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

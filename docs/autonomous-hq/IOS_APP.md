@@ -1,9 +1,10 @@
-# iOS アプリ「ツムギ - AI動画まとめ」(マイルストーン4 完了)
+# iOS アプリ「Clipwrap - 撮った動画をAIで1本に」(マイルストーン4 完了)
 
-最終更新: 2026-12-22(エンジン担当。字幕の幅の測り方 Q-34 を移植。2026-12-20: 字幕の改行の位置の好み Q-33 を移植。2026-12-19: 字幕の改行の Q-32 をエンジンと同じ規則ファイルで移植。TestFlight を main なしで動かせるように変更。マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
+最終更新: 2026-12-23(リリース・iOS 担当。アプリ名を「Clipwrap」に変更、スタイル「シネマ」の表示を「ゆったり」に。2026-12-22: エンジン担当。字幕の幅の測り方 Q-34 を移植。2026-12-20: 字幕の改行の位置の好み Q-33 を移植。2026-12-19: 字幕の改行の Q-32 をエンジンと同じ規則ファイルで移植。TestFlight を main なしで動かせるように変更。マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
 
-- **アプリ名(オーナー承認 2026-12-19「全部OK」)**: App Store の名前「ツムギ - AI動画まとめ」、ホーム画面の名前「ツムギ」(`CFBundleDisplayName`・`CFBundleName`)。バンドル ID は `jp.fuma.vae.aivideoedit` のまま。中の名前(`PRODUCT_NAME` = 実行ファイル・モジュール・スキーム・CI のパス)は利用者に見えないので `AIVideoEdit` のまま
-- **v1 は無料・アプリ内課金なし・日本のみ**(同じ承認)。アプリに StoreKit は無く、有料版・Pro を思わせる言葉も無い(テストで確認)。「このアプリについて」に「すべての機能を無料で使えます(アプリ内課金はありません)」と出す。配信国(日本のみ)と価格(無料)は App Store Connect で設定する(アプリのコードには無い)
+- **アプリ名(オーナー承認 2026-12-23「ClipwrapでOK」)**: App Store の名前「Clipwrap - 撮った動画をAIで1本に」、ホーム画面の名前「Clipwrap」(`CFBundleDisplayName`・`CFBundleName`)、サブタイトル「選ぶだけ。日常の動画がいい感じの1本に」、読み「クリップラップ」。コンセプト: 撮りっぱなしの日常の動画を、選ぶだけでいい感じの 1 本に(「このアプリについて」の説明もこれに合わせた)。前の名前「ツムギ」(2026-12-19)は同じ読みの商標があり取りやめ、画面・テストから消した(名前のテストで ツムギ・AI動画自動編集・AI動画まとめ・トキマド・シネマル・ヒビマト が出ないことを確認)。バンドル ID は `jp.fuma.vae.aivideoedit` のまま。中の名前(`PRODUCT_NAME` = 実行ファイル・モジュール・スキーム・CI のパス)は利用者に見えないので `AIVideoEdit` のまま
+- **v1 は無料・アプリ内課金なし・日本のみ**(オーナー承認 2026-12-19「全部OK」)。アプリに StoreKit は無く、有料版・Pro を思わせる言葉も無い(テストで確認)。「このアプリについて」に「すべての機能を無料で使えます(アプリ内課金はありません)」と出す。配信国(日本のみ)と価格(無料)は App Store Connect で設定する(アプリのコードには無い)
+- **スタイル「シネマ」の表示を「ゆったり」に(2026-12-23、チームの判断)**: オーナーは「映画にしたいわけでは無い」(2026-12-20)。このスタイルは映画風の演出ではなく、長めの場面(1 カット 4.5 秒以上、15〜90 秒)をディゾルブでつなぐ落ち着いた編集なので、画面の名前だけを「ゆったり」に変えた(切り替えの部品、`EditStyle.label`、説明「長めの場面を、ふんわり重ねてつなぐ落ち着いた動画」)。中の名前(`cinema`、`edit_plan.json` の `style`、タイトルの見た目の鍵、テスト)はエンジン(Python 版)と同じのまま。Python 版の `styles.py` の label は開発用の表示なので変えていない。App Store の説明文も「ゆったり」に合わせる(release/APP_STORE_LISTING.md)
 
 iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本語 UI)。
 **すべて端末の中で処理する**(動画を外部に送らない。有料 API・外部サービスは使わない)。
@@ -15,7 +16,7 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 ## できること(マイルストーン1)
 
 1. 写真ライブラリから動画を複数選ぶ(PhotosPicker)
-2. 編集スタイルを選ぶ: **Vlog**(既定)/ **SNS**(縦 9:16、約15秒、1カット3秒以下、顔を中心に縦いっぱいに切り抜き)/ **シネマ**(長めの場面、ディゾルブ)
+2. 編集スタイルを選ぶ: **Vlog**(既定)/ **SNS**(縦 9:16、約15秒、1カット3秒以下、顔を中心に縦いっぱいに切り抜き)/ **ゆったり**(長めの場面、ディゾルブ。中の名前は `cinema`)
 3. 分析: 1秒に2枚のフレームを取り出し(AVAssetImageGenerator)、鮮明さ・明るさ・彩度・動き・顔(Vision)・場面の種類(Vision の画像分類)・見栄え(iOS 18 以上の美しさスコア)を測る。真っ黒・暗すぎ・ぶれすぎの動画は Python 版の Q-03 と同じ基準で除外する
 4. 構成: Python 版プランナーの Swift 移植(採点、良い区間の選択、スタイル別の長さ、ビートに合わせたカット長、章の境目のディゾルブ)。編集計画は Python 版と同じ項目名の JSON(`edit_plan.json`)で書き出す
 5. 書き出し: AVMutableComposition + 独自の合成(Core Image)で、切り抜き・拡大縮小、ディゾルブ、静止した場面のゆっくりズーム(Ken Burns)、露出の補正、色の軽い調整。BGM はコードで合成(ダウンロードした音源は使わない)。音量は -16 LUFS にそろえ、ピークは -3 dBFS 以下に抑える。H.264 の MP4 で書き出す
@@ -117,7 +118,7 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - **2026-12-19 の変更の確認**: actionlint 1.7.10(公式リリース、SHA-256 を照合)で TestFlight と CI の両方のワークフローに指摘なし。秘密情報の確認のスクリプトを 6 通り(無い・一部だけ・形が違う・正しい(偽の値)・base64・前後に空白や改行)でもう一度動かし、無い・一部・形違いは 1 で止まり、ほかは 0(値はどれもログに出ない)。iOS アプリの無いコミットでは最初の確認で止まることも確認
 - **GitHub の決まり**: 手動の実行(workflow_dispatch)は、同じ名前のワークフローが既定のブランチ(main)にあるときだけ受け付けられる。前はそのためにこのファイルだけを main に足す PR #24(下書き)を用意したが、**push で動かせるようになったので PR #24 は要らない**(main へのマージをしないチームの決まりのため。PR #24 を閉じるかはオーナー・PM の判断。iOS エンジニアは触っていない)
 
-**秘密情報が登録されたら PM がすること**(オーナーが `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` を登録し、App Store Connect にバンドル ID `jp.fuma.vae.aivideoedit` のアプリ「ツムギ - AI動画まとめ」を作った後):
+**秘密情報が登録されたら PM がすること**(オーナーが `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` を登録し、App Store Connect にバンドル ID `jp.fuma.vae.aivideoedit` のアプリ「Clipwrap - 撮った動画をAIで1本に」を作った後):
 1. 登録を確かめる(名前だけ。値は見えない): `gh api repos/fuma-ono/my-project/actions/secrets --jq '.secrets[].name'` で `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` の 4 つがあること(権限が足りず 403 なら、オーナーの「登録した」の返事で進め、3 の最初の確認の結果で確かめる)。そろっていなければ 2 をしない(しても最初の確認で止まるだけで害は無いが、run の番号が 1 つ進む)
 2. 送る: `git push origin claude/video-autoedit-ios-app:claude/video-autoedit-ios-testflight`(CI を通ったコミットを専用のブランチに置く。これで `video-auto-edit-ios-testflight` が動き、署名して App Store Connect に送る。2 回目からも同じコマンド。同じコミットをもう一度 push しても何も起きないので、同じコミットを送り直すときは GitHub の run の画面の Re-run(ビルド番号に `.2` などが付く)。claude/video-autoedit-ios-app を書き換えた後で push が non-fast-forward で断られたら、`--force` を付けてよい(このブランチは送信の合図にだけ使い、ほかの人の作業は無い。main・master への強制 push は決してしない))
 3. 動きを見る: `gh api "repos/fuma-ono/my-project/actions/runs?branch=claude/video-autoedit-ios-testflight&event=push&per_page=3" --jq '.workflow_runs[] | "\(.id) \(.name) \(.status) \(.conclusion) \(.html_url)"'`(`video-auto-edit-ios-testflight` の run)、ジョブのログ `gh api repos/fuma-ono/my-project/actions/runs/{id}/jobs` → `gh api repos/fuma-ono/my-project/actions/jobs/{job_id}/logs`。最初の手順で止まったら、ログに足りない・形の違う秘密情報の名前が出る(値は出ない)。成功すると run の Summary に「TestFlight に送りました: 版 0.1.0(ビルド N)」。archive が失敗したら、ログの末尾(`Show log tails on failure`)を iOS エンジニアに渡す
@@ -290,7 +291,7 @@ CI のシミュレーターでは確かめられないもの。TestFlight で入
 ## オーナーにしかできないこと(リリースに必要)
 
 - Apple Developer Program への登録(有料、年額)
-- 署名のチームの設定と、バンドル ID `jp.fuma.vae.aivideoedit` の登録。App Store Connect のアプリの作成(名前「ツムギ - AI動画まとめ」、主言語 日本語、価格 無料、配信国 日本のみ)
+- 署名のチームの設定と、バンドル ID `jp.fuma.vae.aivideoedit` の登録。App Store Connect のアプリの作成(名前「Clipwrap - 撮った動画をAIで1本に」、主言語 日本語、価格 無料、配信国 日本のみ)
 - App Store Connect API キーを作り、リポジトリの秘密情報 `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` を登録する(release/OWNER_ACTIONS.md の ①-3)
 - 実機での動作確認(上のチェックリスト)、完成動画の音を聴いての確認
 - プライバシーポリシーを公開する場所(URL)を決める(アプリの「このアプリについて」と App Store の掲載情報の両方に必要)

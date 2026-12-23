@@ -3,8 +3,12 @@ import SwiftUI
 /// アプリの情報(App Store の審査の指針 5.1.1(i): アプリの中からプライバシーポリシーを見られるようにする)
 enum AppInfo {
     /// アプリの名前(Info.plist の CFBundleDisplayName と同じ)と、App Store の名前
-    static let displayName = "ツムギ"
-    static let storeName = "ツムギ - AI動画まとめ"
+    static let displayName = "Clipwrap"
+    static let storeName = "Clipwrap - 撮った動画をAIで1本に"
+    /// App Store のサブタイトル(App Store Connect で設定する。30 文字まで)
+    static let subtitle = "選ぶだけ。日常の動画がいい感じの1本に"
+    /// アプリの説明(コンセプト: 撮りっぱなしの日常の動画を、選ぶだけでいい感じの 1 本に。オーナー承認 2026-12-23)
+    static let summary = "撮りっぱなしの日常の動画を、選ぶだけでいい感じの 1 本に。AI が良い場面を選び、音楽・会話の字幕・撮影日のタイトルを付けてまとめます。"
     /// 値段(v1 は無料。アプリ内課金・有料版は無い。オーナー承認 2026-12-19)
     static let pricing = "すべての機能を無料で使えます(アプリ内課金はありません)。"
 
@@ -38,7 +42,7 @@ struct AboutView: View {
                     LabeledContent("アプリ", value: AppInfo.displayName)
                     LabeledContent("バージョン", value: AppInfo.version)
                         .accessibilityIdentifier("aboutVersion")
-                    Text("選んだ動画から、AI が良い場面を選び、音楽・字幕・タイトルを付けて 1 本の動画にまとめます。")
+                    Text(AppInfo.summary)
                     Text(AppInfo.pricing)
                         .accessibilityIdentifier("aboutPricing")
                 }

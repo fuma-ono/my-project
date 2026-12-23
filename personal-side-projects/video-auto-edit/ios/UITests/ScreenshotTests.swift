@@ -23,6 +23,10 @@ final class ScreenshotTests: XCTestCase {
         }
         app.launch()
         XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60), "最初の画面が出ない")
+        // 画面の名前は「Clipwrap」(オーナー承認 2026-12-23)。スタイルの「ゆったり」(中の名前は cinema)
+        XCTAssertTrue(app.navigationBars["Clipwrap"].exists || app.staticTexts["Clipwrap"].exists, "画面の名前が Clipwrap でない")
+        XCTAssertTrue(app.buttons["ゆったり"].exists, "スタイルに「ゆったり」が無い")
+        XCTAssertFalse(app.buttons["シネマ"].exists, "スタイルに「シネマ」を出さない")
         sleep(1)
         snap("01_home")
 

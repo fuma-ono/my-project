@@ -144,21 +144,28 @@ final class Milestone4Tests: XCTestCase {
         model.reset()
     }
 
-    /// アプリの名前は「ツムギ」、App Store の名前は「ツムギ - AI動画まとめ」、バンドル ID はそのまま(オーナー承認 2026-12-19)。
-    /// v1 は無料で、アプリ内課金・有料版を思わせる言葉を出さない
-    func testAppNameIsTsumugiAndNothingImpliesPurchases() {
-        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "ツムギ")
-        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String, "ツムギ")
+    /// アプリの名前は「Clipwrap」、App Store の名前は「Clipwrap - 撮った動画をAIで1本に」、バンドル ID はそのまま
+    /// (オーナー承認 2026-12-23「ClipwrapでOK」)。前の名前と、有料版を思わせる言葉・映画の言葉を画面に出さない
+    func testAppNameIsClipwrapAndNothingImpliesPurchases() {
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Clipwrap")
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String, "Clipwrap")
         XCTAssertEqual(Bundle.main.bundleIdentifier, "jp.fuma.vae.aivideoedit")
-        XCTAssertEqual(AppInfo.displayName, "ツムギ")
-        XCTAssertEqual(AppInfo.storeName, "ツムギ - AI動画まとめ")
+        XCTAssertEqual(AppInfo.displayName, "Clipwrap")
+        XCTAssertEqual(AppInfo.storeName, "Clipwrap - 撮った動画をAIで1本に")
         XCTAssertLessThanOrEqual(AppInfo.storeName.count, 30, "App Store の名前は 30 文字まで")
+        XCTAssertEqual(AppInfo.subtitle, "選ぶだけ。日常の動画がいい感じの1本に")
+        XCTAssertLessThanOrEqual(AppInfo.subtitle.count, 30, "サブタイトルは 30 文字まで")
         XCTAssertTrue(AppInfo.pricing.contains("無料"))
-        let shown = AppInfo.privacyPoints + [AppInfo.pricing, VAEError.photoAccessDenied.errorDescription ?? ""]
-        for word in ["Pro", "プロ版", "有料", "購入", "プレミアム", "サブスク", "AI動画自動編集"] {
+        let styleTexts = EditStyle.all.flatMap { [$0.label, $0.summary] }
+        let shown = AppInfo.privacyPoints + styleTexts
+            + [AppInfo.pricing, AppInfo.summary, AppInfo.displayName, AppInfo.storeName, AppInfo.subtitle,
+               VAEError.photoAccessDenied.errorDescription ?? ""]
+        for word in ["ツムギ", "AI動画自動編集", "AI動画まとめ", "トキマド", "シネマル", "ヒビマト",
+                     "Pro", "プロ版", "有料", "購入", "プレミアム", "サブスク", "シネマ", "映画"] {
             XCTAssertFalse(shown.contains { $0.contains(word) }, "「\(word)」を画面に出さない")
         }
-        XCTAssertTrue(VAEError.photoAccessDenied.errorDescription?.contains("「ツムギ」") ?? false, "設定アプリでの名前と同じ")
+        XCTAssertTrue(VAEError.photoAccessDenied.errorDescription?.contains("「Clipwrap」") ?? false, "設定アプリでの名前と同じ")
+        XCTAssertEqual(EditStyle.cinema.label, "ゆったり", "中の名前は cinema のまま、画面では「ゆったり」")
     }
 
     /// 直した字幕の行分けは、書き出しと同じ画面の幅・字の大きさで決まる(縦の SNS では 1 行が短い)
