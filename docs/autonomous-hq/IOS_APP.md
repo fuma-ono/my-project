@@ -152,6 +152,9 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - `UITests/ScreenshotTests`(UI テスト、スキーム `AIVideoEditScreenshots`。ふだんのテストには入れない): アプリを `-VAEScreenshots`(書き出しを短辺 540 にして速くする。画面は同じ)で起動し、「サンプル動画で試す」で 1 最初の画面、2 処理中、3 できあがり、4 このアプリについて を撮る。人の写らない、アプリが描いた映像だけ
 - CI の `screenshots` ジョブ(push と手動の実行のときだけ。PR では動かさない): iPhone の Pro Max(6.9 インチ)と iPad Pro 13-inch のシミュレーターで撮り、状態の表示を 9:41・電池満タンにそろえる。画像が 1320×2868・2064×2752 であることを `sips` で確かめ、成果物 `aivideoedit-appstore-screenshots`(30 日)に上げる。画像はコミットしない
 - iPhone では、できあがったら画面をできあがりの位置まで自動で送るようにした(前は設定の下にあって、送らないと見えなかった)
+- **画面のレビュー用に増やした(2026-12-23、実機の前に画面を画像で確かめるため)**: `ScreenshotTests` を 5 つのテストに分けた。test01 主な流れ(01 最初の画面・03 スタイル SNS/ゆったり・04 処理中・05 できあがり・06 共有シート/保存しました・07 字幕を直す/1 つ消した状態・05 使った場面・09 このアプリについて。iPhone と iPad)、test02 動画選び(PhotosPicker)、test03 SNS のできあがり、test04 エラー(使える動画が無い)、test05 処理中に裏に回った(iPhone だけ。iPad は CI が `-only-testing` で test01 だけ)
+  - 仕掛けは `App/ScreenshotHooks.swift`(`-VAEScreenshots` と一緒のときだけ働く): `-VAEDemoSubtitles` 見本の字幕を焼き込む(サンプルに会話が無く、シミュレーターに端末内の日本語音声認識が無いため。**画像の字幕は見本の文字**)・`-VAEFullResolution` 書き出しをふだんの短辺 1080 に・`-VAEExportFrames` できあがりの動画のコマを Documents/vae-frames に PNG で・`-VAESeedPhotoLibrary` 起動時にサンプル 3 本を「写真」に追加・`-VAETooShortSamples` サンプルを 0.15 秒にして本当のエラーを出す。エラーと裏に回ったときの知らせは、本物の処理の結果(作った表示ではない)
+  - CI は写真への追加だけを `simctl privacy grant photos-add` で先に許可し、iPhone のアプリの書類フォルダからコマを取り出す。`claude/video-autoedit-ios-app` への push のときだけ、画像を専用のブランチ `claude/video-autoedit-ios-screens`(画像と SOURCE.txt だけ、毎回 1 コミットに置き換え)に置く(この開発環境から成果物を取り出せないため。このジョブだけ `contents: write`)。取り出し: `gh api repos/fuma-ono/my-project/git/trees/claude/video-autoedit-ios-screens?recursive=1` → `git/blobs/<sha>`(base64)
 
 ## 構成
 

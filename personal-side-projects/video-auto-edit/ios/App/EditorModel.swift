@@ -59,7 +59,7 @@ final class EditorModel: ObservableObject {
     /// 解析をやり直さずに書き出し直すための材料(元の動画は作業フォルダに移して残してある)
     private(set) var renderContext: EditPipeline.RenderContext?
     /// 書き出しの短辺(1080 = フル HD)。テストでは小さくして速くする
-    var renderShortSide = VAEApp.screenshotMode ? 540 : 1080
+    var renderShortSide = VAEApp.screenshotMode && !ScreenshotHooks.fullResolution ? 540 : 1080
 
     private var task: Task<Void, Never>?
     private var workDir: URL?
@@ -109,6 +109,11 @@ final class EditorModel: ObservableObject {
         options.subtitles = subtitlesOn
         options.title = titleOn
         if case .samples = source { usingSamples = true } else { usingSamples = false }
+        if usingSamples && ScreenshotHooks.demoSubtitles && subtitlesOn {
+            // 画面のレビュー用(-VAEScreenshots のときだけ): 見本の字幕をそのまま焼き込む。音声認識はしない
+            options.subtitles = false
+            options.fixedSubtitles = ScreenshotHooks.demoSubtitleEvents
+        }
         lastSource = source
         notes = []
         stopReason = nil
@@ -237,7 +242,10 @@ final class EditorModel: ObservableObject {
             switch source {
             case .samples:
                 status = "サンプル動画を用意しています"
-                let made = try await SampleVideoMaker.make(in: work.appendingPathComponent("samples")) { [weak self] p in
+                // 画面のレビュー用(-VAEScreenshots のときだけ): 短すぎて使えないサンプルで、本当のエラーの画面を出す
+                let seconds = ScreenshotHooks.tooShortSamples ? 0.15 : 7
+                let made = try await SampleVideoMaker.make(in: work.appendingPathComponent("samples"),
+                                                           seconds: seconds) { [weak self] p in
                     Task { @MainActor in self?.setProgress(0.05 * p, nil, job: id) }
                 }
                 for (i, m) in made.enumerated() {
@@ -291,6 +299,13 @@ final class EditorModel: ObservableObject {
             if let w = out.plan.warning, !notes.contains(w) { notes.insert(w, at: 0) }
             for n in out.speechNotes where options.subtitles && !notes.contains(n) { notes.append(n) }
             present(out, rerenderable: sourcesKept)
+            if ScreenshotHooks.exportFrames {
+                let (url, sid, hasTitle, subs, dur) = (out.videoURL, style.id, options.title && out.context.text.title != nil,
+                                                       out.subtitles, out.render.duration)
+                Task.detached {
+                    await ScreenshotHooks.exportFrames(of: url, style: sid, hasTitle: hasTitle, subtitles: subs, duration: dur)
+                }
+            }
         } catch {
             guard id == job else { return }
             let e = VAEError.from(error)

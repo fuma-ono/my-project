@@ -7,7 +7,30 @@ struct VAEApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            if ScreenshotHooks.seedPhotoLibrary {
+                SeedingGate()
+            } else {
+                ContentView()
+            }
+        }
+    }
+}
+
+/// 画面のレビュー用(-VAEScreenshots -VAESeedPhotoLibrary のときだけ): サンプル動画を「写真」に追加し終えてから、ふつうの画面を出す
+private struct SeedingGate: View {
+    @State private var ready = false
+
+    var body: some View {
+        Group {
+            if ready {
+                ContentView()
+            } else {
+                ProgressView("サンプル動画を写真に追加しています")
+            }
+        }
+        .task {
+            await ScreenshotHooks.seedLibrary()
+            ready = true
         }
     }
 }

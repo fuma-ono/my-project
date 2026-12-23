@@ -12,6 +12,8 @@ on:
       - "claude/video-autoedit-**"
       # TestFlight の送信用のブランチ(video-auto-edit-ios-testflight.yml が動く)。置くのは CI を通ったコミットなので、ここでは重ねて動かさない
       - "!claude/video-autoedit-ios-testflight"
+      # 画面のレビュー用のスクリーンショットだけを置くブランチ(下の screenshots ジョブが書く。コードは無い)
+      - "!claude/video-autoedit-ios-screens"
     paths:
       - "personal-side-projects/video-auto-edit/ios/**"
       - ".github/workflows/video-auto-edit-ios.yml"
@@ -165,13 +167,17 @@ jobs:
             personal-side-projects/video-auto-edit/ios/build-logs/
           retention-days: 7
 
-  # App Store 用のスクリーンショット(UI テストで、アプリの「サンプル動画で試す」を撮る)。
-  # iPhone 6.9 インチ(1320×2868)と iPad 13 インチ(2064×2752)。PR では動かさない(push・手動実行のとき)
+  # スクリーンショット(UI テストで、アプリの「サンプル動画で試す」を撮る。App Store 用と、実機の前の画面のレビュー用)。
+  # iPhone 6.9 インチ(1320×2868)と iPad 13 インチ(2064×2752)。PR では動かさない(push・手動実行のとき)。
+  # claude/video-autoedit-ios-app への push のときだけ、画像を専用のブランチ claude/video-autoedit-ios-screens に置く
+  # (この開発環境からは成果物を取り出せないため。画像だけで、コード・秘密情報・利用者の動画は置かない)。そのために、このジョブだけ書き込みの権限を持つ
   screenshots:
     name: App Store screenshots (UI test, iPhone 6.9" / iPad 13")
     if: github.event_name != 'pull_request'
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: 150
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: personal-side-projects/video-auto-edit/ios
@@ -252,14 +258,31 @@ jobs:
             # 撮影用に状態の表示をそろえる(9:41、電池満タン、電波あり)
             xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
               --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+            # 「写真に保存」と、動画を選ぶ画面に並べるサンプルの追加のために、写真への追加だけを先に許可する(許可の画面を撮らない)
+            xcrun simctl install "$UDID" build/DerivedDataShots/Build/Products/Debug-iphonesimulator/AIVideoEdit.app || true
+            xcrun simctl privacy "$UDID" grant photos-add jp.fuma.vae.aivideoedit || echo "::warning::photos-add を先に許可できなかった(UI テストが許可の画面で許可する)"
+            # iPad は主な流れ(test01)だけ。iPhone はすべて(動画選び・SNS・エラー・裏に回ったとき)
+            ONLY=()
+            if [ "$NAME" = ipad ]; then ONLY=(-only-testing:AIVideoEditUITests/ScreenshotTests/test01_MainFlow); fi
             TEST_RUNNER_VAE_SCREENSHOT_DIR="$OUT" xcodebuild test-without-building \
               -project AIVideoEdit.xcodeproj \
               -scheme AIVideoEditScreenshots \
               -destination "platform=iOS Simulator,id=$UDID" \
               -derivedDataPath build/DerivedDataShots \
               -resultBundlePath "build/shots-$NAME.xcresult" \
+              "${ONLY[@]}" \
               CODE_SIGNING_ALLOWED=NO > "build-logs/shots-$NAME.log" 2>&1 || status=1
-            grep -E "VAE-SCREENSHOT|error:|Test Case .* (passed|failed)|\*\* TEST " "build-logs/shots-$NAME.log" | tail -n 30 || true
+            grep -E "VAE-SCREENSHOT|VAE-HOOK|error:|Test Case .* (passed|failed|skipped)|Executed [0-9]+ test|\*\* TEST " "build-logs/shots-$NAME.log" | tail -n 60 || true
+            # できあがりの動画のコマ(-VAEExportFrames。iPhone のアプリの書類フォルダ)
+            if [ "$NAME" = iphone ]; then
+              DATA="$(xcrun simctl get_app_container "$UDID" jp.fuma.vae.aivideoedit data 2>/dev/null || true)"
+              mkdir -p "$OUT/frames"
+              if [ -n "$DATA" ] && ls "$DATA"/Documents/vae-frames/*.png > /dev/null 2>&1; then
+                cp "$DATA"/Documents/vae-frames/*.png "$OUT/frames/"
+              else
+                echo "::warning::動画のコマが見つからない"
+              fi
+            fi
             # 環境変数のフォルダに書けなかったときは、テストの結果の添付から取り出す
             if ! ls "$OUT"/"$NAME"_*.png > /dev/null 2>&1; then
               mkdir -p "$OUT/attachments-$NAME"
@@ -274,6 +297,48 @@ jobs:
           ls "$OUT"/iphone_1320x2868_*.png > /dev/null 2>&1 || { echo "::error::iPhone 6.9 インチ(1320x2868)のスクリーンショットがありません"; status=1; }
           ls "$OUT"/ipad_2064x2752_*.png > /dev/null 2>&1 || { echo "::error::iPad 13 インチ(2064x2752)のスクリーンショットがありません"; status=1; }
           exit $status
+      - name: Publish screens to claude/video-autoedit-ios-screens (images only)
+        if: (success() || failure()) && github.event_name == 'push' && github.ref == 'refs/heads/claude/video-autoedit-ios-app'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          SRC="$PWD/build/screenshots"
+          DEST="$RUNNER_TEMP/screens-branch"
+          rm -rf "$DEST" && mkdir -p "$DEST/screens"
+          # iphone_1320x2868_01_home.png → screens/01_home_iphone.png、frames/frame_vlog_title.png → screens/10_frame_vlog_title.png
+          for f in "$SRC"/iphone_*.png "$SRC"/ipad_*.png; do
+            [ -e "$f" ] || continue
+            b="$(basename "$f" .png)"; dev="${b%%_*}"; rest="${b#*_}"; rest="${rest#*_}"
+            cp "$f" "$DEST/screens/${rest}_${dev}.png"
+          done
+          for f in "$SRC"/frames/frame_*.png; do
+            [ -e "$f" ] || continue
+            cp "$f" "$DEST/screens/10_$(basename "$f")"
+          done
+          # 画像だけを置く(念のため PNG 以外は入れない)
+          find "$DEST/screens" -type f ! -name '*.png' -delete
+          COUNT="$(find "$DEST/screens" -name '*.png' | wc -l | tr -d ' ')"
+          test "$COUNT" -gt 0
+          {
+            echo "source_commit: ${GITHUB_SHA}"
+            echo "source_branch: ${GITHUB_REF_NAME}"
+            echo "run: ${RUN_URL}"
+            echo "files: ${COUNT}"
+          } > "$DEST/SOURCE.txt"
+          ls -l "$DEST/screens"
+          cd "$DEST"
+          git init -q
+          git checkout -q --orphan claude/video-autoedit-ios-screens
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "VAE iOS: 画面のスクリーンショット(${GITHUB_SHA::7}、画像だけ)"
+          AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$AUTH"
+          # このブランチは画像だけの専用のブランチ。毎回、最新の画像だけの 1 コミットに置き換える
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push -f "https://github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/claude/video-autoedit-ios-screens
       - name: Upload screenshots
         if: success() || failure()
         uses: actions/upload-artifact@v4

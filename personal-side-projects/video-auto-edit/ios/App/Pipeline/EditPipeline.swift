@@ -54,6 +54,8 @@ final class EditPipeline {
         var subtitles = true
         /// 冒頭に撮影日のタイトルを出す(Vlog・シネマ)
         var title = true
+        /// 文字起こしから作らず、この字幕をそのまま焼き込む(時刻は完成動画の中の時刻)。画面のレビュー用の見本の字幕(ScreenshotHooks)
+        var fixedSubtitles: [SubtitleEvent]? = nil
     }
 
     var options = Options()
@@ -119,6 +121,7 @@ final class EditPipeline {
         text.subtitles = options.subtitles
         for c in clips where !c.words.isEmpty { text.words[c.idx] = c.words }
         text.title = options.title ? TitlePlanner.plan(clips: clips, segments: plan.segments, style: style.id) : nil
+        if let fixed = options.fixedSubtitles { text.fixedSubtitles = fixed }
         let context = RenderContext(style: style, plan: plan, spec: spec, clips: clips, sources: sources, workDir: workDir,
                                     text: text, tweaks: tweaks, planURL: planURL)
         var out = try await Self.render(context, analyzeSeconds: analyzeSeconds) { p in
