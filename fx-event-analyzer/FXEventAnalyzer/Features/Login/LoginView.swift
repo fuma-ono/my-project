@@ -28,11 +28,9 @@ import SwiftUI
 /// fill) — the Reference's own glowing-text bloom reads brighter than the
 /// flat token, but that's the JPEG's bloom/blur, not a distinct color.
 ///
-/// The Reference draws a small icon (reads as a stylized camera) inside
-/// the password field with no visible function of its own in the mockup —
-/// reproduced as `camera.viewfinder` (closest SF Symbol match) wired to
-/// the same "準備中" placeholder alert as "パスワードをお忘れの方"/
-/// "新規登録" below, since no such feature exists yet either.
+/// The Reference draws a small icon inside the password field with no
+/// function; it was removed (2026-12) because a button that only shows a
+/// "準備中" alert must not ship.
 ///
 /// User feedback round (2026-09-28), after the pixel-match above was
 /// confirmed: (1) background/brand-mark size/"FX" colors should match
@@ -317,16 +315,6 @@ struct LoginView: View {
             }
             .frame(height: controlHeight)
             .background(DesignTokens.Colors.backgroundElevated, in: RoundedRectangle(cornerRadius: DesignTokens.CornerRadius.hero))
-            .overlay(alignment: .trailing) {
-                Button {
-                    pendingFeatureMessage = "この機能は準備中です。もうしばらくお待ちください。"
-                } label: {
-                    Image(systemName: "camera.viewfinder")
-                        .foregroundStyle(DesignTokens.Colors.textSecondary)
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, DesignTokens.Spacing.md)
-            }
             .onTapGesture { focusedField = .password }
             .padding(.top, 6)
 
