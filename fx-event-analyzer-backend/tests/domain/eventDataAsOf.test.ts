@@ -11,7 +11,9 @@ const log = () => ({ warn: vi.fn() });
 
 describe('createEventDataAsOfProvider', () => {
   it('uses the oldest latest-SUCCESS among the schedule jobs; fresh within 13h', async () => {
-    const latestSuccessAt = vi.fn(async (job: string) => (job === 'ingest:fomc-schedule' ? hoursAgo(10) : hoursAgo(1)));
+    const latestSuccessAt = vi.fn((job: string) =>
+      Promise.resolve(job === 'ingest:fomc-schedule' ? hoursAgo(10) : hoursAgo(1)),
+    );
     const r = await createEventDataAsOfProvider({ latestSuccessAt }, log())(NOW);
     expect(r.as_of).toBe(hoursAgo(10));
     expect(r.is_stale).toBe(false);
@@ -20,14 +22,14 @@ describe('createEventDataAsOfProvider', () => {
   });
 
   it('is stale when the oldest job is beyond 13h', async () => {
-    const r = await createEventDataAsOfProvider({ latestSuccessAt: async () => hoursAgo(14) }, log())(NOW);
+    const r = await createEventDataAsOfProvider({ latestSuccessAt: () => Promise.resolve(hoursAgo(14)) }, log())(NOW);
     expect(r.is_stale).toBe(true);
     expect(r.as_of).toBe(hoursAgo(14));
   });
 
   it('a job that never succeeded yields as_of null and stale (no fake freshness)', async () => {
     const r = await createEventDataAsOfProvider(
-      { latestSuccessAt: async (job) => (job === 'ingest:jp-cpi-schedule' ? null : hoursAgo(1)) },
+      { latestSuccessAt: (job) => Promise.resolve(job === 'ingest:jp-cpi-schedule' ? null : hoursAgo(1)) },
       log(),
     )(NOW);
     expect(r.as_of).toBeNull();
@@ -38,10 +40,8 @@ describe('createEventDataAsOfProvider', () => {
     const l = log();
     const r = await createEventDataAsOfProvider(
       {
-        latestSuccessAt: async (job) => {
-          if (job === 'ingest:us-more-schedules') throw new Error('db down');
-          return hoursAgo(1);
-        },
+        latestSuccessAt: (job) =>
+          job === 'ingest:us-more-schedules' ? Promise.reject(new Error('db down')) : Promise.resolve(hoursAgo(1)),
       },
       l,
     )(NOW);
@@ -52,7 +52,7 @@ describe('createEventDataAsOfProvider', () => {
 
   it('caches the reads within the TTL but recomputes staleness against the new now', async () => {
     const base = new Date(NOW.getTime());
-    const latestSuccessAt = vi.fn(async () => hoursAgo(13 - 20 / 3600, base));
+    const latestSuccessAt = vi.fn(() => Promise.resolve(hoursAgo(13 - 20 / 3600, base)));
     const provider = createEventDataAsOfProvider({ latestSuccessAt }, log());
     const first = await provider(base);
     expect(first.is_stale).toBe(false);

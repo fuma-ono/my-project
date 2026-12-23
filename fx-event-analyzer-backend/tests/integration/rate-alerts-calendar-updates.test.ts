@@ -311,6 +311,8 @@ describe.skipIf(!integration)('Rate alerts / calendar updates / Home speeches', 
         'major_fx',
         'speeches',
         'speeches_status',
+        // v1.50 予定の取り込みの鮮度(data_as_of)。
+        'data_as_of',
       ]);
     });
   });
