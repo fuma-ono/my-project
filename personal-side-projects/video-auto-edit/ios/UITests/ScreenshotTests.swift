@@ -151,15 +151,11 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(editorBar.waitForExistence(timeout: 10), "字幕を直す画面が出ない")
         sleep(2)
         snap("09_subtitle_edit")
-        // 行の上の端(時刻の行の右の空き)から左へ払う(真ん中は文字の欄なので、払う動きを文字の欄が受け取ってしまう)
-        let firstRow = app.cells.element(boundBy: 0)
-        XCTAssertTrue(firstRow.exists, "字幕の行が無い")
-        firstRow.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.18))
-            .press(forDuration: 0.05, thenDragTo: firstRow.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.18)))
-        sleep(1)
-        let remove = app.buttons["消す"]
-        if remove.exists { remove.tap() }
-        require(app.buttons["元に戻す"], timeout: 5, "左に払って字幕を消せない")
+        // 1 つ目の字幕を消す(行の右のごみ箱。左に払っても消せる)
+        let remove = app.buttons["removeSubtitle-0"]
+        require(remove, timeout: 5, "字幕を消すボタンが無い")
+        remove.tap()
+        require(app.buttons["元に戻す"], timeout: 5, "字幕を消せない")
         sleep(1)
         snap("09_subtitle_edit_removed")
         editorBar.buttons["キャンセル"].tap()

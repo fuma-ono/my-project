@@ -124,11 +124,24 @@ struct SubtitleEditView: View {
                         Text(item.isHidden ? "出さない" : "直した")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
-                        Spacer()
+                    }
+                    Spacer(minLength: 8)
+                    if item.isEdited {
                         Button("元の文字") { edits.revert(item.id) }
                             .buttonStyle(.borderless)
                             .font(.caption)
                     }
+                    // 左に払うのに気づかない人のために、消すボタンも小さく出す
+                    Button {
+                        edits.remove(item.id)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("この字幕を消す")
+                    .accessibilityIdentifier("removeSubtitle-\(item.id)")
                 }
                 TextField("字幕", text: textBinding(item.id), axis: .vertical)
                     .lineLimit(1...3)
@@ -150,9 +163,7 @@ struct SubtitleEditView: View {
                     Label("消す", systemImage: "trash")
                 }
                 .tint(.red)
-                .accessibilityIdentifier("removeSubtitle-\(item.id)")
             }
-            .accessibilityAction(named: "この字幕を消す") { edits.remove(item.id) }
         }
     }
 
