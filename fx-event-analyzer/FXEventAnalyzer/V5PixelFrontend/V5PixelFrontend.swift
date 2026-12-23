@@ -539,6 +539,8 @@ struct V5BottomBar: View {
     ///   `ptToV5(67.2)≒39.1`を算出し、`barHeight`を採用した。帯は画面下端に
     ///   フラッシュするため`bottomMargin`は無し(0)にした。
     private static let barHeight: CGFloat = 39
+    /// 作成画面など、タブバーの高さを空けたい画面向け(V5単位)。
+    static var barHeightV5: CGFloat { barHeight }
     /// 11回目の調整(2026-10-04、HQ「タブのアイコンと文字をもう少し下げて
     /// ください」「タブの文字をもう少しサイズを大きくしてください」):
     /// `topPadding`を6.2→11pt、`tabLabelSize`を9→11ptへそれぞれ拡大した。

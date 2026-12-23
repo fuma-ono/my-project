@@ -256,10 +256,8 @@ struct CommunityFlowChrome<Content: View>: View {
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if composeStyle {
-                    // 下のタブバー(操作できない飾り)。ホームインジケーターの領域まで含めて画面の下端に置く。
-                    // 高さは「見本の高さ - 下の安全領域」。飾りの下半分は安全領域(画面の下端)にはみ出して描く。
-                    CommunityComposeFooterBar(width: proxy.size.width)
-                        .frame(height: max(0, CommunityComposeFooterBar.heightPx * k - proxy.safeAreaInsets.bottom), alignment: .top)
+                    // 下のタブバーの分だけ空ける(タブバー自体は下の overlay で、他の画面と同じ `V5BottomBar` を描く)。
+                    Color.clear.frame(height: Self.tabBarReserve(proxy: proxy))
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
@@ -284,5 +282,34 @@ struct CommunityFlowChrome<Content: View>: View {
             .ignoresSafeArea()
         )
         .ignoresSafeArea(.container, edges: .top)
+        .overlay {
+            if composeStyle {
+                // 他の画面(`V5Viewport` の中の `V5BottomBar`)と同じ部品・同じ縮尺・同じ位置。
+                // 実機では作成画面は fullScreenCover で出るので、下のシェルのタブバーは隠れる。ここで描くこの1本だけが見える。
+                // 投稿の作成中に別タブへ飛ばないよう、操作は受けない。
+                GeometryReader { geo in
+                    let scale = min(geo.size.width / V5P.W, geo.size.height / V5P.H)
+                    ZStack {
+                        V5BottomBar(selected: .constant(1))
+                            .frame(width: V5P.W, height: V5P.H)
+                            .scaleEffect(scale)
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    /// タブバーの上端から画面の下端までの高さ(`V5Viewport` の縮尺とレターボックスの隙間を含む)から、下の安全領域を引いた値。
+    private static func tabBarReserve(proxy: GeometryProxy) -> CGFloat {
+        let bottomInset = proxy.safeAreaInsets.bottom
+        let fullWidth = proxy.size.width
+        let fullHeight = proxy.size.height + bottomInset
+        let scale = min(fullWidth / V5P.W, fullHeight / V5P.H)
+        let gap = (fullHeight - V5P.H * scale) / 2
+        return max(0, gap + V5BottomBar.barHeightV5 * scale - bottomInset)
     }
 }
