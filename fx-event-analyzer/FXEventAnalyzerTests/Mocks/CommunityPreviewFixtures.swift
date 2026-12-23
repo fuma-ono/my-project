@@ -129,7 +129,11 @@ enum CommunityPreviewFixtures {
     { "items": [
       { "fx_pair_id": "20000000-0000-0000-0000-000000000001", "symbol": "USDJPY", "base_currency": "USD", "quote_currency": "JPY" },
       { "fx_pair_id": "20000000-0000-0000-0000-000000000002", "symbol": "EURUSD", "base_currency": "EUR", "quote_currency": "USD" },
-      { "fx_pair_id": "20000000-0000-0000-0000-000000000003", "symbol": "GBPJPY", "base_currency": "GBP", "quote_currency": "JPY" }
+      { "fx_pair_id": "20000000-0000-0000-0000-000000000003", "symbol": "GBPJPY", "base_currency": "GBP", "quote_currency": "JPY" },
+      { "fx_pair_id": "20000000-0000-0000-0000-000000000004", "symbol": "EURJPY", "base_currency": "EUR", "quote_currency": "JPY" },
+      { "fx_pair_id": "20000000-0000-0000-0000-000000000005", "symbol": "GBPUSD", "base_currency": "GBP", "quote_currency": "USD" },
+      { "fx_pair_id": "20000000-0000-0000-0000-000000000006", "symbol": "AUDUSD", "base_currency": "AUD", "quote_currency": "USD" },
+      { "fx_pair_id": "20000000-0000-0000-0000-000000000007", "symbol": "USDCAD", "base_currency": "USD", "quote_currency": "CAD" }
     ] }
     """
 

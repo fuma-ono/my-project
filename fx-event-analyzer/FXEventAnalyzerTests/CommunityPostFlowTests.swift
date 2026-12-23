@@ -393,6 +393,52 @@ final class CommunityComposeOptionsViewModelTests: XCTestCase {
     }
 }
 
+final class CommunityComposePairChipsTests: XCTestCase {
+    private func item(_ id: String, _ symbol: String) -> CommunityPairFilterItem {
+        CommunityPairFilterItem(fxPairId: id, symbol: symbol, baseCurrency: nil, quoteCurrency: nil)
+    }
+
+    private var all: [CommunityPairFilterItem] {
+        ["USDJPY", "EURUSD", "EURJPY", "GBPUSD", "AUDUSD", "USDCAD", "GBPJPY"].enumerated().map { item("p\($0.offset)", $0.element) }
+    }
+
+    func testDisplayNameHasSlashAndKeyIgnoresSlash() {
+        XCTAssertEqual(CommunityComposePairChips.displayName("USDJPY"), "USD/JPY")
+        XCTAssertEqual(CommunityComposePairChips.displayName("USD/JPY"), "USD/JPY")
+        XCTAssertEqual(CommunityComposePairChips.key("gbp/jpy"), "GBPJPY")
+    }
+
+    func testPrimaryChipsAreResolvedBySymbolAndOthersAreTheRest() {
+        XCTAssertEqual(CommunityComposePairChips.item(forPrimary: "GBPJPY", in: all)?.fxPairId, "p6")
+        XCTAssertNil(CommunityComposePairChips.item(forPrimary: "GBPJPY", in: []))
+        let others = CommunityComposePairChips.others(in: all).map(\.symbol)
+        XCTAssertEqual(others, ["EURJPY", "GBPUSD", "AUDUSD", "USDCAD"])
+        // 6 つの分析ペアと GBP/JPY は、チップかメニューのどちらかで必ず選べる。
+        let reachable = Set(CommunityComposePairChips.primarySymbols + others)
+        for symbol in ["USDJPY", "EURUSD", "EURJPY", "GBPUSD", "AUDUSD", "USDCAD", "GBPJPY"] {
+            XCTAssertTrue(reachable.contains(symbol), symbol)
+        }
+    }
+
+    func testOtherChipIsSelectedOnlyForNonChipPairs() {
+        XCTAssertEqual(CommunityComposePairChips.selectedOther(selectedId: "p3", in: all)?.symbol, "GBPUSD")
+        XCTAssertNil(CommunityComposePairChips.selectedOther(selectedId: "p0", in: all))
+        XCTAssertNil(CommunityComposePairChips.selectedOther(selectedId: nil, in: all))
+        XCTAssertNil(CommunityComposePairChips.selectedOther(selectedId: "zzz", in: all))
+    }
+
+    func testPickingAgainDeselects() {
+        XCTAssertNil(CommunityComposePairChips.toggled(current: "p1", picked: "p1"))
+        XCTAssertEqual(CommunityComposePairChips.toggled(current: "p1", picked: "p2"), "p2")
+        XCTAssertEqual(CommunityComposePairChips.toggled(current: nil, picked: "p2"), "p2")
+    }
+
+    func testProBadgeIsShownOnlyForProPlan() {
+        XCTAssertTrue(StrategyAnalysisHubHeaderRules.showsProBadge(plan: .pro))
+        XCTAssertFalse(StrategyAnalysisHubHeaderRules.showsProBadge(plan: .free))
+    }
+}
+
 final class CommunityPostFlowTextTests: XCTestCase {
     func testPredictionIsOffByDefault() {
         XCTAssertFalse(CommunityComposeOptions().predictionsEnabled)

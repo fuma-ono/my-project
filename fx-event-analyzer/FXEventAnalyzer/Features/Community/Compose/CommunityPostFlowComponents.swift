@@ -173,14 +173,38 @@ struct CommunityFlowChrome<Content: View>: View {
     var dimmed = false
     /// true のとき背景を塗らず、下の画面(フィード)を暗くして見せる(表示名の下シート用。見出しの題名は隠す)。
     var transparentBackdrop = false
+    /// true のとき作成画面の見た目(新デザイン)にする。見出しの右に「?」(ガイドライン)と PRO バッジ(PRO プランのときだけ)、
+    /// 見出しの下に青い区切り線、画面の下に操作できないタブバーを出す。
+    var composeStyle = false
     let onBack: () -> Void
     @ViewBuilder let content: () -> Content
+
+    @ObservedObject private var plan: PlanStore = .shared
+    @State private var showsHelp = false
+
+    init(
+        title: String,
+        isBackEnabled: Bool = true,
+        dimmed: Bool = false,
+        transparentBackdrop: Bool = false,
+        composeStyle: Bool = false,
+        onBack: @escaping () -> Void,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.title = title
+        self.isBackEnabled = isBackEnabled
+        self.dimmed = dimmed
+        self.transparentBackdrop = transparentBackdrop
+        self.composeStyle = composeStyle
+        self.onBack = onBack
+        self.content = content
+    }
 
     var body: some View {
         GeometryReader { proxy in
             let k = proxy.size.width / 852
             VStack(spacing: 0) {
-                Color.clear.frame(height: 118 * k)
+                Color.clear.frame(height: (composeStyle ? 113 : 118) * k)
                 ZStack {
                     NotoText.text(title, size: 43.59 * k)
                         .foregroundStyle(Color.white)
@@ -205,15 +229,42 @@ struct CommunityFlowChrome<Content: View>: View {
                         .allowsHitTesting(!transparentBackdrop)
                         .accessibilityIdentifier("community.postFlow.cancel")
                         Spacer()
+                        if composeStyle {
+                            HStack(spacing: 19 * k) {
+                                CommunityComposeHelpButton { showsHelp = true }
+                                if StrategyAnalysisHubHeaderRules.showsProBadge(plan: plan.plan) {
+                                    CommunityComposeProBadge()
+                                }
+                            }
+                            .padding(.trailing, 26 * k)
+                        }
                     }
                 }
-                .frame(height: 63 * k)
+                .frame(height: (composeStyle ? 62 : 63) * k)
                 .opacity(dimmed ? 0.4 : 1)
+                if composeStyle {
+                    Color.clear.frame(height: 30.5 * k)
+                    LinearGradient(
+                        colors: [CommunityPalette.hex(0x0A4292), CommunityPalette.hex(0x0996FF), CommunityPalette.hex(0x094AA4)],
+                        startPoint: .leading, endPoint: .trailing
+                    )
+                    .frame(height: 3 * k)
+                    .accessibilityHidden(true)
+                }
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if composeStyle {
+                    // 下のタブバー(操作できない飾り)。ホームインジケーターの領域まで含めて画面の下端に置く。
+                    // 高さは「見本の高さ - 下の安全領域」。飾りの下半分は安全領域(画面の下端)にはみ出して描く。
+                    CommunityComposeFooterBar(width: proxy.size.width)
+                        .frame(height: max(0, CommunityComposeFooterBar.heightPx * k - proxy.safeAreaInsets.bottom), alignment: .top)
+                }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
             .environment(\.flowUnit, k)
+            .sheet(isPresented: $showsHelp) {
+                CommunityComposeHelpSheet()
+            }
         }
         .background(
             ZStack {

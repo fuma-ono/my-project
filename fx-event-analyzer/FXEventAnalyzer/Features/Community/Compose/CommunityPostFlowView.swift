@@ -40,6 +40,7 @@ struct CommunityPostFlowView: View {
             isBackEnabled: !flow.isWorking,
             dimmed: flow.step == .consent || flow.step == .displayName,
             transparentBackdrop: flow.step == .displayName,
+            composeStyle: flow.step == .compose,
             onBack: { onFinished(.cancelled) }
         ) {
             stepContent
