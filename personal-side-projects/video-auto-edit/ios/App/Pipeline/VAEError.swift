@@ -7,6 +7,8 @@ enum VAEError: LocalizedError, Equatable {
     case loadFailed(String)
     case noVideoTrack(String)
     case unreadableVideo(String)
+    /// 1 秒未満の動画
+    case tooShort(String)
     case noUsableScenes
     case renderFailed(String)
     case exportFailed(String)
@@ -20,34 +22,45 @@ enum VAEError: LocalizedError, Equatable {
     /// 端末の空き容量が足りない
     case diskFull
 
+    /// 画面の文言の決まり(2026-12-23): 数字・英字と日本語の間に半角スペースを入れない。かっこは全角（）
     var errorDescription: String? {
         switch self {
         case .noVideosSelected:
-            return "動画が選ばれていません。「動画を選ぶ」から 1 本以上選んでください。"
+            return "動画が選ばれていません。「動画を選ぶ」から1本以上選んでください。"
         case .loadFailed(let name):
-            return "動画「\(name)」を読み込めませんでした。iCloud にある動画は、写真アプリで一度開いてダウンロードしてから選び直してください。"
+            return "「\(name)」を読み込めませんでした。iCloudにある動画は、写真アプリで一度開いてから選び直してください。"
         case .noVideoTrack(let name):
-            return "「\(name)」には映像が入っていません。別の動画を選んでください。"
+            return "「\(name)」には映像が入っていません。"
         case .unreadableVideo(let name):
-            return "「\(name)」の映像を読み取れませんでした。対応していない形式の可能性があります。"
+            return "「\(name)」の映像を読み取れませんでした。対応していない形式かもしれません。"
+        case .tooShort:
+            return "短すぎる動画（1秒未満）は使えません。"
         case .noUsableScenes:
-            return "使える場面が見つかりませんでした。もう少し長い動画や、明るい場所で撮った動画を選んでください。"
+            return "使える場面が見つかりませんでした。明るい場所で撮った動画を選んでください。"
         case .renderFailed(let detail):
-            return "動画の組み立てに失敗しました(\(detail))。もう一度お試しください。"
+            return "動画をまとめる途中で問題が起きました（\(detail)）。"
         case .exportFailed(let detail):
-            return "動画の書き出しに失敗しました(\(detail))。端末の空き容量を確認して、もう一度お試しください。"
+            return "動画の書き出しに失敗しました（\(detail)）。端末の空き容量を確かめてください。"
         case .cancelled:
-            return "処理を中止しました。"
+            return "作るのを中止しました。"
         case .photoAccessDenied:
             return "写真への保存が許可されていません。設定アプリ →「\(AppInfo.displayName)」→「写真」で「追加のみ」を許可してください。"
         case .saveFailed(let detail):
-            return "写真への保存に失敗しました(\(detail))。"
+            return "写真に保存できませんでした（\(detail)）。"
         case .backgrounded:
-            return "処理中はアプリを開いたままにしてください。ほかのアプリに切り替えたか画面がロックされたため、編集を止めました。「もう一度作る」でやり直せます。"
+            return "アプリを離れたので止めました。もう一度作りますか？"
         case .interrupted:
-            return "電話やほかのアプリのために処理が中断されました。アプリを開いたまま「もう一度作る」でやり直してください。"
+            return "電話やほかのアプリのために止まりました。もう一度作りますか？"
         case .diskFull:
-            return "端末の空き容量が足りません。写真や不要なアプリを整理して空きを作ってから、もう一度お試しください。"
+            return "端末の空き容量が足りません。写真や使わないアプリを整理してから、もう一度作ってください。"
+        }
+    }
+
+    /// もう一度同じ動画で作れば、うまくいくかもしれない失敗(「もう一度作る」を出す)。動画そのものが原因の失敗は false
+    var isTransient: Bool {
+        switch self {
+        case .renderFailed, .exportFailed, .cancelled, .backgrounded, .interrupted, .diskFull, .saveFailed: return true
+        default: return false
         }
     }
 

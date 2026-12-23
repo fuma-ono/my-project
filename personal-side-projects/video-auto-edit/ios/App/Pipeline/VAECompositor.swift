@@ -223,7 +223,13 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                 bg = scaled(fill).clampedToExtent().applyingGaussianBlur(sigma: sigma)
             }
             bg = bg.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.08]).cropped(to: rect)
-            placed = scaled(fit).composited(over: bg)
+            // 帯(全体を見せた映像)の端を約 36 画素(1080 のとき)でぼかした余白になじませる(はっきりした線を出さない)
+            let front = scaled(fit)
+            if let mask = BandMask.shared.mask(band: front.extent.intersection(rect), canvas: rect) {
+                placed = front.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: bg, kCIInputMaskImageKey: mask])
+            } else {
+                placed = front.composited(over: bg)
+            }
         }
         if layer.kenBurns {                                               // 止まった画は、区間の終わりまでに 6% ゆっくり寄る
             let p = clamp01((t - layer.start) / max(1e-3, layer.dur + layer.tail))
@@ -247,5 +253,46 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
             placed = placed.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(a))])
         }
         return placed
+    }
+}
+
+
+/// 帯の端をなじませるための、ぼかした白い帯の画像(帯の位置と画面の大きさごとに 1 回だけ作って使い回す)
+final class BandMask: @unchecked Sendable {
+    static let shared = BandMask()
+    private let lock = NSLock()
+    private var cache: [String: CIImage] = [:]
+    private lazy var context: CIContext = {
+        if MTLCreateSystemDefaultDevice() != nil { return CIContext(options: [.cacheIntermediates: false]) }
+        return CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
+    }()
+
+    /// なじませる幅(画素)。短辺 1080 で 36
+    static func feather(canvas: CGRect) -> CGFloat { CGFloat(Double(min(canvas.width, canvas.height)) / 1080 * 36) }
+
+    /// 帯の内側を白(1)、帯の外を透明(0)にし、画面の中にある帯の端だけを feather の幅でなめらかにした画像
+    func mask(band: CGRect, canvas: CGRect) -> CIImage? {
+        guard !band.isNull, band.width > 1, band.height > 1 else { return nil }
+        let f = Self.feather(canvas: canvas)
+        guard f >= 1 else { return nil }
+        let key = "\(Int(band.minX)),\(Int(band.minY)),\(Int(band.width)),\(Int(band.height))/\(Int(canvas.width))x\(Int(canvas.height))"
+        lock.lock()
+        defer { lock.unlock() }
+        if let m = cache[key] { return m }
+        // 画面の端に接している辺はぼかさない(外へ広げる)。画面の中にある辺は、半分内側を境にぼかす
+        let left = band.minX <= canvas.minX + 1 ? -2 * f : f / 2
+        let right = band.maxX >= canvas.maxX - 1 ? -2 * f : f / 2
+        let bottom = band.minY <= canvas.minY + 1 ? -2 * f : f / 2
+        let top = band.maxY >= canvas.maxY - 1 ? -2 * f : f / 2
+        let r = CGRect(x: band.minX + left, y: band.minY + bottom, width: band.width - left - right, height: band.height - bottom - top)
+        guard r.width > 0, r.height > 0 else { return nil }
+        let soft = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: r)
+            .applyingGaussianBlur(sigma: Double(f) / 3)
+            .cropped(to: canvas)
+        guard let cg = context.createCGImage(soft, from: canvas) else { return nil }
+        let img = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: canvas.minX, y: canvas.minY))
+        if cache.count > 16 { cache.removeAll() }
+        cache[key] = img
+        return img
     }
 }

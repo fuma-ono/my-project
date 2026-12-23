@@ -45,11 +45,11 @@ final class SpeechDetector {
 
     /// 音声認識が使えない理由。使えるなら nil
     static func unavailableReason() -> String? {
-        if !onDeviceAvailable { return "この端末では日本語の音声認識(端末内)が使えないため、字幕は付けていません" }
+        if !onDeviceAvailable { return "この端末では日本語の音声認識（端末内）が使えないため、字幕は付けていません" }
         switch SFSpeechRecognizer.authorizationStatus() {
         case .authorized: return nil
         case .notDetermined: return "音声認識が許可されていないため、字幕は付けていません"
-        default: return "音声認識が許可されていないため、字幕は付けていません(設定アプリで許可できます)"
+        default: return "音声認識が許可されていないため、字幕は付けていません（設定アプリで許可できます）"
         }
     }
 
@@ -73,7 +73,7 @@ final class SpeechDetector {
             if let reason = Self.unavailableReason() {
                 out.note = reason
             } else if duration > Self.maxRecognizeSeconds {
-                out.note = "10 分を超える動画は、字幕を付けていません"
+                out.note = "10分を超える動画には、字幕を付けていません"
             } else {
                 do {
                     out.words = try await Self.transcribe(url: audioURL, timeout: max(60, duration * 3))

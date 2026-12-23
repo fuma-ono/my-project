@@ -41,6 +41,8 @@ final class EditPipeline {
         var text: VideoRenderer.TextOptions
         var tweaks: CompositingTweaks
         var planURL: URL
+        /// BGM を入れる(「音楽」の おまかせ)。false = 音楽なし(元の音だけ)
+        var music = true
 
         /// 字幕の行分けの設定(字幕を直す画面で、2 行に収まるかを確かめる)
         var subtitleLayout: SubtitleLayout { VideoRenderer.subtitleLayout(width: spec.width, height: spec.height) }
@@ -85,12 +87,12 @@ final class EditPipeline {
         var firstError: Error?
         for (i, input) in inputs.enumerated() {
             try Task.checkCancellation()
-            progress(0.6 * Double(i) / Double(n), "動画を解析しています(\(i + 1)/\(n))")
+            progress(0.6 * Double(i) / Double(n), "動画を見ています（\(i + 1)/\(n)）")
             do {
                 // 番号は使える動画だけで 0, 1, 2 … と詰める(計画の clip と sources の鍵をそろえる)
                 let c = try await analyzer.analyze(url: input.url, idx: clips.count, name: input.name,
                                                    fallbackCreated: input.fallbackCreated) { p in
-                    progress(0.6 * (Double(i) + p) / Double(n), "動画を解析しています(\(i + 1)/\(n))")
+                    progress(0.6 * (Double(i) + p) / Double(n), "動画を見ています（\(i + 1)/\(n)）")
                 }
                 sources[clips.count] = input.url
                 clips.append(c)
@@ -108,7 +110,7 @@ final class EditPipeline {
             throw skipped.first.map { VAEError.unreadableVideo($0) } ?? VAEError.noUsableScenes
         }
         let analyzeSeconds = Date().timeIntervalSince(t0)
-        progress(0.6, "良い場面を選んでいます")
+        progress(0.6, "いい場面を選んでいます")
         var plan = Planner.planWithMusic(clips, style: style)
         guard !plan.segments.isEmpty else { throw VAEError.noUsableScenes }
         if !skipped.isEmpty { plan.warning = Self.joinWarning(plan.warning, Self.skippedWarning(skipped)) }
@@ -125,7 +127,7 @@ final class EditPipeline {
         let context = RenderContext(style: style, plan: plan, spec: spec, clips: clips, sources: sources, workDir: workDir,
                                     text: text, tweaks: tweaks, planURL: planURL)
         var out = try await Self.render(context, analyzeSeconds: analyzeSeconds) { p in
-            progress(0.62 + 0.38 * p, p < 0.15 ? "音楽と音を整えています" : "動画を書き出しています")
+            progress(0.62 + 0.38 * p, p < 0.15 ? "音楽と音を整えています" : "1本にまとめています")
         }
         out.speechNotes = analyzer.speechNotes
         out.speechRecognizedClips = analyzer.speechRecognizedClips
@@ -140,8 +142,14 @@ final class EditPipeline {
                          progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) async throws -> Output {
         var ctx = context
         ctx.text.fixedSubtitles = subtitles
+        return try await rerender(ctx, stage: "字幕を直して書き出しています", progress: progress)
+    }
+
+    /// 解析をやり直さずに、渡した計画・設計図・設定で書き出し直す(字幕・音楽・場面を外す・SNS 用)
+    static func rerender(_ ctx: RenderContext, stage: String,
+                         progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }) async throws -> Output {
         let out = try await render(ctx, analyzeSeconds: 0) { p in
-            progress(p, p < 0.15 ? "音を整えています" : "字幕を直して書き出しています")
+            progress(p, p < 0.15 ? "音を整えています" : stage)
         }
         progress(1.0, "できあがりました")
         return out
@@ -152,13 +160,22 @@ final class EditPipeline {
                        progress: @escaping @Sendable (Double) -> Void) async throws -> Output {
         try Task.checkCancellation()
         let t1 = Date()
-        // 書き出し直しでも前の動画と名前が重ならないように、短い乱数を付ける
-        let tag = UUID().uuidString.prefix(4)
-        let output = ctx.workDir.appendingPathComponent("AI編集_\(ctx.style.id)_\(Self.stamp())_\(tag).mp4")
+        // 共有・保存のファイル名は「Clipwrap_YYYYMMDD_HHmm.mp4」。書き出し直しでも前の動画と重ならないように、
+        // 書き出しごとのフォルダ(out-…)に置く
+        let folder = ctx.workDir.appendingPathComponent("out-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let output = folder.appendingPathComponent(Self.outputFileName())
         let renderer = VideoRenderer()
         renderer.tweaks = ctx.tweaks
-        let result = try await renderer.render(spec: ctx.spec, plan: ctx.plan, clips: ctx.clips, sources: ctx.sources,
-                                               output: output, workDir: ctx.workDir, text: ctx.text, progress: progress)
+        let result: VideoRenderer.Result
+        do {
+            result = try await renderer.render(spec: ctx.spec, plan: ctx.plan, clips: ctx.clips, sources: ctx.sources,
+                                               output: output, workDir: ctx.workDir, text: ctx.text, music: ctx.music,
+                                               progress: progress)
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
         var plan = ctx.plan
         if let adjusted = result.plan, adjusted != plan {
             // 元の動画が思ったより短かった区間を、書き出しで縮めた・外した: 計画を書き直す
@@ -173,7 +190,25 @@ final class EditPipeline {
     var tweaks: CompositingTweaks = .standard
 
     static func skippedWarning(_ names: [String]) -> String {
-        "読み込めなかった・短すぎる動画(\(names.joined(separator: "、")))は使っていません"
+        "読み込めなかった動画・1秒未満の短い動画（\(names.joined(separator: "、"))）は使っていません"
+    }
+
+    /// 書き出した動画のファイル名(共有・保存で相手に見える名前)
+    static func outputFileName(_ date: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd_HHmm"
+        return "Clipwrap_\(f.string(from: date)).mp4"
+    }
+
+    /// 書き出した動画を消す(書き出しごとのフォルダ out-… ごと)
+    static func removeOutput(_ url: URL) {
+        let folder = url.deletingLastPathComponent()
+        if folder.lastPathComponent.hasPrefix("out-") {
+            try? FileManager.default.removeItem(at: folder)
+        } else {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     static func joinWarning(_ a: String?, _ b: String) -> String {

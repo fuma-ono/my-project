@@ -151,7 +151,7 @@ final class VideoRenderer {
     }
 
     func render(spec spec0: RenderPlanner.Spec, plan plan0: EditPlan, clips: [ClipAnalysis], sources: [Int: URL], output: URL, workDir: URL,
-                text: TextOptions = TextOptions(),
+                text: TextOptions = TextOptions(), music musicOn: Bool = true,
                 progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Result {
         let by = Dictionary(clips.map { ($0.idx, $0) }, uniquingKeysWith: { a, _ in a })
         var loaded: [Int: Source] = [:]
@@ -202,7 +202,9 @@ final class VideoRenderer {
             layers.append(LayerSpec(
                 trackID: dst.trackID, index: i, start: starts[i].seconds, dur: durs[i].seconds, tail: tails[i].seconds,
                 orientation: VAECompositor.orientation(for: transform), gamma: s.exposureGamma ?? 1, cropX: s.cropX,
-                kenBurns: s.kenBurns ?? false, fadeIn: i == 0 ? RenderPlanner.fadeIn : 0,
+                // 最初は黒からのフェードインをせず、絵から始める(サムネイル・共有のプレビューが黒くならないように。
+                // 2026-12-23 画面のレビュー)。最後のフェードアウトは残す
+                kenBurns: s.kenBurns ?? false, fadeIn: 0,
                 fadeOut: i == segs.count - 1 ? RenderPlanner.fadeOut : 0))
         }
         guard layers.count == segs.count else { throw VAEError.renderFailed("区間を組み立てられません") }
@@ -224,9 +226,11 @@ final class VideoRenderer {
             segAudio.append(AudioMix.SegmentAudio(samples: x, timelineStart: spec.starts[i], pre: pre, dur: s.dur, tail: tail,
                                                   post: post, speech: s.speech, dissolveIn: i > 0 && spec.tails[i - 1] > 0))
         }
-        let music = MusicSynth.generate(seconds: spec.total + 1, mood: plan.mood)
-        let (mixed, info) = AudioMix.mix(segments: segAudio, music: music.samples, total: total.seconds, xfade: spec.xfade,
-                                         sampleRate: Self.sampleRate)
+        // 音楽なし(元の音だけ)のときは BGM を作らず、会話の無い区間の元の音も会話と同じ大きさにする
+        let music: [Float]? = musicOn ? MusicSynth.generate(seconds: spec.total + 1, mood: plan.mood).samples : nil
+        let (mixed, info) = AudioMix.mix(segments: segAudio, music: music, total: total.seconds, xfade: spec.xfade,
+                                         sampleRate: Self.sampleRate,
+                                         ambientLevel: musicOn ? AudioMix.ambientDB : AudioMix.speechDB)
         let audioURL = workDir.appendingPathComponent("mix.caf")
         try MediaIO.writeCAF(mixed, sampleRate: Self.sampleRate, to: audioURL)
         let audioAsset = AVURLAsset(url: audioURL)

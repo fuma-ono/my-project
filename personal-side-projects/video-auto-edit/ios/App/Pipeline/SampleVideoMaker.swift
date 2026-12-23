@@ -191,9 +191,9 @@ enum SampleVideoMaker {
 
         var name: String {
             switch self {
-            case .seaSunset: return "サンプル(海の夕暮れ)"
-            case .park: return "サンプル(公園)"
-            case .nightCity: return "サンプル(夜の街)"
+            case .seaSunset: return "海の夕暮れ"
+            case .park: return "公園"
+            case .nightCity: return "夜の街"
             }
         }
     }

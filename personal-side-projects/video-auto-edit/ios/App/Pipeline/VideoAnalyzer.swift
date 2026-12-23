@@ -90,6 +90,9 @@ final class VideoAnalyzer {
         var feature: [Double]?
     }
 
+    /// これより短い動画は使わない(秒)。画面では「短すぎる動画（1秒未満）は使えません」
+    static let minDuration = 1.0
+
     func analyze(url: URL, idx: Int, name: String, fallbackCreated: Double,
                  progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> ClipAnalysis {
         let asset = AVURLAsset(url: url)
@@ -106,7 +109,8 @@ final class VideoAnalyzer {
         // 長さは映像の終わりまで(音声の方が長い動画では、動画全体の長さを使うと、映像の無い所を区間に選んでしまう)
         let trackEnd = trackRange.end.seconds
         let dur = trackEnd.isFinite && trackEnd > 0 ? min(trackEnd, duration.seconds.isFinite ? duration.seconds : trackEnd) : duration.seconds
-        guard dur.isFinite, dur > 0.2, width > 0, height > 0 else { throw VAEError.unreadableVideo(name) }
+        guard dur.isFinite, dur > 0, width > 0, height > 0 else { throw VAEError.unreadableVideo(name) }
+        guard dur >= Self.minDuration else { throw VAEError.tooShort(name) }
         let hasAudio = !(try await asset.loadTracks(withMediaType: .audio)).isEmpty
         var created = fallbackCreated
         var createdSource = "order"

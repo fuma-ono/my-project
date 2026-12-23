@@ -197,8 +197,13 @@ enum TextRenderer {
         return out
     }
 
-    /// 字幕の表示 → 重ねる文字。画面の下の中央(下から高さの 8%)
+    /// 字幕の文字の下端の、画面の下からの高さ(画面の高さに対する割合)。横の動画は 8%。
+    /// 縦の動画(SNS)は 23%: SNS のアプリは画面の下に説明・ボタンを重ねるので、字幕が隠れない高さにする(2026-12-23)
+    static func subtitleBottom(width: Int, height: Int) -> Double { height > width ? 0.23 : 0.08 }
+
+    /// 字幕の表示 → 重ねる文字。画面の下の中央(下から subtitleBottom の高さ)
     static func subtitleOverlays(_ events: [SubtitleEvent], width: Int, height: Int, fontSize: Double) -> [TextOverlay] {
+        let bottom = subtitleBottom(width: width, height: height)
         let font = subtitleFont(fontSize)
         let outline = subtitleOutline(fontSize)
         let blur = halo(outline)
@@ -206,7 +211,7 @@ enum TextRenderer {
         for e in events {
             guard let cg = image(lines: e.lines, font: font, outline: outline, shadow: blur) else { continue }
             let x = (Double(width) - Double(cg.width)) / 2
-            let y = Double(height) * 0.08 - outline * 2 - blur * 2 - 2
+            let y = Double(height) * bottom - outline * 2 - blur * 2 - 2
             let ci = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: CGFloat(x), y: CGFloat(max(0, y))))
             out.append(TextOverlay(image: ci, start: e.s, end: e.e, fadeIn: 0.08, fadeOut: 0.08))
         }
