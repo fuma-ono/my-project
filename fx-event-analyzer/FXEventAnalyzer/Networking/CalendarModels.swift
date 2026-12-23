@@ -4,6 +4,22 @@ import Foundation
 /// 経済指標と要人発言を発表・発言の時刻順に並べた一覧。
 struct CalendarResponse: Decodable, Equatable {
     let items: [CalendarItem]
+    /// 取り込みの鮮度(`data_as_of`、api-design v1.50。追加フィールド)。キーなし・読めない形・古いBackendはnil
+    /// (= 「最終更新」を出さない。架空の時刻は作らない)。
+    var dataAsOf: MarketDataAsOf? = nil
+
+    init(items: [CalendarItem], dataAsOf: MarketDataAsOf? = nil) {
+        self.items = items
+        self.dataAsOf = dataAsOf
+    }
+
+    private enum CodingKeys: String, CodingKey { case items, dataAsOf = "data_as_of" }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        items = try c.decode([CalendarItem].self, forKey: .items)
+        dataAsOf = try? c.decodeIfPresent(MarketDataAsOf.self, forKey: .dataAsOf)
+    }
 }
 
 struct CalendarItem: Decodable, Equatable, Identifiable {

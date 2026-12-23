@@ -23,6 +23,8 @@ import { resolvePublicBaseUrl } from '../domain/speakerPhotos.js';
 import { SPEECH_HOME_PROVIDER } from '../ingestion/quality/metrics.js';
 import { listRecentDeliveredSpeeches, listSpeechIngestionRuns } from '../repositories/speechesRepository.js';
 import { withTiming } from '../utils/requestTiming.js';
+import { createEventDataAsOfProvider } from '../domain/eventDataAsOf.js';
+import { createIngestionLogReader } from '../repositories/ingestionRepository.js';
 import { resolvePastReleaseAccess } from '../authorization/pastReleaseAccess.js';
 import { pastReleaseLimitFor, redactRelease } from '../domain/pastReleaseAccess.js';
 
@@ -39,6 +41,11 @@ import { pastReleaseLimitFor, redactRelease } from '../domain/pastReleaseAccess.
  * ingest:speeches の実行記録から。toHomeSpeechesStatus)。`speeches` は変えない。
  */
 export function registerHomeRoutes(app: FastifyInstance): void {
+  // app.supabase は登録時ではなく最初の要求で読む(テストの差し替え・登録順に依存しない)。
+  const readDataAsOf = createEventDataAsOfProvider(
+    { latestSuccessAt: (job) => createIngestionLogReader(app.supabase).latestSuccessAt(job) },
+    app.log,
+  );
   app.get('/home', async (request) =>
     withTiming(
       'GET /home',
@@ -93,6 +100,7 @@ export function registerHomeRoutes(app: FastifyInstance): void {
         const majorFx = withPrices ? await listMajorFx(app.supabase, homeFxPairSymbols) : [];
         mark('major_fx');
         const baseUrl = resolvePublicBaseUrl(app.env.PUBLIC_BASE_URL, request);
+        const dataAsOf = await readDataAsOf(now);
 
         return {
           date: query.date,
@@ -132,6 +140,8 @@ export function registerHomeRoutes(app: FastifyInstance): void {
           major_fx: majorFx,
           speeches: recentSpeeches.map((speech) => toHomeSpeechItem(speech, baseUrl, app.env.SPEECH_TEXT_EXPOSED)),
           speeches_status: toHomeSpeechesStatus(speechRuns, now),
+          // 追加フィールド(v1.50): 予定の取り込みの最終成功時刻。古いクライアントは無視する。
+          data_as_of: dataAsOf,
         };
       },
       request.log,
