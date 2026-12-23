@@ -54,7 +54,7 @@ beforeEach(() => {
   store = new MemoryIngestionStore();
   store.indicators = [{ id: 'ind-gb', code: 'GB_CPI', importance: 'HIGH', favorable_direction: 'NEUTRAL' }];
 });
-const run = (t: OfficialScheduleTable, guardOverride?: boolean) => {
+const run = (t: OfficialScheduleTable, guardOverride = false) => {
   const counters = new JobCounters();
   const p = ingestOfficialScheduleTables({ store, tables: [t], now: () => NOW, guardOverride }, counters);
   return p.then((result) => ({ result, counters }));
