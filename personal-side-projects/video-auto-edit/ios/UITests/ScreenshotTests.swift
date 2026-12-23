@@ -80,7 +80,11 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["trySamples"].tap()
         let progress = app.descendants(matching: .any)["progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 60), "進み具合が出ない")
-        sleep(6)                                                // 「動画を解析しています」の途中
+        // 「動画を解析しています」になるまで待つ(サンプルの用意の段階で撮らない)
+        let analyzing = NSPredicate(format: "value CONTAINS '解析'")
+        let reached = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: analyzing, object: progress)], timeout: 120)
+        XCTAssertEqual(reached, .completed, "「動画を解析しています」にならない")
+        sleep(3)
         snap("04_working")
 
         waitForResult(app)
@@ -148,7 +152,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(pick.waitForExistence(timeout: 5), "サンプルの追加のあとに最初の画面が出ない")
         sleep(1)
         pick.tap()
-        sleep(6)                                                // 写真の一覧(別のプロセス)が読み込まれるのを待つ
+        sleep(25)                                               // 写真の一覧(別のプロセス)が読み込まれるのを待つ(CI のシミュレーターでは 6 秒では「読み込み中」だった)
         snap("02_picker")
     }
 

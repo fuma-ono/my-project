@@ -255,6 +255,12 @@ jobs:
             NAME="${pair%%:*}"; UDID="${pair#*:}"
             xcrun simctl boot "$UDID" || true
             xcrun simctl bootstatus "$UDID" -b
+            # 端末全体の言語も日本語にする(共有シート・写真の選択・iPad の時計など、システムの表示を日本語で撮る)。設定は再起動で効く
+            xcrun simctl spawn "$UDID" defaults write "Apple Global Domain" AppleLanguages -array ja-JP || true
+            xcrun simctl spawn "$UDID" defaults write "Apple Global Domain" AppleLocale -string ja_JP || true
+            xcrun simctl shutdown "$UDID" || true
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
             # 撮影用に状態の表示をそろえる(9:41、電池満タン、電波あり)
             xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
               --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
