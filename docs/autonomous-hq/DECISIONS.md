@@ -103,3 +103,17 @@ Apple Developer Program の登録(`release/OWNER_ACTIONS.md` ①)は、まだ Ow
 - サブタイトルは今のまま「動画を選ぶだけ。AIが端末内で編集」。
 - これは無料の簡易な検索で、法的な判断ではない。出願前の商標や図形だけの商標は見落とすことがある。
 - 次: Owner の一言(「トキマドでOK」など)で確定 → 掲載情報・`pages/`・アプリの表示名(`APP_STORE_LISTING.md` 10 章 L1〜L3)を 1 回で変える。App Store Connect でその名前が既に使われていたら予備にする。詳細: `release/APP_STORE_LISTING.md` 1.2 節。
+
+## 2026-12-23: アプリの名前とコンセプト(Owner の判断)
+Owner は、チームの英語の名前の提案(本命 Clipwrap、予備 Tidyclip。`release/NAME_SEARCH_2026-12-20.md` 17 章)に「**ClipwrapでOK**」と答えた。
+| 項目 | 決定 |
+|---|---|
+| App Store の名前 | **Clipwrap - 撮った動画をAIで1本に**(23 文字) |
+| ホーム画面の名前 | **Clipwrap**(`CFBundleDisplayName`・`CFBundleName`)。読み クリップラップ |
+| サブタイトル | **選ぶだけ。日常の動画がいい感じの1本に**(19 文字) |
+| コンセプト | 撮りっぱなしの日常の動画を、選ぶだけでいい感じの 1 本にする。スマホに動画がたまっても編集しない人向け(お出かけ・旅行・家族・友だち・ペット・何気ない日)。AI が良い場面を選び、音楽・会話の字幕・撮影日のタイトルを付ける。横のまま・SNS の縦。すべて端末内、無料、日本のみ(2026-12-20 にチームが決め、Owner は否定せず名前だけを求めた) |
+| 変えないもの | バンドル ID `jp.fuma.vae.aivideoedit`、`PRODUCT_NAME`・スキーム `AIVideoEdit`、無料・課金なし・日本のみ(2026-12-19) |
+- 経緯: ツムギ(2026-12-19 了承 → 同じ読みの商標があり見送り)→ トキマド(「もう少しいい名前にして」)→ シネマル/エモシネ(「映画にしたいわけでは無いんだけど」「その前にどういうコンセプトにするのか決めてよ」)→ ヒビマト/ヨリヌキ(「まだしっくりこない」「英語にして」)→ Clipwrap。
+- 映画・シネマ系の言葉を出さない: これに合わせて、iOS のスタイル「シネマ」の画面の名前を「ゆったり」にした(チームの判断。中の名前 `cinema` はそのまま。`IOS_APP.md`)。掲載情報もこれに合わせた。
+- 反映: iOS `claude/video-autoedit-ios-app` 25d8db2(表示名・画面の題・設定への案内・このアプリについて・名前のテスト)、`release/APP_STORE_LISTING.md`(名前・サブタイトル・プロモーションテキスト・説明文・キーワード)、`release/pages/`、`release/OWNER_ACTIONS.md` ①-2・②、`release/REVIEW_CHECKLIST.md`。
+- 商標は無料の簡易な確認だけ(J-PlatPat・WIPO・USPTO・App Store の Web 検索)で、法的な判断ではない。App Store Connect で名前を登録できるかは Owner がアプリを作るときに分かる。使えなければ予備「Tidyclip - 撮りためた動画をAIで1本に」。

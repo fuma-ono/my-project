@@ -37,7 +37,7 @@ Apple の説明(出典 2): `PHPickerViewController`(SwiftUI では PhotosPicker)
 
 | キー | アプリにあるか | 文言(`project.yml` の値そのまま) | いつ許可を求めるか(コード) |
 |---|---|---|---|
-| `NSPhotoLibraryAddUsageDescription` | **ある** | 完成した動画を「写真」に保存するために使います。動画は端末の外に送りません。 | 完成画面で「写真に保存」を押したとき。`PHPhotoLibrary.requestAuthorization(for: .addOnly)`(`App/Pipeline/PickedMovie.swift` の `PhotoSaver`)。拒否されたら「設定アプリ →「AI動画自動編集」→「写真」で「追加のみ」を許可してください」と表示 |
+| `NSPhotoLibraryAddUsageDescription` | **ある** | 完成した動画を「写真」に保存するために使います。動画は端末の外に送りません。 | 完成画面で「写真に保存」を押したとき。`PHPhotoLibrary.requestAuthorization(for: .addOnly)`(`App/Pipeline/PickedMovie.swift` の `PhotoSaver`)。拒否されたら「設定アプリ →「Clipwrap」→「写真」で「追加のみ」を許可してください」と表示 |
 | `NSSpeechRecognitionUsageDescription` | **ある** | 動画の中の会話を文字にして、字幕を作るために使います。音声は端末の中だけで認識し、外部に送りません。 | 「会話を字幕にする」がオンで「AI で編集する」を押し、**端末内の日本語の認識が使える端末のときだけ**(`App/EditorModel.swift`、`SpeechDetector.requestAuthorization()`)。拒否・未対応なら字幕なしで作り、「音声認識が許可されていないため、字幕は付けていません」などを表示 |
 | `NSPhotoLibraryUsageDescription`(読み取り) | **無い(外した)** | — | 動画は PhotosPicker で選ぶ。撮影日は、受け取った動画ファイルのメタデータ(`com.apple.quicktime.creationdate`、無ければ AVAsset の creationDate)から読む。**PhotosPicker で受け取ったファイルに撮影日が残るかは実機で未確認**。残らない場合はタイトルの日付が出ないか違う日になるだけで、読み取りの許可は足さない方針 |
 | `NSMicrophoneUsageDescription` | 無い | — | 録音しない |

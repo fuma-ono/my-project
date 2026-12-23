@@ -1,6 +1,6 @@
 # アプリ名の再検討(2026-12-20、リリース準備)
 
-状態: **作業メモ(Owner の選択待ち)**。リポジトリ内の名前(アプリの表示名・掲載情報・`pages/`)はまだ変えていない。Owner が選んだら一度にまとめて変える。
+状態: **決定済み(2026-12-23、Owner「ClipwrapでOK」)→ 「Clipwrap - 撮った動画をAIで1本に」に決まった(17 章の本命)**。アプリの表示名・掲載情報・`pages/` は 2026-12-23 に変えた(`../DECISIONS.md`)。以下は検討の記録。
 
 > **これは無料の簡易な確認で、法的な判断ではない。** 類否の判断は特許庁・弁理士がするもの。J-PlatPat は出願直後の案件・図形だけの商標・ローマ字だけの登録を見落とすことがある。権利者のうち個人の名前はこの文書に書かない。
 
@@ -261,3 +261,7 @@ J-PlatPat 商標検索(会員登録なし)、検索対象「出願・登録情�
 - 本命 Clipwrap は今回見た範囲(J-PlatPat・WIPO・USPTO・App Store の Web 検索)で同じ・近い名前が見つからなかった。予備 Tidyclip は韓国に TimeClip(9 類)があるので、海外展開するなら弁理士への確認を勧める。
 - App Store Connect で名前を登録できるかは、Owner がアプリを作るときに分かる(未確認)。
 - Owner が選んだら、アプリの表示名・掲載情報・`pages/`・バンドル表示名をまとめて変える(バンドル ID は変えない)。
+
+## 18. 決定(2026-12-23)
+- Owner「**ClipwrapでOK**」→ 本命の **Clipwrap - 撮った動画をAIで1本に**(ホーム画面「Clipwrap」、サブタイトル「選ぶだけ。日常の動画がいい感じの1本に」、読み クリップラップ)に決まった。予備の Tidyclip は、App Store Connect で Clipwrap が使えなかったときだけ使う。
+- 反映: iOS の表示名(`claude/video-autoedit-ios-app` 25d8db2)、`APP_STORE_LISTING.md`、`pages/`、`OWNER_ACTIONS.md`、`REVIEW_CHECKLIST.md`、`../DECISIONS.md`。
