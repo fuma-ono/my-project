@@ -79,3 +79,11 @@ WARN: POLICY_RATE_JUMP は政策金利の誤りの疑い(追記のみなので�
 - 「データ品質チェックが 7 日連続で異常 0」= `/status` の `data_quality.counts.ERROR` と WARN が 7 日間 0(`ingestion_logs` の `ingest:data-quality-check` の履歴で確認)。
 - 「全指標に 60 日先の予定」= SCHEDULE_COVERAGE が OK(月次 45 日・四半期 120 日の期待に従う。設計の 60 日より指標ごとに現実的な値にしてある)。
 - 「/status が正常」= `status: "ok"`。サーバーが眠る無料枠では 13 時間ルールで `degraded` になりうるため、常時起動はオーナー判断。
+
+## 7. /api/v1 のレート制限
+
+- 認証済みの `/api/v1` 全ルートに、ユーザー(JWT の `sub`。無ければ IP)ごとの制限を掛ける(`src/plugins/apiRateLimit.ts`、プロセス内メモリのスライディングウィンドウ。Render は 1 インスタンス前提)。認証の後に判定するので、未認証は従来どおり 401。`/health` と `/status` は対象外。
+- 既定は **1 ユーザー 1 分 120 リクエスト**。環境変数 `API_RATE_LIMIT_PER_MINUTE` で変える(`0` で無効 = 緊急時に外す用。不正値は 120)。変更は再起動が要る。
+- 超えると 429 `{ "error": { "code": "RATE_LIMITED", "message": ..., "reason": "API_RATE_LIMIT" } }` と `Retry-After`(秒)。拒否したリクエストは数えないので、`Retry-After` だけ待てば通る。ログに `api_rate_limited`(ユーザー ID は出さない)。
+- 起動直後の再試行(コールドスタートの数回のリトライ)や通常の画面遷移の連続取得は 120/分に遠く及ばない。アドミン API(`/admin`)の制限(トークン 60/分・オーナー 120/分)は別枠で、投稿ごとの制限も従来どおり。
+- 再起動でカウントは消える。複数インスタンスにするときは共有ストアの制限に置き換える。

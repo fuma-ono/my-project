@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { registerAuth } from '../auth/plugin.js';
+import { registerApiRateLimit } from '../plugins/apiRateLimit.js';
 import { registerAccountRoutes } from './account.js';
 import { registerSettingsRoutes } from './settings.js';
 import { registerSubscriptionRoutes } from './subscription.js';
@@ -34,6 +35,8 @@ import { registerCommunityModerationRoutes } from './communityModeration.js';
  */
 export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   registerAuth(app, app.env.SUPABASE_URL);
+  // After auth (keyed by user id); before every route.
+  registerApiRateLimit(app, { limit: app.env.API_RATE_LIMIT_PER_MINUTE });
 
   await app.register(registerAccountRoutes);
   await app.register(registerSettingsRoutes);

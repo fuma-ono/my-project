@@ -7,6 +7,7 @@ import { parseCommunityPollsEnabled, parseCommunityWithdrawalEntryEnabled } from
 import { parseCommunityPredictionsEnabled, parsePredictionDeadlineMinutes } from './communityPredictions.js';
 import { parseCommunityBetaAllowlistEnabled } from './communityAccess.js';
 import { parseCommunityWriteEnabled } from './communityWrite.js';
+import { parseApiRateLimitPerMinute } from './apiRateLimit.js';
 
 /** An optional variable, where an empty value (`NAME=` in .env) also counts as unset. */
 function optionalString(schema: z.ZodString) {
@@ -87,6 +88,8 @@ const envSchema = z.object({
   // 書き込みの補助スイッチ(first_batch_task_cards.txt B5 の K-7)。'false' など(下の関数)のとき、DB の値に関わらず paused_all。
   // 変更は Render の再起動が要る。未設定・'true' は通常どおり(DB の write_mode に従う)。
   COMMUNITY_WRITE_ENABLED: z.string().optional().transform(parseCommunityWriteEnabled),
+  // /api/v1 の 1 ユーザー・1 分あたりの上限(既定 120、'0' で無効。config/apiRateLimit.ts)。
+  API_RATE_LIMIT_PER_MINUTE: z.string().optional().transform(parseApiRateLimitPerMinute),
 });
 
 export type Env = z.infer<typeof envSchema>;
