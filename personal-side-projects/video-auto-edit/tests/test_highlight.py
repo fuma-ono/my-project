@@ -858,8 +858,10 @@ def test_sns_crop_follows_the_face_and_falls_back_when_it_cannot():
     assert R.crop_center(hd, seg, 1080, 1920, faces_fn=none, frames=[frame]) == 0.5
     apart = lambda f: [(20.0, 100.0, 50.0, 50.0, 0.9), (560.0, 100.0, 50.0, 50.0, 0.9)]
     assert R.crop_center(hd, seg, 1080, 1920, faces_fn=apart, frames=[frame]) is None
-    sd = {"width": 1280, "height": 720, "path": "x"}               # 縦いっぱいで 2.67 倍
+    sd = {"width": 960, "height": 540, "path": "x"}                # 縦いっぱいで 3.56 倍(Q-35: 上限 2.7 倍。720p の 2.67 倍は切り抜く)
     assert R.crop_center(sd, seg, 1080, 1920, faces_fn=right, frames=[frame]) is None
+    hd720 = {"width": 1280, "height": 720, "path": "x"}
+    assert R.crop_center(hd720, seg, 1080, 1920, faces_fn=right, frames=[frame]) is not None
     tall = {"width": 1080, "height": 1920, "path": "x"}
     assert R.crop_center(tall, seg, 1080, 1920, faces_fn=right, frames=[frame]) is None
 

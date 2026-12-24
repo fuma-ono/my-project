@@ -155,6 +155,13 @@
 - [x] Q-34 字幕が 2 行に収まるかを測るとき、表示単位の終わりの「。」「、」(表示では消える)の幅まで数えていて、1 文字分早く次の表示に分けていた
   → `subtitles.unit_fits`: 表示単位が 2 行に収まるかは、終わりの「。」「、」を消した後の文字(実際に表示する文字)で測る。「？」「！」と、1 行目の終わり・行の途中に残る「、」は表示するので幅に数える。1 行 16 文字の上限の数え方(行の終わりの句読点は数えない)は前と同じ。iOS の `SubtitleLayout` にも移植。
   REAL-4・SYN-1・SYN-2 は全軸 0.00、EDL・字幕も同じ。作った文 112 文 × 4 つの画面の設定で、出る字幕が変化したのは BudouX 24・端末の方式 22(半分ずつ空いた 2 回の表示が 1 回の 2 行になるものが大半。良 42・同程度 4・悪 0)
+- [x] Q-35 iOS 版が実機の前の画面のレビュー(2026-12-23・24)で先に変えた書き出しの値に、Python 版をそろえる(同じ計画・規則になるように)
+  → `vae/highlight/render.py`: ①最初は黒からフェードインしない(`FIRST_FADE_IN_SEC = 0`。写真のサムネイル・共有のプレビューが黒くならない)。最後の 1.2 秒のフェードアウト(`LAST_FADE_OUT_SEC`)・ディゾルブ・タイトルのフェードは前と同じ
+  ②字幕の大きさと高さ(`subtitle_font_size`・`subtitle_bottom`): 縦は短辺の 7%(1080×1920 で 75 画素、最小 50)・下端は高さの 23%、横は 5%(最小 36)・8% のまま。1 行 16 文字・2 行まで・左右の余白 6% は同じで、縦の 1 行は約 12 文字(iOS の `VideoRenderer.subtitleFontSize`・`TextRenderer.subtitleBottom`・`PortraitSubtitleTests` と同じ値と文)
+  ③SNS の切り抜きの拡大の上限 `CROP_MAX_UPSCALE` 2.0 → 2.7(iOS の `RenderPlanner.cropMaxUpscale`)。720p の横の動画(2.67 倍)も縦いっぱいに切り抜く。540p(3.56 倍)はぼかしのまま。`ENGINE_PORTING_SPEC.md` §7・§9 に両方の値と関数名を書いた
+  テスト `tests/test_q35_ios_parity.py` 7 件(実際に書き出して最初のコマが黒くないこと・最後は暗くなること、縦・横の ASS の字の大きさ・MarginV)。`test_sns_crop_follows_the_face_and_falls_back_when_it_cannot` の「720p は切り抜かない」を「540p は切り抜かない・720p は切り抜く」に直した(仕様の変更。消したテストは無い)
+  評価(SNS、字幕なし、前 = 1b103e0): UGC-VLOG 4.68 → 4.68(切り抜いた区間 0/5 → 4/5)、UGC-SPORT 4.51 → 4.42(切り抜き 0/5 → 4/5。仕上げ 5.0 → 4.5: 最後のカットが「切り抜いた明るい場面 → 切り抜けずぼかした LiveMusic」で明るさの段差 56 になり、段差の割合 0 → 25%)。最初のコマの明るさ 3.9 → 110〜116。
+  **残り(候補)**: 明るさの段差の補正(`match_gammas`)は元の動画全体の明るさで測っていて、切り抜いた窓・ぼかした余白の明るさを見ていない。切り抜きとぼかしが混ざると段差が出る(iOS も同じ値なので同じことが起きる)。切り抜けないときの帯の端のなじませ(iOS の `BandMask`)は Python に無い(書き出しの見た目だけで、計画は同じ)
 - [x] D-01 iOS への移植仕様 `docs/autonomous-hq/ENGINE_PORTING_SPEC.md`(判断の規則と定数、Python の関数とテストの対応、CLIP が無い端末での扱い)
 - [x] R-05 アプリの書き出し(pipeline・highlight_poc)でも `reazon` を選べるようにする(今は quality_eval だけ)
   → `python -m vae run ... --model reazon` で書き出し・verify まで確認(合成の会話。字幕は日本語で出る)

@@ -1,6 +1,6 @@
 # 編集エンジンの移植仕様(Python 参照実装 → iOS / Swift)
 
-最終更新: 2026-12-22(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-34 時点)
+最終更新: 2026-12-24(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-35 時点。Q-35 で、実機の前の画面のレビューで iOS 版が先に変えた 3 つの値(最初のフェードイン・縦の字幕・切り抜きの拡大の上限)を Python 版にもそろえ、両方の値をこの文書に書いた)
 
 Swift 版(`ios/VAECore`)が Python 版と同じ編集の判断をするための仕様。**数値は Python 版の定数そのもの**で、
 変えるときは Python 側で評価(7 セット)してから両方を変える。各項目に Python の関数と、振る舞いを固定している
@@ -146,18 +146,22 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
   次の区間の始まり − この区間の終わりの差が 35 を超えたら、差の 0.3 ずつ両側を寄せる(1 区間 ±20 まで、平均が 40〜225 の区間だけ、
   ずらしが 1 未満なら何もしない)。gamma = ln(m/255) / ln((m+ずらし)/255) を露出の gamma に掛ける
 - 色: 彩度 ×1.08、コントラスト ×1.03(全区間)
-- フェード: 最初の区間 0.6 秒のフェードイン、最後の区間 1.2 秒のフェードアウト
+- フェード(Q-35): **最初は黒からフェードインしない**(`FIRST_FADE_IN_SEC = 0`。最初のコマから絵にして、写真のサムネイル・共有のプレビューを黒くしない)。最後の区間は 1.2 秒のフェードアウト(`LAST_FADE_OUT_SEC`)。
+  Swift: `VideoRenderer` の最初の層の `fadeIn: 0`、`RenderPlanner.fadeOut = 1.2`(`RenderPlanner.fadeIn = 0.6` の定数は残っているが書き出しでは使わない)
 - ディゾルブ(`dissolve_after`、Q-21): §6 の規則で、どちらの区間もディゾルブの長さの 2 倍以上のときだけ。前の区間をディゾルブの長さだけ長く書き出して
   次の区間の頭に重ねる(**完成の長さ・字幕の時刻は変わらない**)。元の動画が足りなければ最後のコマを伸ばす。元の音も同じ長さで重ねて入れ替える
 - Ken Burns(`wants_ken_burns`、Q-19): 区間が 1.5 秒以上で、motion < 1.0 のフレームが 4 割以上なら、区間の終わりまでに中央へ 6% 寄る(直線)
-- 切り抜き(`crop_center`、Q-23、SNS だけ): 素材が出力より横長(幅×出力の高さ > 高さ×出力の幅×1.05)で、縦いっぱいにする拡大が 2 倍以下のとき。
+- 切り抜き(`crop_center`、Q-23、SNS だけ): 素材が出力より横長(幅×出力の高さ > 高さ×出力の幅×1.05)で、縦いっぱいにする拡大(出力の高さ / 素材の高さ)が **2.7 倍以下**のとき(`CROP_MAX_UPSCALE`、Q-35 で 2.0 → 2.7。Swift は `RenderPlanner.cropMaxUpscale`。1080p = 1.78 倍・720p = 2.67 倍は切り抜く、540p = 3.56 倍はぼかし)。
   区間から等間隔に 5 コマで顔を探し、顔が無ければ中央。顔の左右の広がりが切り抜く幅を超えるなら切り抜かない(ぼかし)。
   窓の左端 = min(max(顔の中心(面積の重み) − 窓/2, 顔の右端 − 窓), 顔の左端) を 0〜(1 − 窓) に収め、`crop_x` = 左端 / (1 − 窓)
 - ぼかし(既定): 全面に拡大して中央を切り抜き、ぼかし(boxblur 24)・明るさ −0.08 の背景に、全体を縮めて重ねる
 
 テスト: `test_exposure_gamma_lifts_only_dark_segments`、`test_match_gammas_softens_only_large_brightness_steps`、
 `test_scenes_shot_far_apart_are_joined_with_a_short_dissolve`、`test_still_picture_slowly_zooms_in_and_moving_footage_does_not`、
-`test_a_shot_that_stops_partway_also_slowly_zooms`、`test_sns_crop_follows_the_face_and_falls_back_when_it_cannot`
+`test_a_shot_that_stops_partway_also_slowly_zooms`、`test_sns_crop_follows_the_face_and_falls_back_when_it_cannot`、
+Q-35 の `test_q35_first_frame_is_picture_and_last_fades_out`・`test_q35_sns_crop_allows_720p_but_not_540p`(`tests/test_q35_ios_parity.py`。Swift は `Milestone5Tests.testFirstFrameIsPictureNotBlack`・`RenderAndAudioTests.testCropCenter`)
+
+**iOS だけの書き出しの扱い(判断の値ではないので Python には無い)**: 切り抜けず帯になるときの帯の端のなじませ(`BandMask`、短辺 1080 で約 36 画素)、音楽なし(`AudioMix.mix(ambientLevel:)`)。
 
 ## 8. 音(`render.render` の後半)
 
@@ -207,6 +211,10 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
      **6 文字以上の文節の中**には `inner_breaks` の候補を足す(Q-28): ①です・ます・ました・でした・ません の後(後ろが か・ね・よ・け・が・し・の・で・と・な・ら なら分けない)
      ②ひらがなの前に続く「て・で」の後で、後ろがひらがなで `TE_CONT`(いるおあくきもはほみたしすさゃにながかねよやのばんてで)以外、かつ「ます・まし・ませ」でない
      ③「たり・だり」の後(後ろがひらがな) ④「と」の後に「おも」「思」 ⑤「を」の後。どれも分けた両側が 2 文字以上
+   - **字の大きさと位置(Q-35、両方で同じ値)**: 縦(高さ > 幅)は短辺の **7%**(1080×1920 で 75 画素、最小 50)、文字の下端は画面の下から高さの **23%**(SNS のアプリが画面の下に重ねる説明・ボタンに隠れない高さ)。
+     横(と正方形)は短辺の **5%**(最小 36)、下端は高さの **8%**。どちらも左右の余白は幅の 6%、縁取り 4 で幅を測る。1 行 16 文字・2 行までの決まりは同じなので、縦の 1 行に入るのは幅で決まって約 12 文字(75 画素・幅 1080 で 12 文字まで)。
+     Python: `render.subtitle_font_size(w, h)`・`render.subtitle_bottom(w, h)`(`SUB_FONT_RATIO(_PORTRAIT)`・`SUB_FONT_MIN(_PORTRAIT)`・`SUB_BOTTOM(_PORTRAIT)`、ASS の MarginV = int(高さ × 割合))。
+     Swift: `VideoRenderer.subtitleFontSize`・`VideoRenderer.portraitSubtitleRatio`・`TextRenderer.subtitleBottom`、行分けは `SubtitleLayout.forCanvas(width:fontSize:)`
    - 0.8 秒未満の表示は、同じ文の隣と 2 行に収まれば 1 つにまとめる。表示の終わりは語の終わり + 0.15 秒(最低 0.3 秒)、次の表示との空きが 0.3 秒未満なら次まで延ばす。まだ短ければ後ろ → 前の空きを使う。それでも短い表示は、隣の文の表示と合わせて 2 行以内なら同じ表示に並べる
 6. **読む速さ**(`captions.fit_reading_speed`、Q-25): 必要な長さ = max(0.8 秒, 文字数 / 8)。足りなければ ①後ろの空き ②声の 0.3 秒前まで早める ③同じ区間の次の表示を声の 0.3 秒後まで遅らせて譲ってもらう ④前の表示を早く消す、の順。区間の外には延ばさない。2 回まわす。言葉は削らない
 
@@ -214,7 +222,7 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 `test_fillers_and_leading_cue_are_removed_but_content_words_stay`、`test_bare_leading_hai_is_removed_only_before_a_new_phrase`、`test_memo_like_utterances_are_skipped`、`test_dates_and_times_become_arabic_numerals`、
 `test_words_that_only_look_like_numbers_stay`、`test_leading_eto_that_starts_a_real_word_stays`、`test_leading_eto_filler_is_still_removed`、`test_every_numeral_in_one_word_token_is_converted`、`test_idioms_and_fractions_are_not_numbers`、`test_dates_and_times_use_one_style`、`test_leading_words_with_meaning_stay`、`test_long_sentence_is_split_into_short_displays`、`test_line_break_does_not_split_toiu`、
 `test_inner_breaks_in_long_hiragana_phrases`、`test_linebreak_rules.py` の全件(`test_hiragana_words_are_not_split` は BudouX の代わりの決まった文節を入力にしているので、Swift では同じ文節を入れて同じ結果になることを確かめる。Q-33 の `test_preferred_rank`・`test_long_hiragana_sentence_breaks_at_preferred_positions`(句読点の後だけを境目にした文節 = 端末の方式でひらがなだけの文と同じ)・`test_preferred_positions_beat_odd_phrase_bounds`・`test_short_or_punctuated_text_keeps_old_behaviour` も同じ。どれも 1 行 16 文字、幅は見ない)、`test_fast_subtitle_is_extended_into_free_time`、`test_fast_subtitle_borrows_from_a_slow_neighbour`、
-`test_fast_subtitle_does_not_cross_the_cut`、`test_ac_s2_no_break_inside_numbers`、`test_ac_s5_lines_fit_screen_width`、Q-34 の `test_q34_unit_fits_ignores_stripped_trailing_period`・`test_q34_unit_fits_counts_displayed_marks`・`test_q34_split_units_period_does_not_force_an_extra_display`・`test_q34_build_events_measures_displayed_text`(幅は 1 文字 = 10 の決まった測り方)
+`test_fast_subtitle_does_not_cross_the_cut`、`test_ac_s2_no_break_inside_numbers`、`test_ac_s5_lines_fit_screen_width`、Q-34 の `test_q34_unit_fits_ignores_stripped_trailing_period`・`test_q34_unit_fits_counts_displayed_marks`・`test_q34_split_units_period_does_not_force_an_extra_display`・`test_q34_build_events_measures_displayed_text`(幅は 1 文字 = 10 の決まった測り方)、Q-35 の `test_q35_portrait_subtitles_are_larger_and_higher`・`test_q35_portrait_lines_fit_the_narrow_canvas`・`test_q35_portrait_wraps_earlier_than_landscape`・`test_q35_render_writes_portrait_subtitle_size_and_height`・`test_q35_render_keeps_landscape_subtitle_size_and_height`(Swift は `Milestone6Tests.testPortraitSubtitlesAreLarger`・`Milestone5Tests.testSNSSubtitlesSitHigherInPortrait`・`PortraitSubtitleTests`)
 
 **端末での注意**: BudouX が無い場合、Swift 版(`SubtitleLayout`)は文字の種類の切り替わり(ひらがな → 漢字・カタカナ・英数字)を文節の境目の代わりにしている。
 この代わりでは、ひらがなだけの長い並び(「おいしくてまたきたいと」)に候補がまったく無いので、**`inner_breaks` の規則は、文字の種類で作った各文節(6 文字以上)にもそのまま当てる**。

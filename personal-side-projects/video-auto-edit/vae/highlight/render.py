@@ -17,6 +17,31 @@ SUB_MIN_SEC = 0.70           # これより短い文(相づち・単語の途中
 SUB_END_TOL = 0.06           # 語の終わりが区間の終わりをこれ以内だけ越えても、その語を字幕に入れる(Q-28)。文字起こしの最後の語の
                              # 終わりは、動画の長さを少し越えることがある(SYN-2: 「た。」11.776 秒、動画 11.76 秒 →「思いまし」で切れていた)
 DEFAULT_SUB_STYLE = "clean"
+# 字幕の字の大きさと高さ(Q-35、iOS の VideoRenderer.subtitleFontSize・TextRenderer.subtitleBottom と同じ値)。
+# 横は短辺の 5%(最小 36)、下端は高さの 8%。縦は短辺の 7%(1080×1920 で 75 画素、最小 50)、下端は高さの 23%:
+# 縦の動画は手に持った画面いっぱいに見るので 5%(54 画素)では小さく、SNS のアプリは画面の下に説明・ボタンを重ねる
+# (2026-12-23・24、実機の前の画面のレビュー)。1 行 16 文字・2 行までと左右の余白(幅の 6%)は同じなので、縦の 1 行は約 12 文字
+SUB_FONT_RATIO, SUB_FONT_MIN = 0.05, 36
+SUB_FONT_RATIO_PORTRAIT, SUB_FONT_MIN_PORTRAIT = 0.07, 50
+SUB_BOTTOM, SUB_BOTTOM_PORTRAIT = 0.08, 0.23
+SUB_MARGIN_LR = 0.06
+# 最初・最後のフェード(秒)。Q-35: 最初は黒からフェードインせず、最初のコマから絵にする(写真のサムネイル・共有のプレビューが
+# 黒くならないように。iOS と同じ)。最後のフェードアウトは残す
+FIRST_FADE_IN_SEC = 0.0
+LAST_FADE_OUT_SEC = 1.2
+
+
+def subtitle_font_size(w, h):
+    """字幕の字の大きさ(画素)。縦(高さ > 幅)は短辺の 7%(最小 50)、それ以外は 5%(最小 36)"""
+    short = min(w, h)
+    if h > w:
+        return max(SUB_FONT_MIN_PORTRAIT, int(short * SUB_FONT_RATIO_PORTRAIT))
+    return max(SUB_FONT_MIN, int(short * SUB_FONT_RATIO))
+
+
+def subtitle_bottom(w, h):
+    """字幕の文字の下端の、画面の下からの高さ(高さに対する割合)"""
+    return SUB_BOTTOM_PORTRAIT if h > w else SUB_BOTTOM
 
 
 def dedupe_repeats(words, min_chars=3):
@@ -218,7 +243,8 @@ def ken_burns_filter(w, h, n, zoom=KB_ZOOM):
 
 # 縦の書き出しに横の素材を置くとき(SNS)、切り抜いて全面にするかどうか。切り抜くと元の幅の 3 割ほどしか残らないので、
 # 拡大しすぎてぼやける素材(720p など)と、人が左右に離れて収まらない場面は、これまでどおり全体を見せて余白をぼかす
-CROP_MAX_UPSCALE = 2.0       # 元の画素を何倍まで拡大してよいか(1080p を縦 1920 にすると 1.78 倍、720p は 2.67 倍)
+CROP_MAX_UPSCALE = 2.7       # 元の画素を何倍まで拡大してよいか(1080p を縦 1920 にすると 1.78 倍、720p は 2.67 倍、540p は 3.56 倍)。
+                             # Q-35: 2.0 → 2.7(iOS の RenderPlanner.cropMaxUpscale と同じ)。720p の横の動画も縦いっぱいにする
 CROP_SAMPLES = 5             # 顔を探すコマの数(区間に均等に)
 
 
@@ -419,8 +445,8 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
         s["ken_burns"] = wants_ken_burns(seg_fr[i], s["dur"])
         s["dissolve_out"] = xf[i]
         s["crop_x"] = crop_center(by[s["clip"]], s, w, h) if st.get("fill") == "crop" else None
-        _segment(by[s["clip"]]["path"], s, w, h, p, fade_in=0.6 if i == 0 else 0.0,
-                 fade_out=1.2 if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"], ken_burns=s["ken_burns"],
+        _segment(by[s["clip"]]["path"], s, w, h, p, fade_in=FIRST_FADE_IN_SEC if i == 0 else 0.0,
+                 fade_out=LAST_FADE_OUT_SEC if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"], ken_burns=s["ken_burns"],
                  tail=xd if xf[i] else 0.0, crop_x=s["crop_x"])
         parts.append(p)
         timeline.append((t, t + s["dur"]))
@@ -485,7 +511,7 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     sub_dropped, sub_skipped, sub_fast = 0, [], 0
     if subtitles_on:
         evs = []
-        st_fs = max(36, int(min(w, h) * 0.05))
+        st_fs = subtitle_font_size(w, h)
         for (a, b), s in zip(timeline, segs):                  # 出力の区間ごとに作り、区間をまたいで字幕を出さない
             groups, dr = confident_words(by[s["clip"]], s["start"], s["end"])
             sub_dropped += dr
@@ -497,7 +523,7 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
                     continue
                 kept = captions.arabic_numerals(kept)          # 日付・時刻・数量は算用数字(「2026年11月1日」)
                 words = [dict(wd, s=wd["s"] - s["start"] + a, e=min(wd["e"] - s["start"] + a, b)) for wd in kept]
-                for e in subtitles.build_events(words, lambda x: x, w, st_fs, 4, int(w * 0.06), font_path=fpath,
+                for e in subtitles.build_events(words, lambda x: x, w, st_fs, 4, int(w * SUB_MARGIN_LR), font_path=fpath,
                                                 max_line_chars=captions.LINE_CHARS) if words else []:
                     e["e"] = min(e["e"], b)
                     e["seg"], e["voice_s"] = (a, b), e.get("src_s", e["s"])
@@ -512,7 +538,7 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
             ass = os.path.join(work, "subs.ass")
             with open(ass, "w", encoding="utf-8") as f:
                 f.write(subtitles.to_ass([dict(s=e["s"], e=e["e"], lines=e["lines"]) for e in evs], w, h, st_fs, 4,
-                                         int(w * 0.06), int(h * 0.08), style=subtitle_style))
+                                         int(w * SUB_MARGIN_LR), int(h * subtitle_bottom(w, h)), style=subtitle_style))
     # 冒頭のタイトル(撮影日だけ。スタイルごとの見た目。撮影日がわからなければ出さない)
     tt = titles.plan_title(clips, segs, edl.get("style")) if title_on else None
     tass, tspan = titles.write(tt, w, h, total, work) if tt else (None, None)
