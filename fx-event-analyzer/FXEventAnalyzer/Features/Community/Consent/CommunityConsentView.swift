@@ -107,8 +107,8 @@ struct CommunityConsentView: View {
                     title: flow.isReconsent ? CommunityPostFlowText.agreeReconsent.text : CommunityPostFlowText.agree.text,
                     isLoading: flow.isWorking,
                     isEnabled: isChecked,
-                    labelPx: 30,
-                    accessibilityId: "community.consent.agree"
+                    accessibilityId: "community.consent.agree",
+                    labelPx: 30
                 ) {
                     Task { await flow.agree() }
                 }
