@@ -167,3 +167,4 @@ for Phase 1.
   or Supabase project is shared with them.
 - Not React Native, Expo, Flutter, or Kotlin Multiplatform — SwiftUI native
   only, per HQ decision.
+<!-- ci retrigger 2026-12-24 -->
