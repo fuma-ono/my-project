@@ -159,10 +159,59 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [analyzing], timeout: 300), .completed, "「動画を見ています」にならない")
     }
 
-    /// できあがりが出るまで待つ(書き出しの短辺 1080 では CI のシミュレーターで数分かかる)
+    /// 「1本にまとめる」を押し、処理中の画面(またはできあがり)が出たのを確かめる。60 秒で出なければ、ボタンが押せる状態のまま
+    /// 残っていれば押した操作が届かなかったとして押し直す(3 回まで)。押すのはそのときのボタンの位置(押す瞬間に作り直されていても止まらない)
+    @MainActor
+    private func startEditing(_ app: XCUIApplication) {
+        let start = app.buttons["startEdit"]
+        let status = app.staticTexts["workStatus"]
+        let result = app.navigationBars["できあがり"]
+        for attempt in 1...3 {
+            guard let s = peek(start), s.isEnabled, !s.frame.isEmpty else {
+                print("VAE-HOOK start \(attempt): 1本にまとめるが押せる状態で無い")
+                break
+            }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: s.frame.midX, dy: s.frame.midY))
+                .tap()
+            let end = Date().addingTimeInterval(60)
+            var began = false
+            repeat {
+                if peek(status) != nil || peek(result) != nil { began = true; break }
+                usleep(500_000)
+            } while Date() < end
+            print("VAE-HOOK start tap \(attempt) began=\(began)")
+            if began { return }
+        }
+        snap("FAIL_start_\(name.replacingOccurrences(of: " ", with: "_").prefix(30))")
+        dumpTree(app, "start")
+        XCTFail("1本にまとめるを押しても処理中の画面が出ない")
+    }
+
+    /// できあがりが出るまで待つ(書き出しの短辺 1080 では CI のシミュレーターで数分かかる)。待つ間、1 分ごとに処理中の文をログに出し、
+    /// 出なければその時の画面を撮り、画面の要素の木をログに出してから失敗にする(どこで止まったかが CI のログでわかるように)
     @MainActor
     private func waitForResult(_ app: XCUIApplication, title: String = "できあがり") {
-        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 1800), "できあがり(\(title))が出ない")
+        let bar = app.navigationBars[title]
+        let status = app.staticTexts["workStatus"]
+        let started = Date()
+        let end = started.addingTimeInterval(1800)
+        var nextLog = started.addingTimeInterval(60)
+        while peek(bar) == nil && Date() < end {
+            _ = bar.waitForExistence(timeout: 5)
+            if Date() >= nextLog {
+                nextLog = Date().addingTimeInterval(60)
+                let label = peek(status)?.label ?? "(処理中の画面が無い)"
+                print("VAE-HOOK wait \(title) \(Int(Date().timeIntervalSince(started)))s: \(label)")
+            }
+        }
+        if peek(bar) == nil {
+            snap("FAIL_result_\(name.replacingOccurrences(of: " ", with: "_").prefix(30))")
+            dumpTree(app, "result")
+            XCTFail("できあがり(\(title))が出ない")
+            return
+        }
+        print("VAE-HOOK result \(title) after \(Int(Date().timeIntervalSince(started)))s")
         XCTAssertTrue(app.descendants(matching: .any)["resultVideo"].waitForExistence(timeout: 30))
         sleep(4)                                                // 再生が始まり、処理中の画面が閉じきるのを待つ
     }
@@ -198,7 +247,7 @@ final class ScreenshotTests: XCTestCase {
             snap("03_prepare_details")
         }
 
-        app.buttons["startEdit"].tap()
+        startEditing(app)
         waitForWorking(app)
         sleep(2)
         snap("04_working")
@@ -309,7 +358,7 @@ final class ScreenshotTests: XCTestCase {
         snap("01_home_dark")
         openSamples(app)
         snap("02_prepare_dark")
-        app.buttons["startEdit"].tap()
+        startEditing(app)
         waitForResult(app)
         snap("05_result_dark")
     }
@@ -324,7 +373,7 @@ final class ScreenshotTests: XCTestCase {
         snap("01_home_ax")
         openSamples(app)
         snap("02_prepare_ax")
-        app.buttons["startEdit"].tap()
+        startEditing(app)
         waitForResult(app)
         snap("05_result_ax")
         app.swipeUp()
@@ -343,7 +392,7 @@ final class ScreenshotTests: XCTestCase {
         snap("01_home_portrait")
         openSamples(app)
         snap("02_prepare_portrait")
-        app.buttons["startEdit"].tap()
+        startEditing(app)
         waitForResult(app)
         snap("05_result_portrait")
         XCUIDevice.shared.orientation = .landscapeLeft
