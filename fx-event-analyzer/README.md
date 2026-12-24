@@ -168,3 +168,4 @@ for Phase 1.
 - Not React Native, Expo, Flutter, or Kotlin Multiplatform — SwiftUI native
   only, per HQ decision.
 <!-- ci retrigger 2026-12-24 -->
+<!-- ci retrigger 2 -->
