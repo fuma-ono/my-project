@@ -60,6 +60,42 @@ final class ScreenshotTests: XCTestCase {
         sleep(2)                                                // サムネイルが出るのを待つ
     }
 
+    /// 「写真に保存」→「保存しました」。押した操作がアプリに届いたかを、保存の段階の記録(Debug のアプリが
+    /// ボタンの読み上げの値に出す「tap@0.00>start@0.00>auth=3@0.01>done@2.40」)で確かめ、届いていなければ押し直す(3 回まで)。
+    /// 届いた後は、写真の許可の画面が出れば許可しながら 120 秒まで待つ。記録はログ(VAE-HOOK save)に出す
+    @MainActor
+    private func saveToPhotos(_ app: XCUIApplication) {
+        let save = app.buttons["saveButton"]
+        let saved = app.descendants(matching: .any)["savedLabel"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "写真に保存のボタンが無い")
+        func trace() -> String {
+            let element = saved.exists ? saved : save
+            return element.exists ? (element.value as? String ?? "?") : "(ボタンが無い)"
+        }
+        print("VAE-HOOK save before: \(trace())")
+        for attempt in 1...3 {
+            if saved.exists { break }
+            XCTAssertTrue(save.isHittable, "写真に保存のボタンを押せない")
+            save.tap()
+            // 押した操作がアプリに届くと、記録が「tap@」から始まる(届く前は「idle」)
+            var reached = false
+            let end = Date().addingTimeInterval(5)
+            repeat {
+                if saved.exists || trace().hasPrefix("tap") { reached = true; break }
+                usleep(250_000)
+            } while Date() < end
+            print("VAE-HOOK save tap \(attempt) reached=\(reached): \(trace())")
+            if reached { break }
+        }
+        let deadline = Date().addingTimeInterval(120)
+        while !saved.exists && Date() < deadline {
+            allowSystemAlert(timeout: 0)
+            _ = saved.waitForExistence(timeout: 2)
+        }
+        print("VAE-HOOK save end: \(trace())")
+        require(saved, timeout: 1, "保存しましたにならない(保存の記録: \(trace()))")
+    }
+
     /// 処理中の画面が出て、動画を見ている段階になるまで待つ
     @MainActor
     private func waitForWorking(_ app: XCUIApplication) {
@@ -117,11 +153,7 @@ final class ScreenshotTests: XCTestCase {
         snap("05_result_vlog")
 
         // 写真に保存 → 保存しました
-        let save = app.buttons["saveButton"]
-        XCTAssertTrue(save.waitForExistence(timeout: 10), "写真に保存のボタンが無い")
-        save.tap()
-        allowSystemAlert(timeout: 5)
-        require(app.descendants(matching: .any)["savedLabel"], timeout: 30, "保存しましたにならない")
+        saveToPhotos(app)
         sleep(1)
         snap("06_saved")
 

@@ -39,9 +39,18 @@ struct PickedMovie: Transferable {
 
 /// 写真への保存(追加のみの許可)
 enum PhotoSaver {
-    static func save(videoAt url: URL) async throws {
+    /// 追加のみの許可を確かめる(まだ決めていなければ、ここで許可を求める)。許可が無ければ投げる
+    static func authorize() async throws -> PHAuthorizationStatus {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { throw VAEError.photoAccessDenied }
+        return status
+    }
+
+    /// 動画を写真に足す。ファイルが無い・写真が受け付けないときは投げる(黙って終わらない)
+    static func add(videoAt url: URL) async throws {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw VAEError.saveFailed("動画のファイルが見つかりません")
+        }
         do {
             try await PHPhotoLibrary.shared().performChanges {
                 _ = PHAssetCreationRequest.creationRequestForAssetFromVideo(atFileURL: url)
@@ -49,5 +58,10 @@ enum PhotoSaver {
         } catch {
             throw VAEError.saveFailed(error.localizedDescription)
         }
+    }
+
+    static func save(videoAt url: URL) async throws {
+        _ = try await authorize()
+        try await add(videoAt: url)
     }
 }

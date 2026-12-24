@@ -44,7 +44,6 @@ struct ResultScreen: View {
     /// シートを閉じた後に行う書き出し直し(シートが閉じきってから処理中の画面を出す)
     @State private var pending: (() -> Void)?
     @State private var confirmDone = false
-    @State private var saving = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -220,23 +219,31 @@ struct ResultScreen: View {
             .accessibilityRemoveTraits(.isButton)
             .accessibilityAddTraits(.isStaticText)
             .accessibilityIdentifier("savedLabel")
+            .saveTraceForScreenshots(model)
         } else {
+            // 保存の途中は「保存しています」と出して押せなくする(状態はモデルが持つ。画面が作り直されても消えない)
+            let saving = model.isSaving(r.id)
             Button {
-                saving = true
-                Task {
-                    await model.save(id)
-                    saving = false
-                }
+                model.saveToPhotos(r.id)
             } label: {
-                Label("写真に保存", systemImage: "square.and.arrow.down")
-                    .font(.headline)
-                    .foregroundStyle(saving ? Color.secondary : Color.onAccent)
-                    .frame(maxWidth: .infinity, minHeight: 34)
+                Label {
+                    Text(saving ? "保存しています" : "写真に保存")
+                } icon: {
+                    if saving {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "square.and.arrow.down")
+                    }
+                }
+                .font(.headline)
+                .foregroundStyle(saving ? Color.secondary : Color.onAccent)
+                .frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .disabled(saving)
             .accessibilityIdentifier("saveButton")
+            .saveTraceForScreenshots(model)
         }
     }
 
@@ -553,5 +560,22 @@ struct MusicSheet: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(on == musicOn ? [.isSelected] : [])
         .accessibilityIdentifier(on ? "musicAuto" : "musicOff")
+    }
+}
+
+private extension View {
+    /// 画面の確認用(Debug のビルドで UI テストから起動したときだけ): 保存の段階の記録を読み上げの値に出す。
+    /// UI テストが「保存しました」を待ちきれなかったときに、押した操作がアプリに届いたか・どこで止まったかをログに出すため
+    @ViewBuilder
+    func saveTraceForScreenshots(_ model: EditorModel) -> some View {
+        #if DEBUG
+        if ScreenshotHooks.enabled {
+            accessibilityValue(model.saveTrace)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }

@@ -397,6 +397,11 @@ final class EditorModel: ObservableObject {
         let ids = results.filter { !$0.savedToPhotos && !$0.fromSample }.map { $0.id }
         Task {
             for id in ids {
+                if isSaving(id) {                                       // 「写真に保存」で保存の途中なら、終わるのを待つ
+                    while isSaving(id) { try? await Task.sleep(for: .milliseconds(200)) }
+                    if result(id)?.savedToPhotos == true { continue }
+                    return                                              // 保存できなかった(知らせは出ている)
+                }
                 guard await save(id) else { return }                   // 保存できなければ、知らせを出してできあがりの画面に残る
             }
             finish()
@@ -780,25 +785,80 @@ final class EditorModel: ObservableObject {
 
     // MARK: - 保存
 
-    /// 写真に保存する。できなければ知らせを出して false
+    /// 写真に保存している最中のできあがり。画面の @State ではなくここに持つ(画面が作り直されても「保存しています」のまま。
+    /// 前は画面の @State だったので、保存の途中で画面が作り直されると、ボタンが「写真に保存」に戻り、何も起きていないように見えた)
+    @Published private(set) var savingIDs: Set<UUID> = []
+    func isSaving(_ id: UUID) -> Bool { savingIDs.contains(id) }
+    /// 保存がこの時間より長くかかったら、待っていることを知らせる(写真の処理が遅い・止まっているときに、黙って待たせない)
+    var slowSaveNotice: Duration = .seconds(20)
+    static let slowSaveMessage = "写真への保存に時間がかかっています。終わるまでアプリを開いたままにしてください"
+
+    #if DEBUG
+    /// 画面の確認用: 保存の段階の記録(「写真に保存」ボタンの読み上げの値に出し、UI テストが失敗したときにログに出す)
+    @Published private(set) var saveTrace = "idle"
+    private var saveTraceStart = Date()
+    private func traceSave(_ step: String, reset: Bool = false) {
+        if reset { saveTraceStart = Date(); saveTrace = "" }
+        let t = String(format: "%.2f", Date().timeIntervalSince(saveTraceStart))
+        saveTrace += (saveTrace.isEmpty ? "" : ">") + "\(step)@\(t)"
+    }
+    #else
+    private func traceSave(_ step: String, reset: Bool = false) {}
+    #endif
+
+    /// 写真に保存する。できなければ知らせを出して false(どの失敗でも知らせを出す。黙って終わらない)
     @discardableResult
     func save(_ id: UUID) async -> Bool {
-        guard let r = result(id) else { return false }
+        guard !savingIDs.contains(id) else { return false }         // 保存の途中(二度押し)
+        guard let r = result(id) else {
+            traceSave("no-result")
+            resultMessage = VAEError.saveFailed("動画が見つかりません").localizedDescription
+            return false
+        }
+        // 書き出したファイルが無い(消えた)ときは、許可を求める前に知らせる
+        guard FileManager.default.fileExists(atPath: r.outputURL.path) else {
+            traceSave("no-file")
+            resultMessage = VAEError.saveFailed("動画のファイルが見つかりません").localizedDescription
+            return false
+        }
+        savingIDs.insert(id)
+        defer { savingIDs.remove(id) }
+        traceSave("start")
+        let notice = slowSaveNotice
+        let slow = Task { [weak self] in
+            try? await Task.sleep(for: notice)
+            guard !Task.isCancelled, let self, self.savingIDs.contains(id) else { return }
+            self.traceSave("slow")
+            self.resultMessage = Self.slowSaveMessage
+        }
+        defer { slow.cancel() }
         do {
-            try await PhotoSaver.save(videoAt: r.outputURL)
+            let status = try await PhotoSaver.authorize()
+            traceSave("auth=\(status.rawValue)")
+            try await PhotoSaver.add(videoAt: r.outputURL)
+            traceSave("done")
             if let i = index(id) { results[i].savedToPhotos = true }
             resultMessage = nil
             return true
         } catch {
-            resultMessage = (error as? VAEError)?.localizedDescription ?? error.localizedDescription
+            let message = (error as? VAEError)?.localizedDescription ?? VAEError.saveFailed(error.localizedDescription).localizedDescription
+            traceSave("failed:\(message)")
+            resultMessage = message
             return false
         }
+    }
+
+    /// できあがりを写真に保存する(「写真に保存」のボタン)。保存の途中なら何もしない
+    func saveToPhotos(_ id: UUID) {
+        guard !savingIDs.contains(id) else { traceSave("tap-while-saving"); return }
+        traceSave("tap", reset: true)
+        Task { await save(id) }
     }
 
     /// 今見ているできあがりを写真に保存する
     func saveToPhotos() {
         guard let id = current?.id else { return }
-        Task { await save(id) }
+        saveToPhotos(id)
     }
 }
 

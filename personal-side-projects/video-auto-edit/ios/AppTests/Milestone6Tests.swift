@@ -74,4 +74,42 @@ final class Milestone6Tests: XCTestCase {
         XCTAssertTrue(tall.fits("このあと駅のほうも"))
         XCTAssertFalse(tall.fits("ここのケーキがすごくおいしいので"))
     }
+
+    // MARK: - 写真への保存は黙って終わらない(2026-12-24、スクリーンショットの CI で「保存しました」が出なかった件)
+
+    /// 無いできあがりを保存しようとしたら、知らせを出す(前は何も出さずに終わっていた)
+    @MainActor
+    func testSavingAMissingResultShowsAMessage() async {
+        let m = EditorModel()
+        let ok = await m.save(UUID())
+        XCTAssertFalse(ok)
+        XCTAssertEqual(m.resultMessage, VAEError.saveFailed("動画が見つかりません").localizedDescription)
+        XCTAssertTrue(m.savingIDs.isEmpty)
+    }
+
+    /// 書き出したファイルが消えていたら、写真の許可を求める前に知らせを出し、「保存しています」のままにしない
+    @MainActor
+    func testSavingWhenTheFileIsGoneShowsAMessage() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vae-m6-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let out = try await Milestone5Tests.makeVlog(in: dir, audio: false)
+        let m = EditorModel()
+        let id = m.present(out)
+        try FileManager.default.removeItem(at: out.videoURL)
+        let ok = await m.save(id)
+        XCTAssertFalse(ok)
+        XCTAssertEqual(m.resultMessage, VAEError.saveFailed("動画のファイルが見つかりません").localizedDescription)
+        XCTAssertFalse(m.isSaving(id))
+        XCTAssertFalse(m.result(id)?.savedToPhotos ?? true)
+        XCTAssertTrue(m.resultMessage?.hasPrefix("写真に保存できませんでした") ?? false)
+        m.reset()
+    }
+
+    /// 保存の文言(長くかかるときの知らせ)も、数字・英字と日本語の間に半角スペースを入れない
+    @MainActor
+    func testSlowSaveMessageCopy() {
+        XCTAssertFalse(EditorModel.slowSaveMessage.contains(" "))
+        XCTAssertTrue(EditorModel.slowSaveMessage.contains("時間がかかっています"))
+    }
 }
