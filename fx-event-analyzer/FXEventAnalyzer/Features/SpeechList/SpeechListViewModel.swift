@@ -4,6 +4,13 @@ import Foundation
 /// `GET /api/v1/speeches`(api-design.md §14.4)の応答。1件の形は`GET /speeches/{id}`と同じ。
 struct SpeechListResponse: Decodable, Equatable {
     let data: [SpeechDetailResponse]
+    /// 取り込みの鮮度(`data_as_of`、api-design v1.51。追加フィールド)。キーなし・古いBackendはnil(= 「最終更新」を出さない)。
+    var dataAsOf: MarketDataAsOf? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case data
+        case dataAsOf = "data_as_of"
+    }
 }
 
 enum SpeechListState: Equatable {
@@ -46,6 +53,8 @@ final class SpeechListViewModel: ObservableObject {
     /// HQ指示(2026-10-14)「重要度順をつけて」。重要度順でも「これから／発言済み」の見出しは分けたまま、
     /// それぞれの中を重要度の高い順にする。
     @Published var sortOrder: ListSortOrder = .date
+    /// `GET /speeches`の`data_as_of`(取り込みの鮮度。api-design v1.51)。まだ取得していない・古いBackendはnil。
+    @Published private(set) var dataAsOf: MarketDataAsOf?
 
     private let apiClient: APIClient
 
@@ -138,6 +147,7 @@ final class SpeechListViewModel: ObservableObject {
         let endpoint = Endpoint(path: "speeches", queryItems: [URLQueryItem(name: "limit", value: "100")])
         do {
             let response: SpeechListResponse = try await apiClient.send(endpoint)
+            dataAsOf = response.dataAsOf
             state = .loaded(response.data)
         } catch let error as APIError where error.isNotConfigured {
             state = .backendNotConfigured

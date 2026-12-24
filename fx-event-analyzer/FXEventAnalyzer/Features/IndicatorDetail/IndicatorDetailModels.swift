@@ -8,11 +8,14 @@ struct IndicatorDetailResponse: Decodable {
     /// (`EventDetailEvent.attribution`と違い、イベントではなく指標そのものの
     /// 出典のため)。Eurostatの指標だけ付く。古いBackendではnil。
     var attribution: Attribution? = nil
+    /// 取り込みの鮮度(`data_as_of`、api-design v1.51。追加フィールド)。キーなし・古いBackendはnil(= 「最終更新」を出さない)。
+    var dataAsOf: MarketDataAsOf? = nil
 
     enum CodingKeys: String, CodingKey {
         case indicator
         case relatedFxPairs = "related_fx_pairs"
         case attribution
+        case dataAsOf = "data_as_of"
     }
 }
 
@@ -76,11 +79,14 @@ struct IndicatorEventsListResponse: Decodable {
     let meta: PaginationMeta
     /// 無料プランの過去の発表の上限(api-design v1.33 §13.3)。古いBackendではnil。
     var pastReleaseLimit: PastReleaseLimit? = nil
+    /// 取り込みの鮮度(`data_as_of`、api-design v1.51。追加フィールド)。キーなし・古いBackendはnil(= 「最終更新」を出さない)。
+    var dataAsOf: MarketDataAsOf? = nil
 
     enum CodingKeys: String, CodingKey {
         case data
         case meta
         case pastReleaseLimit = "past_release_limit"
+        case dataAsOf = "data_as_of"
     }
 }
 

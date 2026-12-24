@@ -76,6 +76,7 @@ struct EventDetailView: View {
 
                 // HQ指示(2026-10-09)の参考画像で作り直した本体(EventDetailCards)。
                 ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
                     EventDetailCards(
                         response: response, nextReleaseState: viewModel.nextReleaseState,
                         onLockedTap: {
@@ -88,6 +89,14 @@ struct EventDetailView: View {
                     )
                         .padding(.vertical, 6)
                         .frame(width: V5P.W)
+                    // 取り込みの鮮度(api-design v1.51)。カードの下に小さく。サーバーが返さないときは何も出さない。
+                    DataFreshnessLine(
+                        freshness: MarketAnalysisFormat.freshness(
+                            response.dataAsOf, now: Date(), timeZone: AppPreferences.shared.timeZone),
+                        idPrefix: "eventDetail")
+                        .frame(width: 214, alignment: .trailing)
+                        .padding(.bottom, 4)
+                    }
                 }
                 .frame(width: V5P.W, height: 398)
                 .position(x: V5P.W / 2, y: 54 + 398 / 2)

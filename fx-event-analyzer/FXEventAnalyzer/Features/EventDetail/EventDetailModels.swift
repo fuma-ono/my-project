@@ -12,8 +12,11 @@ struct EventDetailResponse: Decodable, Equatable {
     let availableTimeframes: [String]
     /// 主要通貨ペアの1分・5分・15分の値動き(api-design v1.17、SCR-007の表)。古いBackendではnil。
     var majorFxReactions: [EventMajorFxReaction]? = nil
+    /// 取り込みの鮮度(`data_as_of`、api-design v1.51。追加フィールド)。キーなし・古いBackendはnil(= 「最終更新」を出さない)。
+    var dataAsOf: MarketDataAsOf? = nil
 
     enum CodingKeys: String, CodingKey {
+        case dataAsOf = "data_as_of"
         case majorFxReactions = "major_fx_reactions"
         case event
         case snapshot

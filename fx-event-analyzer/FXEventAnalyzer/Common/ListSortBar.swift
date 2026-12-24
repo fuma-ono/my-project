@@ -40,11 +40,16 @@ extension Importance {
 struct ListSortBar: View {
     let countText: String
     @Binding var order: ListSortOrder
+    /// 取り込みの最終更新(api-design v1.51)。nilなら何も出さない(従来の見た目のまま)。
+    var freshness: MarketAnalysisFormat.Freshness? = nil
+    var freshnessIdPrefix: String = "list"
 
     var body: some View {
         HStack {
             NotoText.text(countText, size: 8)
                 .foregroundStyle(SettingsCardStyle.subtitleColor)
+            DataFreshnessLine(freshness: freshness, idPrefix: freshnessIdPrefix)
+                .padding(.leading, 4)
             Spacer()
             Menu {
                 ForEach(ListSortOrder.allCases) { option in

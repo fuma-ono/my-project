@@ -67,6 +67,7 @@ struct IndicatorDetailView: View {
                 // HQ指示(2026-10-09)の参考画像: 1枚のカードに、名前(日本語・英語)と
                 // 国・通貨・重要度、概要、注目される理由、項目の表、過去の発表日を並べる。
                 ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
                     IndicatorDetailCard(
                         indicator: indicator,
                         nextScheduledEvent: nextScheduledEvent,
@@ -86,6 +87,14 @@ struct IndicatorDetailView: View {
                     )
                     .padding(.vertical, 6)
                     .frame(width: V5P.W)
+                    // 取り込みの鮮度(api-design v1.51)。カードの下に小さく。サーバーが返さないときは何も出さない。
+                    DataFreshnessLine(
+                        freshness: MarketAnalysisFormat.freshness(
+                            viewModel.dataAsOf, now: Date(), timeZone: AppPreferences.shared.timeZone),
+                        idPrefix: "indicatorDetail")
+                        .frame(width: 214, alignment: .trailing)
+                        .padding(.bottom, 4)
+                    }
                 }
                 .frame(width: V5P.W, height: 398)
                 .position(x: V5P.W / 2, y: 54 + 398 / 2)

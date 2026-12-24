@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { createRouteDataAsOf } from './eventDataAsOf.js';
 import { searchCurrencies } from '../domain/currencies.js';
 import { searchEventsByIndicator, searchFxPairs, searchIndicators } from '../repositories/searchRepository.js';
 import { searchQuerySchema } from '../schemas/search.js';
@@ -7,6 +8,7 @@ import { parsePagination } from '../utils/pagination.js';
 /** GET /search — api-design.md §23. MVP is partial match only (pg_trgm +
  * GIN, db-design.md §12); Full Text Search is out of scope. */
 export function registerSearchRoutes(app: FastifyInstance): void {
+  const readDataAsOf = createRouteDataAsOf(app);
   app.get('/search', async (request) => {
     const query = searchQuerySchema.parse(request.query);
     const { limit } = parsePagination(query);
@@ -31,6 +33,6 @@ export function registerSearchRoutes(app: FastifyInstance): void {
       results.currencies = searchCurrencies(query.q);
     }
 
-    return { q: query.q, type: query.type, ...results };
+    return { q: query.q, type: query.type, data_as_of: await readDataAsOf(), ...results };
   });
 }

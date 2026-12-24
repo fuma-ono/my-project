@@ -29,8 +29,15 @@ struct IndicatorReleasesView: View {
             case .loaded(let events):
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 6) {
-                        NotoText.text(viewModel.indicatorName, size: 9).foregroundStyle(SettingsListLayout.sectionTitleColor)
-                            .padding(.horizontal, 4)
+                        HStack(alignment: .center, spacing: 6) {
+                            NotoText.text(viewModel.indicatorName, size: 9).foregroundStyle(SettingsListLayout.sectionTitleColor)
+                            Spacer(minLength: 0)
+                            DataFreshnessLine(
+                                freshness: MarketAnalysisFormat.freshness(
+                                    viewModel.dataAsOf, now: Date(), timeZone: AppPreferences.shared.timeZone),
+                                idPrefix: "indicatorReleases")
+                        }
+                        .padding(.horizontal, 4)
                         list(events)
                     }
                     .frame(width: 214)
@@ -187,6 +194,8 @@ final class IndicatorReleasesViewModel: ObservableObject {
     }
 
     @Published private(set) var state: State = .loading
+    /// `GET /indicators/{id}/events`の`data_as_of`(api-design v1.51)。古いBackendはnil。
+    @Published private(set) var dataAsOf: MarketDataAsOf?
     let indicatorName: String
     private let apiClient: APIClient
     private let indicatorId: String
@@ -207,6 +216,7 @@ final class IndicatorReleasesViewModel: ObservableObject {
                     URLQueryItem(name: "limit", value: "20"),
                 ]
             ))
+            dataAsOf = response.dataAsOf
             state = .loaded(response.data.sorted { $0.releaseDatetime > $1.releaseDatetime })
         } catch let error as APIError where error.isNotConfigured {
             state = .backendNotConfigured

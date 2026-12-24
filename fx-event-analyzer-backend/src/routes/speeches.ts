@@ -1,5 +1,6 @@
 import { attributionForOrganization } from '../domain/attribution.js';
 import type { FastifyInstance } from 'fastify';
+import { createRouteDataAsOf } from './eventDataAsOf.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ApiError } from '../errors/ApiError.js';
 import { requireEntitlement, FEATURE_CODES, listActiveFeatureCodes } from '../authorization/entitlements.js';
@@ -84,6 +85,7 @@ async function requireSpeech(supabase: SupabaseClient, rawParams: unknown): Prom
  * (v1.28, §14.8〜§14.10) is computed on the fly from fx_prices
  * (src/domain/speechReactions.ts) — there is no speech reaction table. */
 export function registerSpeechRoutes(app: FastifyInstance): void {
+  const readDataAsOf = createRouteDataAsOf(app);
   app.get('/speeches', async (request) =>
     withTiming('GET /speeches', async () => {
       await requireEntitlement(app.supabase, request.user!.id, FEATURE_CODES.VIEW_BASIC_EVENT);
@@ -108,6 +110,7 @@ export function registerSpeechRoutes(app: FastifyInstance): void {
           withResolvedSpeakerPhoto(applySpeechTextPolicy(row, app.env.SPEECH_TEXT_EXPOSED), baseUrl),
         ),
         meta: buildMeta(pagination.page, pagination.limit, total),
+        data_as_of: await readDataAsOf(),
       };
     }),
   );

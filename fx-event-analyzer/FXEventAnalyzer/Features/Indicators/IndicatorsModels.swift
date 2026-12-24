@@ -81,4 +81,12 @@ struct IndicatorSummary: Decodable, Identifiable, Equatable {
 struct IndicatorsListResponse: Decodable {
     let data: [IndicatorSummary]
     let meta: PaginationMeta
+    /// 取り込みの鮮度(`data_as_of`、api-design v1.51。追加フィールド)。キーなし・古いBackendはnil(= 「最終更新」を出さない)。
+    var dataAsOf: MarketDataAsOf? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case data
+        case meta
+        case dataAsOf = "data_as_of"
+    }
 }

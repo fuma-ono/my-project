@@ -45,6 +45,8 @@ final class IndicatorsViewModel: ObservableObject {
     @Published var timeBandFilter: TimeBand?
     /// HQ指示(2026-10-14)「重要度順をつけて」。既定は日付順(次回発表の近い順)。
     @Published var sortOrder: ListSortOrder = .date
+    /// `GET /indicators`の`data_as_of`(取り込みの鮮度。api-design v1.51)。まだ取得していない・古いBackendはnil。
+    @Published private(set) var dataAsOf: MarketDataAsOf?
 
     private let apiClient: APIClient
     private let calendar: Calendar
@@ -145,6 +147,7 @@ final class IndicatorsViewModel: ObservableObject {
         ])
         do {
             let response: IndicatorsListResponse = try await apiClient.send(endpoint)
+            dataAsOf = response.dataAsOf
             state = .loaded(response.data)
         } catch let error as APIError where error.isNotConfigured {
             state = .backendNotConfigured

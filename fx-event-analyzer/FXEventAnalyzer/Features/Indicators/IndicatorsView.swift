@@ -41,7 +41,11 @@ struct IndicatorsView: View {
                     if StrategyAnalysisEntryPolicy.isHubEntryVisible { analysisEntry }
                     HelpSearchField(text: $viewModel.searchText, placeholder: "指標名・国・通貨ペアで検索")
                     filterBar
-                    ListSortBar(countText: "\(viewModel.filtered.count)件", order: $viewModel.sortOrder)
+                    ListSortBar(
+                        countText: "\(viewModel.filtered.count)件", order: $viewModel.sortOrder,
+                        freshness: MarketAnalysisFormat.freshness(
+                            viewModel.dataAsOf, now: Date(), timeZone: AppPreferences.shared.timeZone),
+                        freshnessIdPrefix: "indicators")
                     list
                 }
                 .frame(width: 214)

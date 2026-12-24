@@ -1,10 +1,12 @@
 import type { FastifyInstance } from 'fastify';
+import { createRouteDataAsOf } from './eventDataAsOf.js';
 import {
   attributionForIndicator,
   isCaCoreCpiIndicator,
   nyFedAttribution,
   type Attribution,
 } from '../domain/attribution.js';
+import type { DataAsOf } from '../domain/marketAnalysis.js';
 import { valueDecimalsForIndicator } from '../domain/valueDecimals.js';
 import { resolveReactionState } from '../domain/reactionState.js';
 import { chartWindow } from '../domain/chartWindow.js';
@@ -122,7 +124,12 @@ export async function eventAttribution(app: FastifyInstance, event: EventRow): P
   });
 }
 
-async function lockedEventDetail(app: FastifyInstance, event: EventRow, precision: ReleaseDatetimePrecision) {
+async function lockedEventDetail(
+  app: FastifyInstance,
+  event: EventRow,
+  precision: ReleaseDatetimePrecision,
+  dataAsOf: DataAsOf,
+) {
   const withPrices = priceFeaturesEnabled(app);
   const [snapshot, relatedFxPairs, activeFxPairs] = await Promise.all([
     getReleaseSnapshot(app.supabase, event.id),
@@ -188,10 +195,12 @@ async function lockedEventDetail(app: FastifyInstance, event: EventRow, precisio
       })),
     })),
     available_timeframes: availableTimeframes(precision),
+    data_as_of: dataAsOf,
   };
 }
 
 export function registerEventRoutes(app: FastifyInstance): void {
+  const readDataAsOf = createRouteDataAsOf(app);
   app.get<{ Params: { event_id: string } }>('/events/:event_id', async (request) => {
     const userId = request.user!.id;
     // 機能の確認とプランを1回の読み込みで(このリクエストではもう読まない)。
@@ -209,12 +218,12 @@ export function registerEventRoutes(app: FastifyInstance): void {
     // ロックされた発表も 403 にはせず、値を隠して locked: true で返す。
     const { lockedIds, previousLockedIds } = await resolvePastReleaseAccessForPlan(app.supabase, plan, [event]);
     if (lockedIds.has(event.id)) {
-      return lockedEventDetail(app, event, precision);
+      return lockedEventDetail(app, event, precision, await readDataAsOf());
     }
     // HQ 指示 2026-11-19: FOMC の会合は RELEASED にならず、上の RELEASED のロックの対象外。過去の会合の政策金利を、FREE には直近 3 回だけ見せる
     // (authorization/policyRateAccess.ts)。ロックなら、同じ形(locked: true、値は null)で返す。
     if (await isPolicyRateLockedForPlan(app.supabase, plan, event)) {
-      return lockedEventDetail(app, event, precision);
+      return lockedEventDetail(app, event, precision, await readDataAsOf());
     }
     // HQ指示 2026-10-22: ひとつ前の発表がロックされていれば(FREE で見られる一番古い
     // 発表)、その結果にあたる「前回」と、前回の改定・解説(前回を書いていることがある)を隠す。
@@ -321,6 +330,8 @@ export function registerEventRoutes(app: FastifyInstance): void {
         ? buildMajorFxReactions(majorFxPairs, majorReactionRows, precision, reactionStateContext)
         : [],
       available_timeframes: availableTimeframes(precision),
+      // v1.51: 予定の取り込みの最終成功時刻(追加フィールド)。
+      data_as_of: await readDataAsOf(),
     };
   });
 

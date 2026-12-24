@@ -17,6 +17,8 @@ enum IndicatorDetailState: Equatable {
 @MainActor
 final class IndicatorDetailViewModel: ObservableObject {
     @Published private(set) var state: IndicatorDetailState = .loading
+    /// `GET /indicators/{id}`の`data_as_of`(api-design v1.51)。古いBackendはnil。
+    @Published private(set) var dataAsOf: MarketDataAsOf?
 
     private let apiClient: APIClient
     private let indicatorId: String
@@ -58,6 +60,7 @@ final class IndicatorDetailViewModel: ObservableObject {
                 )
             )
             let (detailResponse, eventsResponse, scheduledResponse) = try await (detail, events, scheduled)
+            dataAsOf = detailResponse.dataAsOf
             state = .loaded(
                 indicator: detailResponse.indicator,
                 relatedFxPairs: detailResponse.relatedFxPairs,

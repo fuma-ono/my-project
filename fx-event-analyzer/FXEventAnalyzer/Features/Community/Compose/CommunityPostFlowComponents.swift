@@ -238,7 +238,8 @@ struct CommunityFlowChrome<Content: View>: View {
                                     CommunityComposeProBadge()
                                 }
                             }
-                            .padding(.trailing, 26 * k)
+                            // 右の余白は左の「戻る」(35)と同じ。PRO バッジが画面の右端に付かないように。
+                            .padding(.trailing, 35 * k)
                         }
                     }
                 }

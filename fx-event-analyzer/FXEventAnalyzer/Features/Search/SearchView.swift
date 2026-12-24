@@ -526,6 +526,12 @@ struct SearchView: View {
         HStack {
             NotoText.text("検索結果 \(count)件", size: 8)
                 .foregroundStyle(SettingsCardStyle.subtitleColor)
+            // 検索結果のもとの指標一覧の鮮度(api-design v1.51)。サーバーが返さないときは何も出さない。
+            DataFreshnessLine(
+                freshness: MarketAnalysisFormat.freshness(
+                    viewModel.dataAsOf, now: Date(), timeZone: AppPreferences.shared.timeZone),
+                idPrefix: "search")
+                .padding(.leading, 4)
             Spacer()
             Menu {
                 ForEach(SearchSort.allCases) { sort in

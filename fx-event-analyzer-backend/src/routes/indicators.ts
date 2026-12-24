@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { createRouteDataAsOf } from './eventDataAsOf.js';
 import { attributionForIndicator } from '../domain/attribution.js';
 import { valueDecimalsForIndicator } from '../domain/valueDecimals.js';
 import { ApiError } from '../errors/ApiError.js';
@@ -22,6 +23,7 @@ import { pastReleaseLimitFor, redactRelease } from '../domain/pastReleaseAccess.
 const SORT_ALLOWLIST = ['name', 'importance', 'created_at', 'next_release'] as const;
 
 export function registerIndicatorRoutes(app: FastifyInstance): void {
+  const readDataAsOf = createRouteDataAsOf(app);
   app.get('/indicators', async (request) => {
     const query = listIndicatorsQuerySchema.parse(request.query);
     const pagination = parsePagination(query);
@@ -39,7 +41,7 @@ export function registerIndicatorRoutes(app: FastifyInstance): void {
       pagination,
     );
 
-    return { data: rows, meta: buildMeta(pagination.page, pagination.limit, total) };
+    return { data: rows, meta: buildMeta(pagination.page, pagination.limit, total), data_as_of: await readDataAsOf() };
   });
 
   app.get<{ Params: { indicator_id: string } }>('/indicators/:indicator_id', async (request) => {
@@ -67,6 +69,7 @@ export function registerIndicatorRoutes(app: FastifyInstance): void {
       favorable_direction: indicator.favorable_direction,
       related_fx_pairs: relatedFxPairs,
       latest_event: latestEvent,
+      data_as_of: await readDataAsOf(),
     };
   });
 
@@ -117,6 +120,7 @@ export function registerIndicatorRoutes(app: FastifyInstance): void {
         ),
         meta: buildMeta(pagination.page, pagination.limit, total),
         past_release_limit: pastReleaseLimitFor(plan),
+        data_as_of: await readDataAsOf(),
       };
     },
   );

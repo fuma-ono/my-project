@@ -40,7 +40,11 @@ struct SpeechListView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     HelpSearchField(text: $viewModel.searchText, placeholder: "要人名・機関・通貨で検索")
                     filterBar
-                    ListSortBar(countText: "\(viewModel.sections.upcoming.count + viewModel.sections.past.count)件", order: $viewModel.sortOrder)
+                    ListSortBar(
+                        countText: "\(viewModel.sections.upcoming.count + viewModel.sections.past.count)件", order: $viewModel.sortOrder,
+                        freshness: MarketAnalysisFormat.freshness(
+                            viewModel.dataAsOf, now: Date(), timeZone: AppPreferences.shared.timeZone),
+                        freshnessIdPrefix: "speeches")
                     list
                 }
                 .frame(width: 214)
