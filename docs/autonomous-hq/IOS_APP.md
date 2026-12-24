@@ -28,6 +28,7 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - **SNS のできあがりの知らせ**(「素材が少ないため8秒になりました…」が画面の下で半分切れていた): 知らせを動画のすぐ下(日付・長さの行の下)に出す。縦の動画で知らせがあるときは、動画を画面の高さの 50% までにして、保存のボタンまで見えるように
 - テスト: `AppTests/Milestone6Tests`(押せる・押せないの規則、まとめの折り返し、縦の字幕の大きさ)、VAECore `PortraitSubtitleTests`、字幕の読みやすさのテストに 75 画素、UI テストのエラーのカードで「1本にまとめる」が押せないこと。前のテストは縦の字幕の大きさの値だけを直した。飛ばした・無効にしたテストは無い
 - **CI(883a73a、push の run https://github.com/fuma-ono/my-project/actions/runs/51485909012 )**: VAECore `swift test` 94 件(1 件スキップ、失敗 0)、App の build + test 51 件(2 件スキップ = 実機だけの Vision の特徴量・端末内の日本語音声認識、失敗 0)、実機向けビルド・Release に画面の確認用の仕掛けが無いこと・strict concurrency の確認 成功、スクリーンショット iPhone 5 件・iPad 1 件 成功(34 枚)
+- **CI(309192d = TextKit の折り返しのテストと文書だけ、push の run https://github.com/fuma-ono/my-project/actions/runs/51494979950 )**: VAECore 94 件(1 件スキップ、失敗 0)、App 52 件(2 件スキップ、失敗 0。`testSummaryWrapsOnlyAtSeparatorsInTextKit` 成功: そのままの文は「3本・計0:21・12月 / 23日」と分かれ、WORD JOINER を入れた文は「3本・計0:21・ / 12月23日」)。スクリーンショットは 1 回目に test01 の「写真に保存」→「保存しました」が 30 秒以内に出ず失敗(画面のコードは 883a73a と同じで、883a73a では成功。シミュレーターの写真への保存のぶれと見ている。ほかの 5 件は成功)。再実行は 3 回とも macOS のランナーが割り当てられず取り消し。**次に iOS のコードを push したときの run で、もう一度確かめる**
 
 ## 画面の作り直し(2026-12-23、実機の前の画面のレビュー)
 
