@@ -1,3 +1,4 @@
+import UIKit
 import VAECore
 import XCTest
 @testable import AIVideoEdit
@@ -33,6 +34,33 @@ final class Milestone6Tests: XCTestCase {
         let r = Format.keepTokensTogether("12月20日〜23日")
         XCTAssertTrue(r.contains("〜2"))
         XCTAssertEqual(r.filter { $0 != Format.wordJoiner }, "12月20日〜23日")
+    }
+
+    /// 本当の文字の組み方(TextKit)で、狭い幅でも「12月」と「23日」の間では折り返さず、「・」の後で折り返す
+    func testSummaryWrapsOnlyAtSeparatorsInTextKit() {
+        func lines(_ text: String, width: CGFloat, font: UIFont) -> [String] {
+            let storage = NSTextStorage(string: text, attributes: [.font: font])
+            let manager = NSLayoutManager()
+            let container = NSTextContainer(size: CGSize(width: width, height: 10_000))
+            container.lineFragmentPadding = 0
+            manager.addTextContainer(container)
+            storage.addLayoutManager(manager)
+            var out: [String] = []
+            let ns = text as NSString
+            manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { _, _, _, glyphs, _ in
+                let chars = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+                out.append(String(ns.substring(with: chars).filter { $0 != Format.wordJoiner }))
+            }
+            return out
+        }
+        let font = UIFont.systemFont(ofSize: 30, weight: .semibold)
+        let plain = "3本・計0:21・12月23日"
+        let joined = Format.keepTokensTogether(plain)
+        // 「3本・計0:21・12月」までは入り、「23日」は入らない幅
+        let head = NSAttributedString(string: "3本・計0:21・12月2", attributes: [.font: font]).size().width
+        let width = floor(head) - 1
+        print("VAE-TEST wrap plain: \(lines(plain, width: width, font: font)) joined: \(lines(joined, width: width, font: font))")
+        XCTAssertEqual(lines(joined, width: width, font: font), ["3本・計0:21・", "12月23日"])
     }
 
     /// 縦の字幕は短辺の 7%、横は 5% のまま。縦の字幕の下端は 23% のまま
