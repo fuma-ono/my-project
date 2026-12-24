@@ -83,7 +83,7 @@ describe('data_as_of on search / indicators / speeches', () => {
 
   it('keeps the existing keys of /search (additive only)', async () => {
     const get = await open([]);
-    const body = (await get('/search?q=jpy&type=currency')).json();
+    const body: Record<string, unknown> = (await get('/search?q=jpy&type=currency')).json();
     expect(Object.keys(body).sort()).toEqual(['currencies', 'data_as_of', 'q', 'type']);
     expect(body.currencies).toEqual([{ code: 'JPY', name: 'Japanese Yen' }]);
   });
