@@ -26,11 +26,11 @@ struct CommunityConsentView: View {
     private var card: some View {
         let shape = RoundedRectangle(cornerRadius: 36 * k, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
-            FlowText.text(CommunityPostFlowText.consentTitle.text, px: 32)
+            FlowText.text(CommunityPostFlowText.consentTitle.text, px: 33)
                 .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 45 * k)
-            FlowText.text(leadText, px: 20)
+            FlowText.text(leadText, px: 26)
                 .foregroundStyle(CommunityPalette.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -40,8 +40,8 @@ struct CommunityConsentView: View {
             VStack(alignment: .leading, spacing: 23 * k) {
                 ForEach(CommunityPostFlowText.guidelineItems.indices, id: \.self) { index in
                     HStack(alignment: .top, spacing: 0) {
-                        FlowText.text("・", px: 23)
-                        FlowText.text(CommunityPostFlowText.guidelineItems[index].text, px: 23)
+                        FlowText.text("・", px: 31)
+                        FlowText.text(CommunityPostFlowText.guidelineItems[index].text, px: 31)
                             .lineSpacing(0)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -67,15 +67,15 @@ struct CommunityConsentView: View {
                     RoundedRectangle(cornerRadius: 8 * k)
                         .stroke(CommunityPalette.accent, lineWidth: 2 * k)
                         .background(RoundedRectangle(cornerRadius: 8 * k).fill(CommunityPalette.accent.opacity(isChecked ? 0.12 : 0)))
-                        .frame(width: 40 * k, height: 40 * k)
+                        .frame(width: 46 * k, height: 46 * k)
                         .overlay {
                             if isChecked {
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 24 * k, weight: .bold))
+                                    .font(.system(size: 28 * k, weight: .bold))
                                     .foregroundStyle(CommunityPalette.accent)
                             }
                         }
-                    FlowText.text(CommunityPostFlowText.consentCheckbox.text, px: 24)
+                    FlowText.text(CommunityPostFlowText.consentCheckbox.text, px: 31)
                         .foregroundStyle(Color.white)
                     Spacer(minLength: 0)
                 }
@@ -97,15 +97,17 @@ struct CommunityConsentView: View {
                 CommunityFlowSecondaryButton(
                     title: CommunityPostFlowText.decline.text,
                     isEnabled: !flow.isWorking,
-                    accessibilityId: "community.consent.decline"
+                    accessibilityId: "community.consent.decline",
+                    labelPx: 29
                 ) {
                     flow.decline()
                 }
-                .frame(width: 290 * k)
+                .frame(width: 270 * k)
                 CommunityFlowPrimaryButton(
                     title: flow.isReconsent ? CommunityPostFlowText.agreeReconsent.text : CommunityPostFlowText.agree.text,
                     isLoading: flow.isWorking,
                     isEnabled: isChecked,
+                    labelPx: 30,
                     accessibilityId: "community.consent.agree"
                 ) {
                     Task { await flow.agree() }
@@ -113,7 +115,7 @@ struct CommunityConsentView: View {
             }
             .padding(.top, 60 * k)
 
-            FlowText.text(CommunityPostFlowText.declineNote.text, px: 18)
+            FlowText.text(CommunityPostFlowText.declineNote.text, px: 26)
                 .foregroundStyle(CommunityPalette.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -137,10 +139,10 @@ struct CommunityConsentView: View {
     private func linkButton(_ title: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6 * k) {
-                FlowText.text(title, px: 22)
+                FlowText.text(title, px: 29)
                     .foregroundStyle(CommunityPalette.link)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 16 * k, weight: .semibold))
+                    .font(.system(size: 22 * k, weight: .semibold))
                     .foregroundStyle(CommunityPalette.link)
                 Spacer(minLength: 0)
             }

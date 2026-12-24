@@ -323,12 +323,22 @@ struct StrategyAnalysisHubHeader: View {
     private static let titleCenterY: CGFloat = 35.4
 
     private var proBadge: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "crown.fill").font(.system(size: 6.5, weight: .bold))
-            NotoText.text("PRO", size: 6.6)
+        StrategyAnalysisProBadge()
+    }
+}
+
+/// 金色の王冠の PRO バッジ(ハブの見出し)。`scale` で拡大でき、「分析を投稿」の見出しも同じ部品を使う。
+struct StrategyAnalysisProBadge: View {
+    var scale: CGFloat = 1
+    var accessibilityId = "strategyAnalysisProBadge"
+
+    var body: some View {
+        HStack(spacing: 2 * scale) {
+            Image(systemName: "crown.fill").font(.system(size: 6.5 * scale, weight: .bold))
+            NotoText.text("PRO", size: 6.6 * scale)
         }
         .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.0))
-        .frame(width: 36, height: 13.7)
+        .frame(width: 36 * scale, height: 13.7 * scale)
         .background(
             Capsule().fill(LinearGradient(
                 colors: [
@@ -339,7 +349,7 @@ struct StrategyAnalysisHubHeader: View {
             ))
         )
         .accessibilityLabel("PRO")
-        .accessibilityIdentifier("strategyAnalysisProBadge")
+        .accessibilityIdentifier(accessibilityId)
     }
 }
 

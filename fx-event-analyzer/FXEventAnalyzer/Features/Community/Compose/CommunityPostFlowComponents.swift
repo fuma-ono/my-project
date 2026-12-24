@@ -10,6 +10,7 @@ struct CommunityFlowPrimaryButton: View {
     var isLoading = false
     var isEnabled = true
     var accessibilityId = "community.flow.primary"
+    var labelPx: CGFloat = 26
     let action: () -> Void
 
     var body: some View {
@@ -18,8 +19,10 @@ struct CommunityFlowPrimaryButton: View {
                 if isLoading {
                     ProgressView().tint(.white)
                 } else {
-                    FlowText.text(title, px: 26)
+                    FlowText.text(title, px: labelPx)
                         .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -45,12 +48,15 @@ struct CommunityFlowSecondaryButton: View {
     let title: String
     var isEnabled = true
     var accessibilityId = "community.flow.secondary"
+    var labelPx: CGFloat = 26
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            FlowText.text(title, px: 26)
+            FlowText.text(title, px: labelPx)
                 .foregroundStyle(CommunityPalette.linkLight)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
                 .frame(height: 76 * k)
                 .background(
@@ -232,14 +238,14 @@ struct CommunityFlowChrome<Content: View>: View {
                         .accessibilityIdentifier("community.postFlow.cancel")
                         Spacer()
                         if composeStyle {
+                            // 「?」は「その他」のチップの真上(見本 852px 幅で中心 x≈729)、PRO バッジはその左(ハブと同じ部品)。
                             HStack(spacing: 19 * k) {
-                                CommunityComposeHelpButton { showsHelp = true }
                                 if StrategyAnalysisHubHeaderRules.showsProBadge(plan: plan.plan) {
                                     CommunityComposeProBadge()
                                 }
+                                CommunityComposeHelpButton { showsHelp = true }
                             }
-                            // 右の余白は左の「戻る」(35)と同じ。PRO バッジが画面の右端に付かないように。
-                            .padding(.trailing, 35 * k)
+                            .padding(.trailing, (852 - 729 - 26) * k)
                         }
                     }
                 }
