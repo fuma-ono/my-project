@@ -37,6 +37,7 @@ cc56514 のスクリーンショットの CI(run https://github.com/fuma-ono/my-
   - dd28575(push の run https://github.com/fuma-ono/my-project/actions/runs/51537833214 ): スクリーンショット iPhone 5 件・iPad 1 件 成功(保存「idle appear=1」→ 落ち着くまで 4.7 秒・消えた回数 0 → 1 回目の押しで「tap@0.01>start@0.10>auth=3@0.15>done@1.12」)。VAECore 101 件(1 件スキップ)成功。App 57 件のうち `Milestone7Tests.testPlacesEachChildOnce` が失敗(子の出る順を左からと決めつけていた。テストだけの誤り)
   - 97749fc(run https://github.com/fuma-ono/my-project/actions/runs/51553087995 ): App 57 件(2 件スキップ、失敗 0)・VAECore 101 件 成功。スクリーンショットは 2 回ランナーが割り当てられず取り消し、3 回目は iPhone 5 件 成功(保存は 1 回目で届いた)・iPad test06 が失敗(上)
   - **c0b6160(run https://github.com/fuma-ono/my-project/actions/runs/51574295241 )**: VAECore `swift test` 101 件(1 件スキップ、失敗 0)、App の build + test 57 件(2 件スキップ = 実機だけの Vision の特徴量・端末内の日本語音声認識、失敗 0。`Milestone7Tests` 2 件成功)、実機向けビルド・Release に画面の確認用の仕掛けが無いこと 成功、スクリーンショット iPhone 5 件・iPad 1 件 成功(34 枚。1 回目はランナーが割り当てられず取り消し → 再実行で成功)。保存は「idle appear=1」→ 2.3 秒で落ち着き・消えた回数 0 → 1 回目の押しで届き 0.7 秒で保存
+  - **c0b6160 のスクリーンショットをもう一度(同じ run の再実行、ジョブ 159481988644。3 回ランナーが割り当てられず取り消し → 4 回目)**: iPhone 5 件・iPad 1 件 成功(34 枚)。保存は「idle appear=1」→ 2.4 秒で落ち着き・消えた回数 0 → 1 回目の押しで届き 0.9 秒で保存。「1本にまとめる」も 4 回とも 1 回目で届いた。**c0b6160 でスクリーンショットは 2 回続けて成功**
 
 ## Q-36 の移植: カットの明るさの段差を、見える範囲の明るさで測る(2026-12-24、cc56514)
 
