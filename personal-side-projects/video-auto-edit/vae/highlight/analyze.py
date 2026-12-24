@@ -12,9 +12,11 @@ import numpy as np
 
 from .. import media, proc
 
-ANALYSIS_VERSION = 7       # 解析の中身(切り替わりの判定など)を変えたら上げる。評価のキャッシュの鍵に使う
+ANALYSIS_VERSION = 8       # 解析の中身(切り替わりの判定など)を変えたら上げる。評価のキャッシュの鍵に使う(8: Q-36 の明るさのます目)
 FPS = 2.0                 # 解析に使うフレームの間隔(1秒あたり)
 SHORT = 360               # 解析用の縮小(短辺の画素数。縦動画でも顔が小さくなりすぎないように短辺で決める)
+BRIGHT_GRID = 8           # Q-36: 明るさを、画面を縦横 8 × 8 に等分したます目ごとにも残す。書き出しで見える範囲
+                          # (切り抜いた窓・ぼかした余白)の明るさを、ここから求める
 
 # CLIP のゼロショット分類に使う場面の種類(英語の方が精度が高い)。日本語名は表示用
 CATEGORIES = {
@@ -129,6 +131,17 @@ def read_audio16(path, duration):
     return np.frombuffer(raw, np.float32)
 
 
+def bright_grid(g, n=BRIGHT_GRID):
+    """灰色画像を縦横 n 等分したます目ごとの明るさの平均(0〜255、小数 1 桁)。上の行から、各行は左から(n × n 個)。
+    ます目の境目は k × 長さ // n(Swift の ImageMetrics.brightGrid と同じ)"""
+    hh, ww = g.shape[:2]
+    if hh < n or ww < n:                                  # 小さすぎる画像(空のます目ができる)は全体の明るさ
+        return [round(float(g.mean()), 1)] * (n * n)
+    ys = [k * hh // n for k in range(n + 1)]
+    xs = [k * ww // n for k in range(n + 1)]
+    return [round(float(g[ys[r]:ys[r + 1], xs[c]:xs[c + 1]].mean()), 1) for r in range(n) for c in range(n)]
+
+
 def frame_stats(frames, faces_fn):
     import cv2
     out = []
@@ -142,7 +155,8 @@ def frame_stats(frames, faces_fn):
         prev = g.astype(np.int16)
         fs = faces_fn(f)
         area = sum(fw * fh for _, _, fw, fh, _ in fs) / float(f.shape[0] * f.shape[1])
-        out.append({"sharp": sharp, "bright": bright, "sat": sat, "motion": motion, "faces": len(fs), "face_area": area})
+        out.append({"sharp": sharp, "bright": bright, "bright_grid": bright_grid(g), "sat": sat, "motion": motion,
+                    "faces": len(fs), "face_area": area})
     return out
 
 

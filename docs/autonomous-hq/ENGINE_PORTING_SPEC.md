@@ -1,6 +1,6 @@
 # 編集エンジンの移植仕様(Python 参照実装 → iOS / Swift)
 
-最終更新: 2026-12-24(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-35 時点。Q-35 で、実機の前の画面のレビューで iOS 版が先に変えた 3 つの値(最初のフェードイン・縦の字幕・切り抜きの拡大の上限)を Python 版にもそろえ、両方の値をこの文書に書いた)
+最終更新: 2026-12-24(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-36 時点。Q-36 で、カットの明るさの段差を書き出しで見える範囲の明るさで測るようにし、解析に明るさのます目 `bright_grid` を足した(§1・§7)。Q-35 で、実機の前の画面のレビューで iOS 版が先に変えた 3 つの値(最初のフェードイン・縦の字幕・切り抜きの拡大の上限)を Python 版にもそろえた)
 
 Swift 版(`ios/VAECore`)が Python 版と同じ編集の判断をするための仕様。**数値は Python 版の定数そのもの**で、
 変えるときは Python 側で評価(7 セット)してから両方を変える。各項目に Python の関数と、振る舞いを固定している
@@ -19,6 +19,7 @@ Swift 版(`ios/VAECore`)が Python 版と同じ編集の判断をするための
 | フレーム | 短辺 360 px に縮小(`SHORT`)、2 fps | `FPS=2.0` |
 | 鮮明さ `sharp` | 灰色画像のラプラシアン(3×3、CV_64F)の分散 | — |
 | 明るさ `bright` | 灰色画像の平均(0〜255) | — |
+| 明るさのます目 `bright_grid`(Q-36) | 灰色画像を縦横 8 等分したます目ごとの平均(小数 1 桁)。上の行から、各行は左から 64 個。境目は k × 長さ // 8。8 画素より小さい画像は全部 `bright`。Swift: `ImageMetrics.brightGrid`・`FrameStats.brightGrid` | `BRIGHT_GRID=8`、`ANALYSIS_VERSION=8` |
 | 動き `motion` | 前のフレームとの灰色画像の差の絶対値の平均(最初のフレームは 0) | — |
 | 顔 `faces` / `face_area` | YuNet(score 0.7、NMS 0.3、top 50)の数と、顔の面積の合計 ÷ 画像の面積 | — |
 | 音 `loud` | 0.5 秒ごとの RMS の dBFS(16 kHz モノラル、下限 1e-6) | — |
@@ -142,9 +143,16 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 
 - 出力: 30 fps、短辺 1080。向きは §6
 - 露出(`exposure_gamma`、Q-05): 区間の bright の平均 m が 8 以上 80 未満なら gamma = ln(m/255) / ln(105/255) を 1.0〜1.8 に収める
-- カットの明るさの段差(`match_gammas`、Q-11): 区間の (平均, 最初のフレーム, 最後のフレーム) の明るさ(露出補正後)で、
+- カットの明るさの段差(`match_gammas`、Q-11): 区間の (平均, 始まり, 終わり) の明るさ(露出補正後)で、
   次の区間の始まり − この区間の終わりの差が 35 を超えたら、差の 0.3 ずつ両側を寄せる(1 区間 ±20 まで、平均が 40〜225 の区間だけ、
   ずらしが 1 未満なら何もしない)。gamma = ln(m/255) / ln((m+ずらし)/255) を露出の gamma に掛ける
+- 段差を測る明るさ(`shown_edges`・`shown_brightness`、Q-36): 元の画面全体ではなく、**書き出しで見える範囲**の明るさ(露出補正の前、`bright_grid` から。
+  ます目の中は一様とみなし、重なる面積で重み付け。ます目が無ければ `bright`)。切り抜きは先に決める(下の `crop_center`)。
+  ①切り抜き: 窓 = 元の幅の (素材の高さ × 出力の幅 / 出力の高さ) / 素材の幅、左端 = `crop_x` × (1 − 窓)、高さは全部
+  ②帯(切り抜かない・向きの違う素材): 帯の割合 fa = 縮めた全体の面積 / 画面の面積。余白は全面に拡大して中央を切り抜いた範囲のうち、帯に隠れる中央を除いた所の平均 − 0.08 × 255(0 未満は 0)。
+  明るさ = fa × 全体 + (1 − fa) × 余白 ③同じ向きの素材(fa ≥ 0.999)は全体。横の出力に横の素材(Vlog・シネマの多く)は今までと同じ
+  始まり・終わりは、区間のフレームのうち区間の元の時刻 start・end に最も近いフレーム(同じ近さなら前)。`segment_frames` の最初のフレームは start より最大 0.5 秒前で映らないため。
+  Swift: `RenderPlanner.shownBrightness`・`shownEdges`・`segmentEdges(_:shown:start:end:)`・`bandBgDarken`。テスト `tests/test_q36_shown_brightness.py` 6 件 = Swift `ShownBrightnessTests` 7 件(同じ値)
 - 色: 彩度 ×1.08、コントラスト ×1.03(全区間)
 - フェード(Q-35): **最初は黒からフェードインしない**(`FIRST_FADE_IN_SEC = 0`。最初のコマから絵にして、写真のサムネイル・共有のプレビューを黒くしない)。最後の区間は 1.2 秒のフェードアウト(`LAST_FADE_OUT_SEC`)。
   Swift: `VideoRenderer` の最初の層の `fadeIn: 0`、`RenderPlanner.fadeOut = 1.2`(`RenderPlanner.fadeIn = 0.6` の定数は残っているが書き出しでは使わない)

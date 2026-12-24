@@ -160,10 +160,76 @@ def match_gammas(edges, gammas):
     return out
 
 
-def segment_edges(frames):
-    """区間の (平均, 始まりの明るさ, 終わりの明るさ)。解析の明るさ(2 fps)から"""
-    b = [f["bright"] for f in frames] or [0.0]
-    return float(np.mean(b)), float(b[0]), float(b[-1])
+def segment_edges(frames, shown=None, start=None, end=None):
+    """区間の (平均, 始まりの明るさ, 終わりの明るさ)。解析の明るさ(2 fps)から。
+    shown: フレームごとに、書き出しで見える範囲の明るさを返す関数(Q-36。None は元の画面全体の明るさ)。
+    start・end(Q-36): 始まり・終わりの明るさを、区間の最初・最後のフレームではなく、カットの時刻に最も近いフレームで測る
+    (segment_frames の最初のフレームは区間の始まりより最大 0.5 秒前で、書き出しには映らないことがある)"""
+    b = [(shown(f) if shown else f["bright"]) for f in frames] or [0.0]
+    i0, i1 = 0, len(b) - 1
+    if frames and start is not None:
+        i0 = min(range(len(frames)), key=lambda k: abs(frames[k]["t"] - start))
+    if frames and end is not None:
+        i1 = min(range(len(frames)), key=lambda k: abs(frames[k]["t"] - end))
+    return float(np.mean(b)), float(b[i0]), float(b[i1])
+
+
+# Q-36(2026-12-24): カットの明るさの段差は、元の画面全体ではなく、書き出しで実際に見える範囲の明るさで測る。
+# SNS で切り抜いた窓は元の画面の 3 割ほどの幅で、窓の外の明るさは見えない。切り抜けずに帯になる区間は、縮めた全体(帯)と、
+# 中央を拡大してぼかし −0.08 暗くした余白のうち、帯に隠れない上下(または左右)とを合わせた明るさになる
+# (UGC-SPORT の SNS で、ライブの映像の余白に見えるのは暗い客席の上下で、明るい舞台の中央は帯に隠れていた)
+BAND_BG_DARKEN = 0.08 * 255.0   # ぼかした余白の明るさの下げ(_segment の eq=brightness=-0.08)
+
+
+def _grid_sum(grid, x0, y0, x1, y1):
+    """縦横 n 等分のます目の明るさ grid(上の行から、各行は左から)の、四角 (x0, y0)〜(x1, y1)(0〜1)の
+    明るさ × 面積の合計と面積(ます目と重なる面積で重み付け。ます目の中は一様とみなす)"""
+    n = int(round(len(grid) ** 0.5))
+    tot = area = 0.0
+    for r in range(n):
+        oy = min(y1, (r + 1) / n) - max(y0, r / n)
+        if oy <= 0:
+            continue
+        for c in range(n):
+            ox = min(x1, (c + 1) / n) - max(x0, c / n)
+            if ox > 0:
+                tot += ox * oy * grid[r * n + c]
+                area += ox * oy
+    return tot, area
+
+
+def shown_brightness(f, clip, w, h, crop_x=None):
+    """1 コマの、書き出し(w×h)で見える範囲の明るさ(0〜255、露出補正の前)。ます目の明るさが無い解析(古いキャッシュ)は画面全体。
+    crop_x: 切り抜いて全面にするときの位置(crop_center の値)。None は全体を縮めて置き、余白をぼかす"""
+    full = float(f["bright"])
+    grid = f.get("bright_grid")
+    sw, sh = clip.get("width") or 0, clip.get("height") or 0
+    if not grid or sw <= 0 or sh <= 0:
+        return full
+    if crop_x is not None:                                    # 縦いっぱいに拡大して、横の窓だけを見せる
+        win = (sh * w / h) / sw
+        if win >= 1.0:
+            return full
+        left = crop_x * (1.0 - win)
+        t, a = _grid_sum(grid, left, 0.0, left + win, 1.0)
+        return t / a if a > 0 else full
+    fit, fill = min(w / sw, h / sh), max(w / sw, h / sh)
+    fw, fh = sw * fit / w, sh * fit / h                       # 縮めた全体(帯)の幅・高さ(画面に対する割合)
+    fa = fw * fh
+    if fa >= 0.999:
+        return full
+    wx, wy = w / (sw * fill), h / (sh * fill)                 # 余白: 全面に拡大して中央を切り抜いた範囲(元の画面に対する割合)
+    bx0, by0 = (1 - wx) / 2, (1 - wy) / 2
+    t, a = _grid_sum(grid, bx0, by0, bx0 + wx, by0 + wy)
+    hx0, hy0 = bx0 + wx * (1 - fw) / 2, by0 + wy * (1 - fh) / 2   # 余白のうち、帯に隠れる中央
+    th, ah = _grid_sum(grid, hx0, hy0, hx0 + wx * fw, hy0 + wy * fh)
+    bg = (t - th) / (a - ah) if a - ah > 1e-9 else full
+    return fa * full + (1.0 - fa) * max(0.0, bg - BAND_BG_DARKEN)
+
+
+def shown_edges(frames, clip, w, h, crop_x=None, start=None, end=None):
+    """区間の (平均, 始まり, 終わり) の、書き出しで見える範囲の明るさ(match_gammas に渡す)。start・end は区間の元の時刻"""
+    return segment_edges(frames, lambda f: shown_brightness(f, clip, w, h, crop_x), start, end)
 
 
 def segment_frames(clip, s):
@@ -436,7 +502,9 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
     parts, lst, t, timeline = [], [], 0.0, []
     seg_fr = [segment_frames(by[s["clip"]], s) for s in segs]
     expo = [exposure_gamma(fr) for fr in seg_fr]
-    match = match_gammas([segment_edges(fr) for fr in seg_fr], expo)
+    crops = [crop_center(by[s["clip"]], s, w, h) if st.get("fill") == "crop" else None for s in segs]
+    match = match_gammas([shown_edges(fr, by[s["clip"]], w, h, cx, s["start"], s["end"])                 # Q-36
+                          for fr, s, cx in zip(seg_fr, segs, crops)], expo)
     xf = dissolve_after(segs, st["dissolve"], xd)
     for i, s in enumerate(segs):
         p = os.path.join(work, f"seg{i:03d}.mp4")
@@ -444,7 +512,7 @@ def render(clips, edl, out, work, music_track=None, subtitles_on=True, short=108
         s["match_gamma"] = match[i]
         s["ken_burns"] = wants_ken_burns(seg_fr[i], s["dur"])
         s["dissolve_out"] = xf[i]
-        s["crop_x"] = crop_center(by[s["clip"]], s, w, h) if st.get("fill") == "crop" else None
+        s["crop_x"] = crops[i]
         _segment(by[s["clip"]]["path"], s, w, h, p, fade_in=FIRST_FADE_IN_SEC if i == 0 else 0.0,
                  fade_out=LAST_FADE_OUT_SEC if i == len(segs) - 1 else 0.0, gamma=s["exposure_gamma"], ken_burns=s["ken_burns"],
                  tail=xd if xf[i] else 0.0, crop_x=s["crop_x"])
