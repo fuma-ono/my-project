@@ -47,11 +47,12 @@ final class Milestone7Tests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(frames.items.count, 2, "子が 2 つ以外: \(frames.items)")
         if frames.items.count == 2 {
-            let (a, b) = (frames.items[0], frames.items[1])
+            let sorted = frames.items.sorted { $0.minX < $1.minX }       // 出た順(onAppear)は左から とは限らない
+            let (a, b) = (sorted[0], sorted[1])
             XCTAssertEqual(a.width, 194, accuracy: 0.5)
             XCTAssertEqual(b.width, 194, accuracy: 0.5)
             XCTAssertEqual(a.minY, b.minY, accuracy: 0.5, "横に並んでいない")
-            XCTAssertEqual(b.minX - a.maxX, 12, accuracy: 0.5)
+            XCTAssertEqual(b.minX - a.maxX, 12, accuracy: 0.5, "間が 12 でない: \(sorted)")
         }
         window.isHidden = true
     }
