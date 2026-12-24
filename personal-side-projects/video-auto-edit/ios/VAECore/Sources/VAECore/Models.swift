@@ -24,6 +24,8 @@ public struct FrameStats: Codable, Equatable, Sendable {
     public var sharp: Double
     /// 明るさ(灰色画像の平均、0〜255)
     public var bright: Double
+    /// 明るさのます目(縦横 8 等分、上の行から・各行は左から。Python の `bright_grid`、Q-36)。空なら画面全体の `bright` を使う
+    public var brightGrid: [Double]
     /// 彩度(HSV の S の平均、0〜255)
     public var sat: Double
     /// 前のフレームとの差(灰色画像の差の絶対値の平均)
@@ -48,10 +50,12 @@ public struct FrameStats: Codable, Equatable, Sendable {
 
     public init(t: Double, sharp: Double, bright: Double, sat: Double = 0, motion: Double, faces: Int = 0,
                 faceArea: Double = 0, faceBoxes: [FaceBox] = [], appeal: Double = 0, loud: Double = -60,
-                ground: Bool = false, groundMargin: Double = -1, textMargin: Double = -1, cat: [String: Double] = [:]) {
+                ground: Bool = false, groundMargin: Double = -1, textMargin: Double = -1, cat: [String: Double] = [:],
+                brightGrid: [Double] = []) {
         self.t = t
         self.sharp = sharp
         self.bright = bright
+        self.brightGrid = brightGrid
         self.sat = sat
         self.motion = motion
         self.faces = faces

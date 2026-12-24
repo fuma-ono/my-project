@@ -63,6 +63,36 @@ public enum ImageMetrics {
         return Double(s) / Double(max(1, img.pixels.count))
     }
 
+    /// 明るさのます目の数(縦横それぞれ)。Python の `analyze.BRIGHT_GRID` と同じ(Q-36)
+    public static let brightGridN = 8
+
+    /// 灰色画像を縦横 n 等分したます目ごとの明るさの平均(0〜255、小数 1 桁)。上の行から、各行は左から(n × n 個)。
+    /// ます目の境目は k × 長さ / n(整数の割り算)。Python の `analyze.bright_grid` と同じ(Q-36)。
+    /// 書き出しで見える範囲(切り抜いた窓・ぼかした余白)の明るさを、ここから求める(`RenderPlanner.shownBrightness`)
+    public static func brightGrid(_ img: GrayImage, n: Int = brightGridN) -> [Double] {
+        let w = img.width, h = img.height
+        if w < n || h < n {                                      // 小さすぎる画像(空のます目ができる)は全体の明るさ
+            return [Double](repeating: (mean(img) * 10).rounded() / 10, count: n * n)
+        }
+        var out = [Double](repeating: 0, count: n * n)
+        img.pixels.withUnsafeBufferPointer { p in
+            for r in 0..<n {
+                let y0 = r * h / n, y1 = (r + 1) * h / n
+                for c in 0..<n {
+                    let x0 = c * w / n, x1 = (c + 1) * w / n
+                    var s = 0
+                    for y in y0..<y1 {
+                        let row = y * w
+                        for x in x0..<x1 { s += Int(p[row + x]) }
+                    }
+                    let m = Double(s) / Double((y1 - y0) * (x1 - x0))
+                    out[r * n + c] = (m * 10).rounded() / 10
+                }
+            }
+        }
+        return out
+    }
+
     /// 画の変化: 同じ大きさの 2 枚の差の絶対値の平均
     public static func motion(_ a: GrayImage, _ b: GrayImage) -> Double {
         guard a.width == b.width, a.height == b.height, !a.pixels.isEmpty else { return 0 }

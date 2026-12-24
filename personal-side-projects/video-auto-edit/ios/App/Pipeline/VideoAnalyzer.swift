@@ -174,7 +174,7 @@ final class VideoAnalyzer {
                 frames.append(FrameStats(
                     t: Double(i) / fps, sharp: ImageMetrics.laplacianVariance(gray), bright: ImageMetrics.mean(gray), sat: sat,
                     motion: motion, faces: v.faces.count, faceArea: v.faces.reduce(0) { $0 + $1.area }, faceBoxes: v.faces,
-                    appeal: lastAppeal, textMargin: lastText, cat: v.cat))
+                    appeal: lastAppeal, textMargin: lastText, cat: v.cat, brightGrid: ImageMetrics.brightGrid(gray)))
                 emb.append(ImageMetrics.signature(rgba: px.bytes, width: px.width, height: px.height))
                 if let f = lastFeature { feats.append(f) }               // 1 秒に 1 回求め、間のコマは前の値(同じ配列を共有するのでメモリは増えない)
                 progress(Double(frames.count) / Double(n) * 0.75)
