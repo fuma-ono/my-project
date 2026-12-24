@@ -189,6 +189,10 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["startEdit"].tap()
         XCTAssertTrue(app.staticTexts["この動画からは作れませんでした"].waitForExistence(timeout: 300), "エラーのカードが出ない")
         sleep(2)
+        // エラーのカードの間は「1本にまとめる」は押せない(押しても同じエラーになる)。「動画を選び直す」が主な操作
+        XCTAssertFalse(app.buttons["startEdit"].isEnabled, "エラーのカードの間も「1本にまとめる」が押せる")
+        XCTAssertTrue(app.descendants(matching: .any)["errorRepick"].exists, "「動画を選び直す」が無い")
+        XCTAssertTrue(app.staticTexts["動画を選び直すと作れます"].exists)
         snap("11_error")
     }
 

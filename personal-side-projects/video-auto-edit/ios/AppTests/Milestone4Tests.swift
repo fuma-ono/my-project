@@ -177,7 +177,22 @@ final class Milestone4Tests: XCTestCase {
         XCTAssertEqual(SubtitleEditList.lines(for: text, layout: wide).count, 2)
         XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 640, height: 360), 36)
         XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1920, height: 1080), 54)
-        print("VAE-TEST layout: tall lines \(SubtitleEditList.lines(for: text, layout: tall))")
+        // 縦(SNS)は短辺の 7%(2026-12-24 に 5% から上げた)。横は変えない
+        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1080, height: 1920), 75)
+        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 540, height: 960), 50)
+        let tallLines = SubtitleEditList.lines(for: text, layout: tall)
+        print("VAE-TEST layout: tall lines \(tallLines)")
+        for l in tallLines {
+            XCTAssertLessThanOrEqual(l.count, 16)
+            XCTAssertTrue(tall.fits(l), "縦の画面で「\(l)」が幅に収まらない")
+        }
+        XCTAssertGreaterThan(tallLines.count, 1, "縦は字が大きいので、この文は 1 行に収まらない")
+        // 16 字の文は、縦でも 2 行で収まる(直した字幕の確認で止められない)
+        let short = "このあと駅のほうも歩いてみようか"
+        let shortLines = SubtitleEditList.lines(for: short, layout: tall)
+        print("VAE-TEST layout: tall short lines \(shortLines)")
+        XCTAssertEqual(shortLines.count, 2)
+        XCTAssertNil(SubtitleEditList.problem(short, layout: tall))
     }
 
     /// ファイルの名前と、それを入れたフォルダの名前(書き出しごとのフォルダ out-…/Clipwrap_….mp4)

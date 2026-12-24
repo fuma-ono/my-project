@@ -51,10 +51,12 @@ struct NotesCard: View {
 struct ClipThumbnail: View {
     let clip: StagedClip
     var width: CGFloat = 112
+    /// 大きな絵(iPad)。長さの札と角の丸みを少し大きくする
+    var large = false
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: large ? 14 : 10, style: .continuous)
                 .fill(Color(.tertiarySystemFill))
             if let img = clip.thumbnail {
                 Image(uiImage: img)
@@ -62,7 +64,7 @@ struct ClipThumbnail: View {
                     .scaledToFill()
                     .frame(width: width, height: width * 0.62)
                     .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: large ? 14 : 10, style: .continuous))
             } else if clip.loading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if clip.failed {
@@ -72,12 +74,12 @@ struct ClipThumbnail: View {
             }
             if let d = clip.duration {
                 Text(d < 1 ? "1秒未満" : Format.duration(d))
-                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .font((large ? Font.footnote : Font.caption2).weight(.semibold).monospacedDigit())
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 5)
+                    .padding(.horizontal, large ? 7 : 5)
                     .padding(.vertical, 2)
                     .background(Capsule().fill(.black.opacity(0.55)))
-                    .padding(5)
+                    .padding(large ? 8 : 5)
                     .dynamicTypeSize(...DynamicTypeSize.xLarge)   // 絵の上の小さな札は大きくしない(絵が隠れる。読み上げでは長さを読む)
             }
         }
@@ -92,23 +94,28 @@ struct ClipThumbnail: View {
 struct AspectPictogram: View {
     let portrait: Bool
     var selected = false
+    /// 大きさの倍率(iPad の横に並べたカードでは大きく)
+    var scale: CGFloat = 1
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .strokeBorder(selected ? Color.accentColor : Color.secondary, lineWidth: 2)
-                .frame(width: portrait ? 24 : 40, height: portrait ? 40 : 24)
+            RoundedRectangle(cornerRadius: 5 * scale, style: .continuous)
+                .strokeBorder(selected ? Color.accentColor : Color.secondary, lineWidth: scale > 1 ? 3 : 2)
+                .frame(width: (portrait ? 24 : 40) * scale, height: (portrait ? 40 : 24) * scale)
             Image(systemName: "play.fill")
-                .font(.system(size: 9))
+                .font(.system(size: 9 * scale))
                 .foregroundStyle(selected ? Color.accentColor : Color.secondary)
         }
-        .frame(width: 44, height: 44)
+        .frame(width: 44 * scale, height: 44 * scale)
         .accessibilityHidden(true)
     }
 }
 
 /// ホームの絵: 何本かの動画 → 1 本(アプリが描く。写真・素材は使わない)
 struct HomeVisual: View {
+    /// 大きさの倍率(iPad では大きく。並べ方を変えずに拡大し、その分の場所を取る)
+    var scale: CGFloat = 1
+
     static let sunset = [Color(red: 0.98, green: 0.62, blue: 0.33), Color(red: 0.55, green: 0.27, blue: 0.55)]
     static let park = [Color(red: 0.45, green: 0.75, blue: 0.95), Color(red: 0.30, green: 0.62, blue: 0.32)]
     static let night = [Color(red: 0.12, green: 0.14, blue: 0.32), Color(red: 0.40, green: 0.25, blue: 0.55)]
@@ -140,6 +147,9 @@ struct HomeVisual: View {
             .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
         }
         .padding(.vertical, 8)
+        .frame(width: 330, height: 112)
+        .scaleEffect(scale)
+        .frame(width: 330 * scale, height: 112 * scale)
         .accessibilityHidden(true)
     }
 

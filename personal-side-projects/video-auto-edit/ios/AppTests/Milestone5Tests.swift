@@ -82,7 +82,9 @@ final class Milestone5Tests: XCTestCase {
         XCTAssertEqual(TextRenderer.subtitleBottom(width: 1080, height: 1920), 0.23)
         XCTAssertEqual(TextRenderer.subtitleBottom(width: 1920, height: 1080), 0.08)
         let ev = SubtitleEvent(s: 0, e: 1, lines: ["字幕"])
-        let o = try XCTUnwrap(TextRenderer.subtitleOverlays([ev], width: 1080, height: 1920, fontSize: 54).first)
+        let fs = VideoRenderer.subtitleFontSize(width: 1080, height: 1920)
+        XCTAssertEqual(fs, 75, "縦の字幕は短辺の 7%")
+        let o = try XCTUnwrap(TextRenderer.subtitleOverlays([ev], width: 1080, height: 1920, fontSize: fs).first)
         let cg = try XCTUnwrap(CIContext().createCGImage(o.image, from: o.image.extent))
         let px = try XCTUnwrap(MediaIO.rgba(cg))
         // 白い文字の一番下の行(画像の上から)→ 画面の下からの高さ

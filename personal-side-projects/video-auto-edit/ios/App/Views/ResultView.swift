@@ -56,29 +56,40 @@ struct ResultScreen: View {
             if let r = model.result(id) {
                 GeometryReader { geo in
                     if sizeClass == .regular && geo.size.width > 700 && geo.size.width > geo.size.height {
-                        // iPad の横向きなど: 左に動画(約 60%)、右に操作(縦向きは上下に並べる。横に並べると下が大きく空く)
-                        HStack(alignment: .top, spacing: 28) {
+                        // iPad の横向きなど: 左に動画(約 60%)、右に操作。どちらも上下の真ん中に置く(下が大きく空かないように)
+                        HStack(alignment: .center, spacing: 28) {
                             VStack(alignment: .leading, spacing: 12) {
-                                video(r, width: geo.size.width * 0.58 - 24, maxHeight: geo.size.height * 0.8)
+                                video(r, width: geo.size.width * 0.58 - 24, maxHeight: geo.size.height * 0.78)
                                 metaLine(r)
+                                notes(r)
                             }
                             .frame(width: geo.size.width * 0.58 - 24)
+                            .frame(maxHeight: .infinity, alignment: .center)
                             ScrollView {
-                                actions(r).padding(.bottom, 24)
+                                actions(r)
+                                    .padding(.vertical, 12)
+                                    .frame(minHeight: geo.size.height - 48, alignment: .center)
                             }
                         }
                         .padding(24)
                     } else {
+                        // 縦の動画で知らせがあるときは、動画を少し小さくして、知らせ・保存のボタンまで見えるように
+                        let portraitOut = r.outputSize.height > r.outputSize.width
+                        let heightShare: CGFloat = wide ? 0.55 : (portraitOut && !r.notes.isEmpty ? 0.5 : 0.6)
                         ScrollView {
                             VStack(alignment: .leading, spacing: 18) {
-                                video(r, width: min(wide ? 760 : 600, geo.size.width - 40), maxHeight: geo.size.height * (wide ? 0.5 : 0.6))
-                                metaLine(r)
+                                video(r, width: min(wide ? 900 : 600, geo.size.width - 40), maxHeight: geo.size.height * heightShare)
+                                VStack(spacing: 10) {
+                                    metaLine(r)
+                                    notes(r)
+                                }
                                 actions(r)
                             }
                             .padding(.horizontal, 20)
                             .padding(.vertical, 12)
-                            .frame(maxWidth: wide ? 800 : 640)
+                            .frame(maxWidth: wide ? 940 : 640)
                             .frame(maxWidth: .infinity)
+                            .frame(minHeight: wide ? geo.size.height : 0, alignment: wide ? .center : .top)
                         }
                     }
                 }
@@ -135,11 +146,20 @@ struct ResultScreen: View {
     /// 「12月23日・14秒・Vlog」
     private func metaLine(_ r: EditResult) -> some View {
         let parts = [r.day.map(Format.day), Format.seconds(r.duration), r.style.displayName].compactMap { $0 }
-        return Text(parts.joined(separator: "・"))
+        let text = parts.joined(separator: "・")
+        return Text(Format.keepTokensTogether(text))                  // 折り返すのは「・」の所だけ
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, alignment: .center)
+            .accessibilityLabel(text)
             .accessibilityIdentifier("resultMeta")
+    }
+
+    /// 知らせ(短い SNS・字幕を付けなかった など)。動画のすぐ下に出す(一覧の下では画面の外に隠れていた)
+    @ViewBuilder
+    private func notes(_ r: EditResult) -> some View {
+        if !r.notes.isEmpty { NotesCard(notes: r.notes) }
     }
 
     // MARK: 操作
@@ -157,7 +177,6 @@ struct ResultScreen: View {
             }
             if r.fromSample && r.parentID == nil { sampleCard }
             actionList(r)
-            if !r.notes.isEmpty { NotesCard(notes: r.notes) }
         }
     }
 

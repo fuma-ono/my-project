@@ -39,6 +39,10 @@ struct RootView: View {
 struct HomeView: View {
     @ObservedObject var model: EditorModel
     @State private var showAbout = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// iPad など広い画面では、名前・絵・ボタンを大きくする(画面の中で小さく見えないように)
+    private var regular: Bool { sizeClass == .regular }
+    @ScaledMetric(relativeTo: .largeTitle) private var bigTitle: CGFloat = 56
 
     var body: some View {
         GeometryReader { geo in
@@ -62,19 +66,20 @@ struct HomeView: View {
     }
 
     private var content: some View {
-            VStack(spacing: 28) {
-                VStack(spacing: 10) {
+            VStack(spacing: regular ? 40 : 28) {
+                VStack(spacing: regular ? 14 : 10) {
                     Text(AppInfo.displayName)
-                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                        .font(regular ? .system(size: bigTitle, weight: .bold, design: .rounded)
+                              : .system(.largeTitle, design: .rounded).weight(.bold))
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("appTitle")
                     Text("撮った動画を、選ぶだけで1本に")
-                        .font(.title3.weight(.semibold))
+                        .font(regular ? .title2.weight(.semibold) : .title3.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.top, 12)
-                HomeVisual()
+                HomeVisual(scale: regular ? 1.6 : 1)
                 VStack(spacing: 12) {
                     // 写真の読み取りの許可は求めない(PhotosPicker は許可不要)。
                     // .current: 動画を変換せずに受け取る(画質・HDR・撮影日時を保つ)
@@ -84,7 +89,7 @@ struct HomeView: View {
                             .font(.headline)
                             .foregroundStyle(Color.onAccent)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, regular ? 10 : 6)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
@@ -94,8 +99,9 @@ struct HomeView: View {
                         model.startWithSamples()
                     } label: {
                         Text("サンプルで試す")
+                            .font(regular ? .headline : .body)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 2)
+                            .padding(.vertical, regular ? 8 : 2)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -103,13 +109,13 @@ struct HomeView: View {
                     .accessibilityHint("アプリが描いた見本の動画3本で試します")
                 }
                 Text("🔒 端末の中だけで処理・登録なし・無料")
-                    .font(.footnote)
+                    .font(regular ? .subheadline : .footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("privacyCaption")
             }
             .padding(24)
-            .frame(maxWidth: 640)
+            .frame(maxWidth: regular ? 600 : 640)
             .frame(maxWidth: .infinity)
     }
 }

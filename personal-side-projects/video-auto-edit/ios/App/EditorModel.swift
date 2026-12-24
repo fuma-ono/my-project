@@ -149,7 +149,21 @@ final class EditorModel: ObservableObject {
     var style: EditStyle { EditStyle.named(styleID) }
     var isBusy: Bool { phase == .working || phase == .importing }
     var usableClips: [StagedClip] { clips.filter { !$0.failed } }
-    var canCreate: Bool { !isBusy && !usableClips.isEmpty }
+    var canCreate: Bool { Self.createEnabled(phase: phase, usableClips: usableClips.count) }
+    /// 失敗のカードを出している(「1本にまとめる」は押せない。選び直すか、一時的な失敗なら「もう一度作る」)
+    var isFailed: Bool {
+        if case .failed = phase { return true }
+        return false
+    }
+
+    /// 「1本にまとめる」を押せるか。処理中・失敗のカードを出している間は押せない(押しても同じエラーになるため)。
+    /// 動画を選び直す・サンプルにすると、状態が idle に戻って押せるようになる
+    static func createEnabled(phase: Phase, usableClips: Int) -> Bool {
+        switch phase {
+        case .working, .importing, .failed: return false
+        case .idle, .done, .stopped: return usableClips > 0
+        }
+    }
     /// 止めた・失敗したあとに「もう一度作る」を出す
     var canRetry: Bool {
         guard !isBusy, lastSource != nil else { return false }
@@ -808,7 +822,7 @@ extension StagedClip {
         var utc: Date?
         if let item = try? await asset.load(.creationDate), let date = try? await item.load(.dateValue) { utc = date }
         info.day = TitlePlanner.captureDay(quickTime: await VideoAnalyzer.quickTimeCreationDate(asset), utc: utc)
-        info.thumbnail = await Thumbnailer.image(url, at: min(1.0, d / 2), maxSide: 360)
+        info.thumbnail = await Thumbnailer.image(url, at: min(1.0, d / 2), maxSide: 600)   // iPad の大きな絵でもぼけない大きさ
         return info
     }
 }
@@ -842,6 +856,22 @@ enum Format {
     }
 
     static func day(_ d: TitlePlanner.Day) -> String { "\(d.month)月\(d.day)日" }
+
+    /// 「・」でつないだまとめ(「3本・計0:21・12月23日」)を、「・」(と「〜」の後)の所だけで折り返す形にする。
+    /// 日本語の文字は 1 字ごとに折り返せるので、とても大きな文字では「12月」と「23日」の間で分かれていた。
+    /// 1 つの項目の字の間に WORD JOINER(U+2060、幅も音も無い)を入れて、項目の中では折り返さない
+    static let wordJoiner: Character = "\u{2060}"
+    static func keepTokensTogether(_ text: String, separator: Character = "・") -> String {
+        text.split(separator: separator, omittingEmptySubsequences: false).map { token -> String in
+            var out = ""
+            let chars = Array(token)
+            for (i, c) in chars.enumerated() {
+                out.append(c)
+                if i + 1 < chars.count && c != "〜" { out.append(wordJoiner) }
+            }
+            return out
+        }.joined(separator: String(separator))
+    }
 
     /// 撮影日の範囲(「12月23日」「12月20日〜23日」「12月30日〜1月2日」)
     static func dayRange(_ days: [TitlePlanner.Day]) -> String? {

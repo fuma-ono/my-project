@@ -51,10 +51,16 @@ final class VideoRenderer {
         var fixedSubtitles: [SubtitleEvent]?
     }
 
-    /// 字幕の字の大きさ(短辺の 5%、最小 36)
+    /// 字幕の字の大きさ。横は短辺の 5%(最小 36)。縦(SNS)は短辺の 7%(1080×1920 で 75 画素、最小 50):
+    /// 縦の動画は手に持った画面いっぱいに見るので、5%(54 画素)では小さく見えた(2026-12-24、画面のレビュー)。
+    /// 1 行に入る字は幅で決まり(縦は約 12 字)、1 行 16 字・2 行までの決まりはそのまま
     static func subtitleFontSize(width: Int, height: Int) -> Double {
-        max(36, Double(Int(Double(min(width, height)) * 0.05)))
+        let short = Double(min(width, height))
+        if height > width { return max(50, Double(Int(short * portraitSubtitleRatio))) }
+        return max(36, Double(Int(short * 0.05)))
     }
+    /// 縦の動画の字幕の大きさ(短辺に対する割合)
+    static let portraitSubtitleRatio = 0.07
 
     /// 字幕の行分けの設定(画面の幅と字の大きさから。字幕を直す画面の確認にも使う)
     static func subtitleLayout(width: Int, height: Int) -> SubtitleLayout {
@@ -250,6 +256,14 @@ final class VideoRenderer {
         if let fixed = text.fixedSubtitles {
             // 字幕を直して書き出し直す: 文字起こしからは作らない
             subEvents = fixed.filter { $0.e > $0.s && $0.s < total.seconds && Captions.chars($0.lines) > 0 }
+            // 別の大きさの画面で行分けした字幕(横で直した字幕を縦に使うときなど)は、幅に収まらない行だけ分け直す
+            let layout = Self.subtitleLayout(width: spec.width, height: spec.height)
+            subEvents = subEvents.map { e in
+                guard !e.lines.allSatisfy(layout.fits) else { return e }
+                var f = e
+                f.lines = SubtitleEditList.lines(for: e.lines.joined(), layout: layout)
+                return f
+            }
         } else if text.subtitles && !text.words.isEmpty {
             let layout = Self.subtitleLayout(width: spec.width, height: spec.height)
             let durations = Dictionary(clips.map { ($0.idx, $0.duration) }, uniquingKeysWith: { a, _ in a })
