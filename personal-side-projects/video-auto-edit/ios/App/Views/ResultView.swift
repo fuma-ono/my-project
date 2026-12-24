@@ -182,15 +182,11 @@ struct ResultScreen: View {
     @ViewBuilder
     private func saveShare(_ r: EditResult) -> some View {
         VStack(spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    saveButton(r)
-                    shareButton(r)
-                }
-                VStack(spacing: 10) {
-                    saveButton(r)
-                    shareButton(r)
-                }
+            // 横に入れば横、入らなければ縦(とても大きな文字・狭い画面)。ボタンは 1 つずつだけ作る(ViewThatFits は並べ方の候補ごとに
+            // ボタンを作り、測り直しで選ぶ候補が変わると、表示中のボタンが作り直される。作り直しの間に押した操作は届かない)
+            SideBySideOrStacked {
+                saveButton(r)
+                shareButton(r)
             }
             if r.savedToPhotos {
                 Button {
@@ -244,22 +240,17 @@ struct ResultScreen: View {
             .disabled(saving)
             .accessibilityIdentifier("saveButton")
             .saveTraceForScreenshots(model)
+            .countAppearancesForScreenshots(model)
         }
     }
 
     @ViewBuilder
     private func shareButton(_ r: EditResult) -> some View {
         let title = "Clipwrap・" + [r.day.map(Format.day), r.style.displayName].compactMap { $0 }.joined(separator: "・")
-        Group {
-            if let thumb = r.thumbnail {
-                ShareLink(item: r.outputURL, preview: SharePreview(title, image: Image(uiImage: thumb))) {
-                    shareLabel
-                }
-            } else {
-                ShareLink(item: r.outputURL, preview: SharePreview(title)) {
-                    shareLabel
-                }
-            }
+        // できあがりの絵は少し遅れて読み込まれる。絵の有る・無しで別のボタンにすると、読み込んだときにボタンが作り直されるので、1 つのボタンにする
+        let preview = r.thumbnail.map { Image(uiImage: $0) } ?? Image(systemName: "film")
+        ShareLink(item: r.outputURL, preview: SharePreview(title, image: preview)) {
+            shareLabel
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
@@ -563,7 +554,77 @@ struct MusicSheet: View {
     }
 }
 
+/// 子(「写真に保存」「共有」)を同じ幅で横に並べる。いちばん広い子が半分の幅に入らなければ、縦に積む。
+/// ViewThatFits と同じ見た目の選び方だが、子は 1 つずつだけ(並べ方が変わってもボタンは同じもののまま。押した操作が消えない)
+struct SideBySideOrStacked: Layout {
+    var hSpacing: CGFloat = 12
+    var vSpacing: CGFloat = 10
+
+    private func horizontal(_ width: CGFloat?, _ subviews: Subviews) -> Bool {
+        guard subviews.count > 1, let width, width.isFinite else { return true }
+        let n = CGFloat(subviews.count)
+        let half = (width - hSpacing * (n - 1)) / n
+        let widest = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return widest <= half
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let n = CGFloat(subviews.count)
+        if horizontal(proposal.width, subviews) {
+            let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+            let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+                ?? ((ideal.map(\.width).max() ?? 0) * n + hSpacing * (n - 1))
+            let each = (width - hSpacing * (n - 1)) / n
+            let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: each, height: nil)).height }.max() ?? 0
+            return CGSize(width: width, height: height)
+        } else {
+            let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+                ?? (subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0)
+            let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+            return CGSize(width: width, height: heights.reduce(0, +) + vSpacing * (n - 1))
+        }
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let n = CGFloat(subviews.count)
+        if horizontal(bounds.width, subviews) {
+            let each = (bounds.width - hSpacing * (n - 1)) / n
+            var x = bounds.minX
+            for v in subviews {
+                v.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                        proposal: ProposedViewSize(width: each, height: bounds.height))
+                x += each + hSpacing
+            }
+        } else {
+            var y = bounds.minY
+            for v in subviews {
+                let h = v.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+                v.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading,
+                        proposal: ProposedViewSize(width: bounds.width, height: h))
+                y += h + vSpacing
+            }
+        }
+    }
+}
+
 private extension View {
+    /// 画面の確認用(Debug のビルドで UI テストから起動したときだけ): 「写真に保存」のボタンが画面に出た回数を数える。
+    /// できあがりの画面でボタンが作り直されたか(2 回以上)を、保存の記録と一緒にログに出すため
+    @ViewBuilder
+    func countAppearancesForScreenshots(_ model: EditorModel) -> some View {
+        #if DEBUG
+        if ScreenshotHooks.enabled {
+            onAppear { model.noteSaveButtonAppeared() }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
     /// 画面の確認用(Debug のビルドで UI テストから起動したときだけ): 保存の段階の記録を読み上げの値に出す。
     /// UI テストが「保存しました」を待ちきれなかったときに、押した操作がアプリに届いたか・どこで止まったかをログに出すため
     @ViewBuilder

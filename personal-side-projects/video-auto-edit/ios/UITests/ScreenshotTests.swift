@@ -60,8 +60,50 @@ final class ScreenshotTests: XCTestCase {
         sleep(2)                                                // サムネイルが出るのを待つ
     }
 
+    /// 要素の今の様子(無ければ nil)。`exists` の後に `isHittable`・`frame` を読むと、その間に要素が作り直されたときに
+    /// 「No matches found」でテストがその場で止まる。snapshot() は無ければ throw するだけなので、待ち・押し直しに使える
+    @MainActor
+    private func peek(_ element: XCUIElement) -> XCUIElementSnapshot? { try? element.snapshot() }
+
+    /// 要素が画面の中に出て、押せる状態で、同じ位置に steady 秒続けてあるまで待つ(できあがりの画面が落ち着くまで)。
+    /// 待つ間に要素が消えた回数をログに出す。落ち着いたときの位置を返す(落ち着かなければ nil)
+    @MainActor
+    private func waitUntilSteady(_ element: XCUIElement, in app: XCUIApplication, steady: TimeInterval = 2,
+                                 timeout: TimeInterval, label: String) -> CGRect? {
+        let started = Date()
+        let end = started.addingTimeInterval(timeout)
+        let screen = peek(app)?.frame ?? .zero
+        var last: CGRect?
+        var since = Date()
+        var gone = 0, wasThere = false
+        while Date() < end {
+            if let s = peek(element), s.isEnabled, !s.frame.isEmpty, screen.isEmpty || screen.contains(s.frame) {
+                if last != s.frame { last = s.frame; since = Date() }
+                wasThere = true
+                if Date().timeIntervalSince(since) >= steady {
+                    print("VAE-HOOK \(label) steady after \(String(format: "%.1f", Date().timeIntervalSince(started)))s gone=\(gone) frame=\(s.frame)")
+                    return s.frame
+                }
+            } else {
+                if wasThere { gone += 1; wasThere = false }
+                last = nil
+            }
+            usleep(250_000)
+        }
+        print("VAE-HOOK \(label) not steady in \(Int(timeout))s gone=\(gone)")
+        return nil
+    }
+
+    /// 画面の要素の木をログに出す(CI のログで、何が出ていたかがわかるように。長いので 150 行まで)
+    @MainActor
+    private func dumpTree(_ app: XCUIApplication, _ why: String) {
+        let lines = app.debugDescription.split(separator: "\n").prefix(150)
+        for line in lines { print("VAE-FAIL tree(\(why)) \(line)") }
+    }
+
     /// 「写真に保存」→「保存しました」。押した操作がアプリに届いたかを、保存の段階の記録(Debug のアプリが
-    /// ボタンの読み上げの値に出す「tap@0.00>start@0.00>auth=3@0.01>done@2.40」)で確かめ、届いていなければ押し直す(3 回まで)。
+    /// ボタンの読み上げの値に出す「idle appear=1」→「tap@0.00>start@0.00>auth=3@0.01>done@2.40」)で確かめ、届いていなければ押し直す(5 回まで)。
+    /// 押す前に、ボタンが同じ位置に 2 秒続けてあるまで待ち(できあがりの画面が落ち着くまで)、押すたびに探し直す。
     /// 届いた後は、写真の許可の画面が出れば許可しながら 120 秒まで待つ。記録はログ(VAE-HOOK save)に出す
     @MainActor
     private func saveToPhotos(_ app: XCUIApplication) {
@@ -69,30 +111,42 @@ final class ScreenshotTests: XCTestCase {
         let saved = app.descendants(matching: .any)["savedLabel"]
         XCTAssertTrue(save.waitForExistence(timeout: 10), "写真に保存のボタンが無い")
         func trace() -> String {
-            let element = saved.exists ? saved : save
-            return element.exists ? (element.value as? String ?? "?") : "(ボタンが無い)"
+            if let s = peek(saved) { return s.value as? String ?? "?" }
+            if let s = peek(save) { return s.value as? String ?? "?" }
+            return "(ボタンが無い)"
         }
         print("VAE-HOOK save before: \(trace())")
-        for attempt in 1...3 {
-            if saved.exists { break }
-            XCTAssertTrue(save.isHittable, "写真に保存のボタンを押せない")
-            save.tap()
+        var reached = false
+        for attempt in 1...5 {
+            if peek(saved) != nil { reached = true; break }
+            // 探し直して、押せる状態で落ち着くまで待つ。押すのは、その位置(要素を引き直さないので、押す瞬間に作り直されていても止まらない)
+            guard let frame = waitUntilSteady(save, in: app, timeout: 30, label: "save \(attempt)") else {
+                print("VAE-HOOK save tap \(attempt): ボタンが落ち着かない: \(trace())")
+                continue
+            }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+                .tap()
             // 押した操作がアプリに届くと、記録が「tap@」から始まる(届く前は「idle」)
-            var reached = false
             let end = Date().addingTimeInterval(5)
             repeat {
-                if saved.exists || trace().hasPrefix("tap") { reached = true; break }
+                if peek(saved) != nil || trace().hasPrefix("tap") { reached = true; break }
                 usleep(250_000)
             } while Date() < end
             print("VAE-HOOK save tap \(attempt) reached=\(reached): \(trace())")
             if reached { break }
         }
+        if !reached {
+            dumpTree(app, "save")
+            XCTFail("写真に保存を押しても届かない(保存の記録: \(trace()))")
+        }
         let deadline = Date().addingTimeInterval(120)
-        while !saved.exists && Date() < deadline {
+        while peek(saved) == nil && Date() < deadline {
             allowSystemAlert(timeout: 0)
             _ = saved.waitForExistence(timeout: 2)
         }
         print("VAE-HOOK save end: \(trace())")
+        if peek(saved) == nil { dumpTree(app, "saved") }
         require(saved, timeout: 1, "保存しましたにならない(保存の記録: \(trace()))")
     }
 

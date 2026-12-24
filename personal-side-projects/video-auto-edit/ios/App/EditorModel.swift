@@ -802,6 +802,12 @@ final class EditorModel: ObservableObject {
         let t = String(format: "%.2f", Date().timeIntervalSince(saveTraceStart))
         saveTrace += (saveTrace.isEmpty ? "" : ">") + "\(step)@\(t)"
     }
+    /// 「写真に保存」のボタンが画面に出た回数(押す前の記録「idle appear=1」に出す。2 以上 = ボタンが作り直された)
+    private(set) var saveButtonAppears = 0
+    func noteSaveButtonAppeared() {
+        saveButtonAppears += 1
+        if saveTrace.hasPrefix("idle") { saveTrace = "idle appear=\(saveButtonAppears)" }
+    }
     #else
     private func traceSave(_ step: String, reset: Bool = false) {}
     #endif
