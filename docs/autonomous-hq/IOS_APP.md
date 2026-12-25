@@ -47,7 +47,9 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - ホームのコマの浮く動きは、画面の確認用の UI テスト(`-VAEScreenshots`)でも止める(`Motion.decorative`)。Release では動く
 - **CI**: 8379826(push の run https://github.com/fuma-ono/my-project/actions/runs/51698888547 。1 回目は VAECore とスクリーンショットのジョブにランナーが割り当てられず取り消し → 失敗したジョブの再実行で成功): VAECore `swift test` 101 件(1 件スキップ、失敗 0)、App の build + test 67 件(2 件スキップ = 実機だけの Vision の特徴量・端末内の日本語音声認識、失敗 0。`DesignV4Tests` 10 件・`Milestone7Tests` 2 件成功)、実機向けビルド・Release に画面の確認用の仕掛けが無いこと・strict concurrency の確認 成功、スクリーンショット iPhone 5 件・iPad 1 件 成功(36 枚。ホーム画面にアイコンが出ていることも確かめた)。
   44b7673(画面を見ての直し、run https://github.com/fuma-ono/my-project/actions/runs/51710500649 。VAECore・スクリーンショットはランナーが割り当てられず 3 回取り消し → 再実行で成功): VAECore 101 件(1 件スキップ、失敗 0)、App 67 件(2 件スキップ、失敗 0。テストの並行処理の警告 0)、実機向けビルド・Release の確認・strict concurrency 成功、スクリーンショット iPhone 5 件・iPad 1 件 成功。
-  この画像で、iPad の縦のできあがりの道具のタイルが縦に大きく伸びていた(組を真ん中に置くために高さを広げた分をタイルが取った)ので、`ToolGrid` を自分の高さのままにした(FIXCOMMIT)。FIXRESULT
+  この画像で、iPad の縦のできあがりの道具のタイルが縦に大きく伸びていた(組を真ん中に置くために高さを広げた分をタイルが取った)ので、`ToolGrid` を自分の高さのままにした(c71509f)。
+  **c71509f(run https://github.com/fuma-ono/my-project/actions/runs/51727568097 。1 回目は 3 つのジョブともランナーが割り当てられず取り消し → 再実行で成功)**: VAECore `swift test` 101 件(1 件スキップ、失敗 0)、App の build + test 67 件(2 件スキップ = 実機だけの Vision の特徴量・端末内の日本語音声認識、失敗 0)、実機向けビルド・Release に画面の確認用の仕掛けが無いこと・strict concurrency の確認 成功(テストの警告 0。残りは前からの `usesCPUOnly` の非推奨 3 か所)、スクリーンショット iPhone 5 件・iPad 1 件 成功(31 枚 + 動画のコマ 5 枚。保存は 1 回目の押しで届いた)。この画像を vae-eval/screens-v4/ に置いた(README.md 付き、どの画像も開いて目で見た)
+- **まだ確かめていない・弱い所**: 実機で動き(ホームの浮き・処理中の入れ替え・保存の bounce・押した時の縮み)を見ていない。音楽のシートは半分の高さで下に少し空き。iPad の作る前の確認はサンプル 3 本だと下が空く(仕様どおり上から置く)。iPad 横の作る前の確認は大きなタイトルが左端で中身が真ん中。iOS 18 以上のダーク・色付きのアイコン(仕様では任意)は作っていない
 
 ## できあがりの「写真に保存」が作り直されないように(2026-12-24、dd28575・97749fc・c0b6160)
 
