@@ -2,7 +2,7 @@ import AVKit
 import SwiftUI
 import VAECore
 
-/// E 字幕を直す: 上に小さな動画、下に字幕の一覧。行を押すとその場面から再生。文字を直す・左にスワイプで消す →
+/// E 字幕を直す(仕様 8.5): 上に動画、下に字幕ごとのカード。時間のチップを押すとその場面から再生。文字を直す・左にスワイプで消す →
 /// 「反映する」で書き出し直す(解析・場面の選び直しはしない)
 struct SubtitleEditView: View {
     let videoURL: URL
@@ -34,34 +34,45 @@ struct SubtitleEditView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // 動画の形のままの大きさにする(横いっぱいの黒い帯を出さない)
+                // 上に動画(動画の形のまま、角 12)。その下に説明
                 VideoPlayer(player: player.player)
                     .aspectRatio(aspect, contentMode: .fit)
                     .frame(maxHeight: 220)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
                     .accessibilityLabel("できあがった動画")
+                Text("押すとその場面から再生します。ごみ箱のボタンか、左にスワイプで消せます")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.textSecondary)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
                 List {
-                    Section {
-                        ForEach(edits.items) { item in
-                            row(item)
-                        }
-                    } header: {
-                        Text("押すとその場面から再生します。ごみ箱のボタンか、左にスワイプで消せます")
-                            .textCase(nil)
+                    ForEach(edits.items) { item in
+                        row(item)
+                            .listRowInsets(EdgeInsets(top: 12, leading: 36, bottom: 12, trailing: 36))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(rowBackground(item))
                     }
                     if edits.hasChanges {
-                        Section {
-                            Button("すべて元に戻す", role: .destructive) { edits.revertAll() }
-                                .accessibilityIdentifier("revertAllSubtitles")
-                        }
+                        Button("すべて元に戻す", role: .destructive) { edits.revertAll() }
+                            .buttonStyle(TextButtonStyle(font: .subheadline.weight(.semibold)))
+                            .frame(maxWidth: .infinity)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                            .accessibilityIdentifier("revertAllSubtitles")
                     }
                 }
-                .listStyle(.insetGrouped)
+                .listStyle(.plain)
+                .listRowSpacing(12)
+                .scrollContentBackground(.hidden)
+                .contentMargins(.top, 12, for: .scrollContent)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Palette.background.ignoresSafeArea())
             .navigationTitle("字幕を直す")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -76,6 +87,7 @@ struct SubtitleEditView: View {
                         onApply(edits)
                         dismiss()
                     }
+                    .fontWeight(.semibold)
                     .disabled(!canApply)
                     .accessibilityIdentifier("rerenderSubtitles")
                     .accessibilityHint("直した字幕で、動画を作り直します")
@@ -87,11 +99,20 @@ struct SubtitleEditView: View {
             }
         }
         .interactiveDismissDisabled(edits != applied)
+        .presentationDetents([.large])
+        .appSheet()
         .onAppear { player.load(videoURL, autoplay: false) }
         .onDisappear { player.pause() }
         .onChange(of: focused) { _, id in
             if let id, let item = edits.items.first(where: { $0.id == id }) { player.play(from: item.start) }
         }
+    }
+
+    /// 字幕ごとのカード(左右 20pt 空ける)。直した字幕は柿色の縁、消した字幕は NeutralFill の面
+    private func rowBackground(_ item: SubtitleEditList.Item) -> some View {
+        CardShape(fill: item.removed ? Palette.neutralFill : Palette.surface,
+                  selectedBorder: !item.removed && item.isEdited ? 1.5 : 0)
+            .padding(.horizontal, 20)
     }
 
     @ViewBuilder
@@ -100,66 +121,77 @@ struct SubtitleEditView: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Self.timeLabel(item.start))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Palette.textSecondary)
                     Text(item.originalLines.joined(separator: " "))
+                        .font(.body)
                         .strikethrough()
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Palette.textSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Button("元に戻す") { edits.restore(item.id) }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(TextButtonStyle(font: .subheadline.weight(.semibold)))
                     .accessibilityIdentifier("restoreSubtitle-\(item.id)")
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(Self.timeLabel(item.start))の字幕、消しました")
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Button {
                         player.play(from: item.start)
                     } label: {
-                        Label(Self.timeLabel(item.start), systemImage: "play.circle")
-                            .font(.caption.monospacedDigit())
+                        Label(Self.timeLabel(item.start), systemImage: "play.circle.fill")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Palette.accent)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(PressDimStyle(pressed: 0.6))
                     .accessibilityLabel("\(Self.timeLabel(item.start))から再生")
                     if item.isEdited {
                         Text(item.isHidden ? "出さない" : "直した")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Palette.accentSoftText)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Palette.accentSoft))
                     }
                     Spacer(minLength: 8)
                     if item.isEdited {
                         Button("元の文字") { edits.revert(item.id) }
-                            .buttonStyle(.borderless)
-                            .font(.caption)
+                            .buttonStyle(TextButtonStyle(font: .subheadline))
                     }
-                    // 左に払うのに気づかない人のために、消すボタンも小さく出す
+                    // 左に払うのに気づかない人のために、消すボタンも出す(消すのは元に戻せるので、赤ではなく灰色)
                     Button {
                         edits.remove(item.id)
                     } label: {
                         Image(systemName: "trash")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.body)
+                            .foregroundStyle(Palette.textSecondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(PressDimStyle(pressed: 0.6))
                     .accessibilityLabel("この字幕を消す")
                     .accessibilityIdentifier("removeSubtitle-\(item.id)")
                 }
                 TextField("字幕", text: textBinding(item.id), axis: .vertical)
+                    .font(.body)
+                    .foregroundStyle(Palette.textPrimary)
                     .lineLimit(1...3)
                     .textFieldStyle(.plain)
                     .focused($focused, equals: item.id)
                     .accessibilityLabel("\(Self.timeLabel(item.start))の字幕")
                     .accessibilityIdentifier("subtitleField-\(item.id)")
                 if let message = SubtitleEditList.problem(item.text, layout: layout) {
-                    Text(message).font(.caption).foregroundStyle(.red)
+                    Label(message, systemImage: "exclamationmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.destructiveText)
                 } else if item.isHidden {
-                    Text("空のままにすると、この字幕は出しません").font(.caption).foregroundStyle(.secondary)
+                    Text("空のままにすると、この字幕は出しません").font(.footnote).foregroundStyle(Palette.textSecondary)
                 }
             }
-            .padding(.vertical, 2)
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button {
                     edits.remove(item.id)

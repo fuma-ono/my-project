@@ -5,7 +5,7 @@ struct VAEApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .tint(Color.accentColor)
+                .tint(Palette.accent)
                 .modifier(ScreenshotAppearance())
         }
     }

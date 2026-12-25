@@ -217,7 +217,7 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// iPhone(ライト): A ホーム、B 作る前の確認・スタイル 3 つ・細かい設定、C 処理中、D できあがり(Vlog)・保存した・
-    /// AI が選んだ場面・音楽・字幕を直す、D SNS 用(縦)、このアプリについて。できあがりの動画のコマも取り出す
+    /// AI が選んだ場面・音楽・字幕を直す、D SNS 用(縦)、このアプリについて、ホーム画面のアイコン。できあがりの動画のコマも取り出す
     @MainActor
     func test01_MainFlow() throws {
         try XCTSkipIf(isPad, "iPad は test06")
@@ -313,6 +313,23 @@ final class ScreenshotTests: XCTestCase {
         sleep(2)
         snap("10_about")
         sleep(6)                                                // 動画のコマの書き出し(-VAEExportFrames)が終わるのを待つ
+        snapHomeScreenIcon("13_homescreen_icon")
+    }
+
+    /// ホーム画面(springboard)に出たアプリのアイコンを撮る(アイコンを実際の大きさで確かめるため)。アプリを閉じてから撮る
+    @MainActor
+    private func snapHomeScreenIcon(_ name: String) {
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = springboard.icons["Clipwrap"]
+        if !icon.exists {
+            // 1 ページ目に無ければ、次のページへ
+            springboard.swipeLeft()
+            sleep(2)
+        }
+        print("VAE-HOOK homescreen icon exists=\(icon.exists)")
+        snap(name)
     }
 
     /// エラー: 使える動画が無い(0.15 秒の動画だけ。本当のエラーの表示)
@@ -405,6 +422,8 @@ final class ScreenshotTests: XCTestCase {
         openSamples(app)
         snap("02_prepare_landscape")
         XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        snapHomeScreenIcon("13_homescreen_icon")
     }
 
     /// 要素が出るのを待つ。出なければ、その時の画面を撮り、見えている文字・ボタンをログに出してから失敗にする(CI のログで原因がわかるように)

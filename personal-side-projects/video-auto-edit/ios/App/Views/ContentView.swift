@@ -35,87 +35,289 @@ struct RootView: View {
     }
 }
 
-/// A ホーム
+/// 飾りの動き(ホームのコマの浮き)を動かしてよいか。画面の確認用の UI テストでは止める
+/// (くり返す動きがあると、UI テストが画面が落ち着くのを待ち続けて遅くなるため)。「視差効果を減らす」でも止める(各画面で見る)
+enum Motion {
+    static var decorative: Bool {
+        #if DEBUG
+        return !ScreenshotHooks.enabled
+        #else
+        return true
+        #endif
+    }
+}
+
+/// A ホーム(仕様 8.1): ロゴ・サンプルのコマの重なり・見出し・「動画を選ぶ」
 struct HomeView: View {
     @ObservedObject var model: EditorModel
     @State private var showAbout = false
     @Environment(\.horizontalSizeClass) private var sizeClass
-    /// iPad など広い画面では、名前・絵・ボタンを大きくする(画面の中で小さく見えないように)
-    private var regular: Bool { sizeClass == .regular }
-    @ScaledMetric(relativeTo: .largeTitle) private var bigTitle: CGFloat = 56
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// iPad の見出し(44pt。文字の大きさの設定に合わせて変わる)
+    @ScaledMetric(relativeTo: .largeTitle) private var padTitle: CGFloat = 44
+
+    private var ax: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
         GeometryReader { geo in
+            let regular = sizeClass == .regular
+            let landscape = regular && geo.size.width > geo.size.height
             ScrollView {
-                content
-                    .frame(minHeight: geo.size.height)                 // 画面の高さより短いときは、上下の真ん中に
-            }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showAbout = true
-                } label: {
-                    Label("このアプリについて", systemImage: "info.circle")
+                Group {
+                    if landscape {
+                        padLandscape(geo.size)
+                    } else if regular {
+                        padPortrait(geo.size)
+                    } else {
+                        phone(geo.size)
+                    }
                 }
-                .accessibilityIdentifier("aboutButton")
+                .frame(minHeight: geo.size.height)
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
+        .background(Palette.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showAbout) { AboutView() }
     }
 
-    private var content: some View {
-            VStack(spacing: regular ? 40 : 28) {
-                VStack(spacing: regular ? 14 : 10) {
-                    Text(AppInfo.displayName)
-                        .font(regular ? .system(size: bigTitle, weight: .bold, design: .rounded)
-                              : .system(.largeTitle, design: .rounded).weight(.bold))
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("appTitle")
-                    Text("撮った動画を、選ぶだけで1本に")
-                        .font(regular ? .title2.weight(.semibold) : .title3.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.top, 12)
-                HomeVisual(scale: regular ? 1.6 : 1)
-                VStack(spacing: 12) {
-                    // 写真の読み取りの許可は求めない(PhotosPicker は許可不要)。
-                    // .current: 動画を変換せずに受け取る(画質・HDR・撮影日時を保つ)
-                    PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos,
-                                 preferredItemEncoding: .current) {
-                        Label("動画を選ぶ", systemImage: "photo.on.rectangle.angled")
-                            .font(.headline)
-                            .foregroundStyle(Color.onAccent)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, regular ? 10 : 6)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("pickVideos")
-                    .accessibilityHint("写真から動画を選びます。一度に30本まで選べます")
-                    Button {
-                        model.startWithSamples()
-                    } label: {
-                        Text("サンプルで試す")
-                            .font(regular ? .headline : .body)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, regular ? 8 : 2)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("trySamples")
-                    .accessibilityHint("アプリが描いた見本の動画3本で試します")
-                }
-                Text("🔒 端末の中だけで処理・登録なし・無料")
-                    .font(regular ? .subheadline : .footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("privacyCaption")
+    // MARK: 並べ方
+
+    private func phone(_ size: CGSize) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            topRow(logo: true)
+            Spacer(minLength: 12)
+            if !ax {
+                // 縦が足りない画面(小さな iPhone)では 0.75 倍
+                HomeHero(scale: size.height < 720 ? 0.75 : 1)
+                    .frame(maxWidth: .infinity)
+                Spacer(minLength: 20)
             }
-            .padding(24)
-            .frame(maxWidth: regular ? 600 : 640)
-            .frame(maxWidth: .infinity)
+            headline(font: .largeTitle.weight(.bold), alignment: .leading)
+            Spacer(minLength: 28)
+            actions
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .padding(.bottom, 16)
+    }
+
+    private func padPortrait(_ size: CGSize) -> some View {
+        VStack(spacing: 0) {
+            topRow(logo: true)
+            Spacer(minLength: 24)
+            VStack(spacing: 40) {
+                if !ax { HomeHero(scale: min(1.5, max(0.75, (size.height - 420) / 290))) }
+                headline(font: .system(size: padTitle, weight: .bold), alignment: .center)
+                actions.frame(maxWidth: 420)
+            }
+            .frame(maxWidth: 560)
+            Spacer(minLength: 24)
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 12)
+        .padding(.bottom, 24)
+    }
+
+    private func padLandscape(_ size: CGSize) -> some View {
+        VStack(spacing: 0) {
+            topRow(logo: false)
+            Spacer(minLength: 16)
+            HStack(alignment: .center, spacing: 0) {
+                Group {
+                    if !ax { HomeHero(scale: min(1.6, max(0.6, (size.height - 100) / 290))) }
+                }
+                .frame(width: (size.width - 64) * 0.55)
+                VStack(alignment: .leading, spacing: 28) {
+                    logo
+                    headline(font: .system(size: padTitle, weight: .bold), alignment: .leading)
+                    actions.frame(maxWidth: 400)
+                }
+                .frame(width: (size.width - 64) * 0.45, alignment: .leading)
+            }
+            Spacer(minLength: 16)
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 12)
+        .padding(.bottom, 24)
+    }
+
+    // MARK: 部品
+
+    /// 左上のロゴ(アイコンの小さな形 +「Clipwrap」)と、右の「このアプリについて」
+    private func topRow(logo showLogo: Bool) -> some View {
+        HStack(spacing: 8) {
+            if showLogo { logo }
+            Spacer(minLength: 8)
+            Button {
+                showAbout = true
+            } label: {
+                Label("このアプリについて", systemImage: "info.circle")
+                    .labelStyle(.iconOnly)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Palette.accent)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Palette.surface).shadow(color: .black.opacity(0.08), radius: 3, y: 1))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressDimStyle())
+            .accessibilityIdentifier("aboutButton")
+        }
+    }
+
+    private var logo: some View {
+        HStack(spacing: 8) {
+            BrandMark(size: 28)
+            Text(AppInfo.displayName)
+                .font(.title3.weight(.bold))
+                .tracking(-0.3)
+                .foregroundStyle(Palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("appTitle")
+        }
+    }
+
+    private func headline(font: Font, alignment: TextAlignment) -> some View {
+        let frameAlign: Alignment = alignment == .center ? .center : .leading
+        let sub = "AIが良い場面を選んで、音楽と字幕をつけます"
+        return VStack(alignment: alignment == .center ? .center : .leading, spacing: 12) {
+            Text("撮った動画を、\n選ぶだけで1本に")
+                .font(font)
+                .lineSpacing(4)
+                .foregroundStyle(Palette.textPrimary)
+                .multilineTextAlignment(alignment)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("撮った動画を、選ぶだけで1本に")
+            // 折り返すのは「、」の所だけ(「つけます」の「す」だけが次の行に行かないように)
+            Text(Format.keepTokensTogether(sub, separator: "、"))
+                .font(.body)
+                .foregroundStyle(Palette.textSecondary)
+                .multilineTextAlignment(alignment)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(sub)
+        }
+        .frame(maxWidth: .infinity, alignment: frameAlign)
+    }
+
+    private var actions: some View {
+        VStack(spacing: 0) {
+            // 写真の読み取りの許可は求めない(PhotosPicker は許可不要)。
+            // .current: 動画を変換せずに受け取る(画質・HDR・撮影日時を保つ)
+            PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos,
+                         preferredItemEncoding: .current) {
+                Label("動画を選ぶ", systemImage: "photo.on.rectangle.angled")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .accessibilityIdentifier("pickVideos")
+            .accessibilityHint("写真から動画を選びます。一度に30本まで選べます")
+            Button("サンプルで試す") {
+                model.startWithSamples()
+            }
+            .buttonStyle(TextButtonStyle())
+            .padding(.top, 8)
+            .accessibilityIdentifier("trySamples")
+            .accessibilityHint("アプリが描いた見本の動画3本で試します")
+            Label("端末の中だけで処理・登録なし・無料", systemImage: "lock.fill")
+                .font(.footnote)
+                .foregroundStyle(Palette.textSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 12)
+                .accessibilityIdentifier("privacyCaption")
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// ホームのコマの重なり(仕様 8.1): サンプル動画の 3 つのコマ(夕暮れ・公園・夜の街)を重ね、前のコマに帯「12月24日・3本を1本に」。
+/// 帯は「束ねて 1 本に」の印で、アプリアイコンと同じ形。コマはゆっくり浮く(視差効果を減らす設定では動かさない)。読み上げには出さない
+struct HomeHero: View {
+    var scale: CGFloat = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var floating = false
+
+    private var animates: Bool { Motion.decorative && !reduceMotion }
+
+    var body: some View {
+        let s = scale
+        ZStack {
+            backCard(SampleFrames.night, index: 0)
+                .rotationEffect(.degrees(-7))
+                .offset(x: -78 * s, y: -35 * s)
+            backCard(SampleFrames.park, index: 1)
+                .rotationEffect(.degrees(6))
+                .offset(x: 72 * s, y: -60 * s)
+            front
+                .offset(y: 62 * s)
+                .modifier(FloatMotion(on: floating, amount: 4 * s, delay: 1.2, animates: animates))
+        }
+        .frame(width: 350 * s, height: 290 * s)
+        .onAppear { if animates { floating = true } }
+        .accessibilityHidden(true)
+    }
+
+    private func backCard(_ image: UIImage, index: Int) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16 * scale, style: .continuous)
+        return Image(uiImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 176 * scale, height: 120 * scale)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(.white, lineWidth: 3 * scale))
+            .modifier(FloatMotion(on: floating, amount: 4 * scale, delay: 0.6 * Double(index), animates: animates))
+    }
+
+    private var front: some View {
+        let s = scale
+        let shape = RoundedRectangle(cornerRadius: 20 * s, style: .continuous)
+        return Image(uiImage: SampleFrames.sunset)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 240 * s, height: 150 * s)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(.white, lineWidth: 4 * s))
+            .overlay {
+                // 再生の丸
+                Image(systemName: "play.fill")
+                    .font(.system(size: 18 * s, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44 * s, height: 44 * s)
+                    .background(Circle().fill(.black.opacity(0.35)))
+                    .offset(x: 2 * s, y: -10 * s)
+            }
+            .overlay(alignment: .bottom) {
+                // 帯(前のコマより左右 12pt はみ出す)
+                Text(Format.keepTokensTogether(Self.bandText()))
+                    .font(.system(size: 13 * s, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 10 * s)
+                    .frame(width: 264 * s, height: 30 * s)
+                    .background(RoundedRectangle(cornerRadius: 6 * s, style: .continuous).fill(Palette.band))
+                    .padding(.bottom, 18 * s)
+            }
+            .compositingGroup()
+            .shadow(color: Palette.heroShadow.opacity(0.22), radius: 14 * s, y: 10 * s)
+    }
+
+    /// 「12月24日・3本を1本に」(今日の日付)
+    nonisolated static func bandText(_ date: Date = Date()) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let day = TitlePlanner.Day(c.year ?? 2026, c.month ?? 1, c.day ?? 1)
+        return "\(Format.day(day))・3本を1本に"
+    }
+}
+
+/// ゆっくり浮く動き(±amount、4 秒で往復)
+private struct FloatMotion: ViewModifier {
+    let on: Bool
+    let amount: CGFloat
+    let delay: Double
+    let animates: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: animates ? (on ? -amount : amount) : 0)
+            .animation(animates ? .easeInOut(duration: 4).repeatForever(autoreverses: true).delay(delay) : nil, value: on)
     }
 }

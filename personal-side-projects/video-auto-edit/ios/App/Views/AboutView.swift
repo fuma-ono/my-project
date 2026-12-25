@@ -31,6 +31,8 @@ enum AppInfo {
         "字幕のための音声認識は、端末の中で認識できるときだけ使います（音声をAppleのサーバーにも送りません）。",
         "広告・トラッキング・アカウント登録・利用状況の収集はありません。",
     ]
+    /// 要点ごとのアイコン(端末の中で処理・選んだものだけ・追加の許可だけ・音声認識・広告やトラッキングなし)
+    static let privacyIcons = ["cpu", "photo.on.rectangle", "square.and.arrow.down", "waveform", "hand.raised"]
 }
 
 struct AboutView: View {
@@ -40,17 +42,44 @@ struct AboutView: View {
         NavigationStack {
             List {
                 Section {
+                    // 見出しの行: アプリアイコンの形・名前・バージョン
+                    HStack(spacing: 16) {
+                        BrandMark(size: 64)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(AppInfo.displayName)
+                                .font(.title2.weight(.bold))
+                                .foregroundStyle(Palette.textPrimary)
+                            Text("バージョン\(AppInfo.version)")
+                                .font(.subheadline)
+                                .foregroundStyle(Palette.textSecondary)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                }
+                .listRowBackground(Palette.surface)
+                Section {
                     LabeledContent("アプリ", value: AppInfo.displayName)
                     LabeledContent("バージョン", value: AppInfo.version)
                         .accessibilityIdentifier("aboutVersion")
                     Text(AppInfo.summary)
+                        .foregroundStyle(Palette.textPrimary)
                     Text(AppInfo.pricing)
+                        .foregroundStyle(Palette.textPrimary)
                         .accessibilityIdentifier("aboutPricing")
                 }
+                .listRowBackground(Palette.surface)
                 Section("プライバシー") {
-                    ForEach(AppInfo.privacyPoints, id: \.self) { p in
-                        Label(p, systemImage: "lock.shield")
-                            .fixedSize(horizontal: false, vertical: true)
+                    ForEach(AppInfo.privacyPoints.indices, id: \.self) { i in
+                        Label {
+                            Text(AppInfo.privacyPoints[i])
+                                .foregroundStyle(Palette.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: AppInfo.privacyIcons.indices.contains(i) ? AppInfo.privacyIcons[i] : "lock.shield")
+                                .foregroundStyle(Palette.accent)
+                        }
                     }
                     if let url = AppInfo.privacyPolicyURL {
                         Link(destination: url) {
@@ -59,17 +88,25 @@ struct AboutView: View {
                         .accessibilityIdentifier("privacyPolicyLink")
                     }
                 }
+                .listRowBackground(Palette.surface)
                 Section("音楽") {
                     Text("音楽はアプリの中でその場で作っています（ほかの人の音源は使っていません）。")
+                        .foregroundStyle(Palette.textPrimary)
                 }
+                .listRowBackground(Palette.surface)
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(Palette.background.ignoresSafeArea())
             .navigationTitle("このアプリについて")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("閉じる") { dismiss() }
+                        .fontWeight(.semibold)
                 }
             }
         }
+        .appSheet()
     }
 }

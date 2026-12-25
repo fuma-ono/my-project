@@ -120,6 +120,8 @@ final class EditorModel: ObservableObject {
     @Published private(set) var status: String = ""
     /// 処理中の画面の見出し
     @Published private(set) var workTitle = "1本にまとめています"
+    /// 書き出し直し(字幕・音楽・場面・SNS 用)の処理中の画面に出す、できあがりの絵。最初の作成では nil(使う動画の絵を重ねる)
+    @Published private(set) var workingPreview: UIImage?
     @Published private(set) var results: [EditResult] = []
     /// できあがりの画面の知らせ(書き出し直しを止めた・失敗した・保存の失敗など。前の動画のまま)
     @Published var resultMessage: String?
@@ -330,6 +332,7 @@ final class EditorModel: ObservableObject {
         failureIsTransient = true
         resultMessage = nil
         workTitle = "1本にまとめています"
+        workingPreview = nil
         phase = .importing
         progress = 0
         status = "動画を読み込んでいます"
@@ -647,6 +650,7 @@ final class EditorModel: ObservableObject {
         let jid = job
         resultMessage = nil
         workTitle = stage
+        workingPreview = r.thumbnail
         phase = .working
         progress = 0
         status = stage
@@ -732,6 +736,7 @@ final class EditorModel: ObservableObject {
         let jid = job
         resultMessage = nil
         workTitle = "SNS用（縦）を作っています"
+        workingPreview = parent.thumbnail
         phase = .working
         progress = 0
         status = "縦に合う場面を選んでいます"
