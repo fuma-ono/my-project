@@ -381,13 +381,15 @@ struct ResultScreen: View {
     /// 「SNS用（縦）も作る」のタイルの名前と値(テストから使う)
     nonisolated static let makeSNSTitle = "SNS用（縦）も作る"
     nonisolated static let makeSNSValue = "縦の動画を追加"
+    /// 画面に出す名前: 折り返すときは文節の「SNS用（縦）/ も作る」で(「も」だけが 1 行目の終わりに残らないよう、「も作る」の中では折り返さない)
+    nonisolated static var makeSNSDisplayTitle: String { "SNS用（縦）" + Format.keepTokensTogether("も作る") }
 
     private func tools(_ r: EditResult) -> [ToolItem] {
         var items: [ToolItem] = []
         let editable = r.context != nil
         if editable && r.styleID != EditStyle.sns.id {
             // 名前は 1 つの言葉「SNS用（縦）も作る」(名前と値に分けると「も作る」だけが値の行に残り、壊れて見えた)
-            items.append(ToolItem(id: "makeSNS", title: Self.makeSNSTitle, value: Self.makeSNSValue, icon: "rectangle.portrait",
+            items.append(ToolItem(id: "makeSNS", title: Self.makeSNSDisplayTitle, value: Self.makeSNSValue, icon: "rectangle.portrait",
                                   speech: Self.makeSNSTitle, speechValue: Self.makeSNSValue) {
                 model.makeSNSVersion(of: id)
             })

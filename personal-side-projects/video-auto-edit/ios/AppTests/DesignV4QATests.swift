@@ -14,6 +14,14 @@ final class DesignV4QATests: XCTestCase {
         XCTAssertFalse(ResultScreen.makeSNSValue.hasPrefix("も"))
     }
 
+    /// 画面の名前は読み上げと同じ文字で、折り返すのは「SNS用（縦）」の後だけ(「も作る」の中に単語結合子)
+    func testMakeSNSTileDisplayTitleBreaksAtPhrase() {
+        let shown = ResultScreen.makeSNSDisplayTitle
+        XCTAssertEqual(shown.replacingOccurrences(of: "\u{2060}", with: ""), ResultScreen.makeSNSTitle)
+        XCTAssertTrue(shown.hasSuffix("も\u{2060}作\u{2060}る"))
+        XCTAssertFalse(shown.hasPrefix("S\u{2060}"))   // 前半は折り返せる(とても大きな文字でも幅に収まるように)
+    }
+
     /// 表紙の行のスタイルの名前は、作る前の確認のカードと同じ(SNS は「SNS用（縦）」、短い「SNS」は出さない)
     func testMetaLineUsesCardName() {
         XCTAssertEqual(ResultScreen.metaRest(duration: 13.2, style: .vlog), "13秒・Vlog")
