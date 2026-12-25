@@ -38,12 +38,11 @@ enum Palette {
     static let band = Color(red: 0x2B / 255, green: 0x17 / 255, blue: 0x12 / 255)
     /// ホームの大きなコマの影の色 #3A1A10
     static let heroShadow = Color(red: 0x3A / 255, green: 0x1A / 255, blue: 0x10 / 255)
-    /// アイコンのコマの色 #FFF8F3 と三角の色 #D23F27
+    /// アイコンの前のコマの縁の色 #FFF8F3
     static let iconCard = Color(red: 1, green: 0xF8 / 255, blue: 0xF3 / 255)
-    static let iconRed = Color(red: 0xD2 / 255, green: 0x3F / 255, blue: 0x27 / 255)
-    /// アイコンの地のグラデーション(#FF9466 → #D23F27)。グラデーションはアイコンだけに使う
+    /// アイコンの地のグラデーション(#FF9A62 → #D9482A)。グラデーションはアイコンだけに使う
     static var iconGradient: LinearGradient {
-        LinearGradient(colors: [Color(red: 1, green: 0x94 / 255, blue: 0x66 / 255), iconRed],
+        LinearGradient(colors: [Color(red: 1, green: 0x9A / 255, blue: 0x62 / 255), Color(red: 0xD9 / 255, green: 0x48 / 255, blue: 0x2A / 255)],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
@@ -129,20 +128,24 @@ struct SpacedLabelStyle: LabelStyle {
 /// 文字だけのボタン(柿色の文字、44pt の当たり)
 struct TextButtonStyle: ButtonStyle {
     var font: Font = .headline
+    /// 文字の色(nil なら柿色、消すボタンは DestructiveText)。「すべて元に戻す」は TextSecondary(柿色の「元に戻す」と見分けるため)
+    var color: Color?
     func makeBody(configuration: Configuration) -> some View {
-        TextButton(configuration: configuration, font: font)
+        TextButton(configuration: configuration, font: font, color: color)
     }
 }
 
 private struct TextButton: View {
     let configuration: ButtonStyleConfiguration
     let font: Font
+    let color: Color?
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         configuration.label
             .font(font)
-            .foregroundStyle(!isEnabled ? Palette.textTertiary : (configuration.role == .destructive ? Palette.destructiveText : Palette.accent))
+            .foregroundStyle(!isEnabled ? Palette.textTertiary
+                             : (color ?? (configuration.role == .destructive ? Palette.destructiveText : Palette.accent)))
             .multilineTextAlignment(.center)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
@@ -324,6 +327,8 @@ struct StylePreview: View {
     /// 撮影日(Vlog の見本の左上に「12.24」)
     var day: TitlePlanner.Day?
     var scale: CGFloat = 1
+    /// SNS の縦の見本で、絵のどこを真ん中にするか(横の位置 0〜1)。サンプルの夕暮れは太陽が右寄りなので、そこに合わせる
+    var focusX: CGFloat = 0.5
 
     var body: some View {
         content
@@ -335,7 +340,7 @@ struct StylePreview: View {
     private var content: some View {
         switch styleID {
         case EditStyle.sns.id:
-            frame(width: 36 * scale, height: 64 * scale, radius: 7 * scale)
+            frame(width: 36 * scale, height: 64 * scale, radius: 7 * scale, focusX: focusX)
                 .overlay(alignment: .bottom) {
                     // 字幕の白い横棒(下から 25%)
                     RoundedRectangle(cornerRadius: 2.5 * scale, style: .continuous)
@@ -369,16 +374,31 @@ struct StylePreview: View {
         }
     }
 
-    private func frame(width: CGFloat, height: CGFloat, radius: CGFloat) -> some View {
+    private func frame(width: CGFloat, height: CGFloat, radius: CGFloat, focusX: CGFloat = 0.5) -> some View {
         Rectangle()
             .fill(Palette.neutralFill)
             .frame(width: width, height: height)
             .overlay {
                 if let image {
+                    let shownW = Self.filledWidth(image.size, width: width, height: height)
                     Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: shownW, height: max(height, width * image.size.height / max(1, image.size.width)))
+                        .offset(x: Self.cropOffset(shownWidth: shownW, width: width, focusX: focusX))
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+
+    /// 枠を埋めるように広げた絵の幅
+    nonisolated static func filledWidth(_ image: CGSize, width: CGFloat, height: CGFloat) -> CGFloat {
+        guard image.width > 0, image.height > 0 else { return width }
+        return max(width, height * image.width / image.height)
+    }
+
+    /// 絵の focusX の位置が枠の真ん中に来るように、横にずらす量(絵の端が枠の中に入らない範囲で)
+    nonisolated static func cropOffset(shownWidth: CGFloat, width: CGFloat, focusX: CGFloat) -> CGFloat {
+        let limit = max(0, (shownWidth - width) / 2)
+        return min(limit, max(-limit, (0.5 - focusX) * shownWidth))
     }
 }
 
@@ -474,45 +494,65 @@ struct ToolGrid: View {
 
 // MARK: - アプリの印(仕様 8.1・11)
 
-/// アプリアイコンと同じ形の小さな印(柿色のグラデーションの角丸に、生成りのコマ・再生の三角・こげ茶の帯)。
-/// 小さいので後ろの 2 枚のコマは省く。飾りなので読み上げには出さない
+/// アプリアイコン(tools/AppIcon.svg)と同じ形の小さな印: 柿色のグラデーションの角丸に、撮った動画のコマ 3 枚(前の 1 枚は夕暮れの絵)と、
+/// それを束ねるフィルムの帯。再生の三角は使わない(小さな大きさで有名な動画アプリの印に見えないように。2026-12-25)。
+/// 座標は SVG の 1024 の格子のまま書き、大きさに合わせて縮める。40pt より小さいときは帯の穴を省く。飾りなので読み上げには出さない
 struct BrandMark: View {
     var size: CGFloat = 28
 
+    /// 角丸の半径(大きさに対する割合。ホーム 28pt で 7、このアプリについて 64pt で 14 = 仕様の値)
+    nonisolated static func cornerRadius(_ size: CGFloat) -> CGFloat { size * (size >= 48 ? 0.219 : 0.25) }
+
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-                .fill(Palette.iconGradient)
-            RoundedRectangle(cornerRadius: size * 0.09, style: .continuous)
-                .fill(Palette.iconCard)
-                .frame(width: size * 0.62, height: size * 0.44)
-                .offset(y: size * 0.03)
-            if size >= 40 {
-                PlayTriangle()
-                    .fill(Palette.iconRed)
-                    .frame(width: size * 0.13, height: size * 0.15)
-                    .offset(x: size * 0.01, y: -size * 0.04)
+        Canvas { ctx, sz in
+            let k = sz.width / 1024
+            ctx.scaleBy(x: k, y: k)
+            ctx.translateBy(x: 512, y: 506)
+            let card = CGRect(x: -250, y: -175, width: 500, height: 350)
+            // 後ろの 2 枚(白 0.34・0.60)
+            for (dx, dy, deg, alpha) in [(-30.0, -84.0, -11.0, 0.34), (24.0, -46.0, 7.0, 0.60)] {
+                var c = ctx
+                c.translateBy(x: dx, y: dy)
+                c.rotate(by: .degrees(deg))
+                c.fill(Path(roundedRect: card, cornerRadius: 60, style: .continuous), with: .color(.white.opacity(alpha)))
             }
-            RoundedRectangle(cornerRadius: size * 0.02, style: .continuous)
-                .fill(Palette.band)
-                .frame(width: size * 0.68, height: max(2, size * 0.09))
-                .offset(y: size * 0.13)
+            ctx.translateBy(x: 0, y: 40)
+            // 前のコマ: 生成りの縁と、夕暮れの空・太陽
+            ctx.fill(Path(roundedRect: card, cornerRadius: 60, style: .continuous), with: .color(Palette.iconCard))
+            let win = CGRect(x: -214, y: -139, width: 428, height: 278)
+            var w = ctx
+            w.clip(to: Path(roundedRect: win, cornerRadius: 34, style: .continuous))
+            w.fill(Path(win), with: .linearGradient(Gradient(colors: [Self.skyTop, Self.skyBottom]),
+                                                    startPoint: CGPoint(x: 0, y: win.minY), endPoint: CGPoint(x: 0, y: win.maxY)))
+            w.fill(Path(ellipseIn: CGRect(x: -140, y: -80, width: 140, height: 140)), with: .color(Self.sun))
+            // 帯(コマより左右 40 はみ出す)と、裏へ回り込む折り目
+            let band = CGRect(x: -290, y: 10, width: 580, height: 120)
+            ctx.fill(Path(roundedRect: band, cornerRadius: 14, style: .continuous), with: .color(Palette.band))
+            for x in [-290.0, 266.0] {
+                ctx.fill(Path(roundedRect: CGRect(x: x, y: 10, width: 24, height: 120), cornerRadius: 10, style: .continuous),
+                         with: .color(.black.opacity(0.38)))
+            }
+            // フィルムの穴(小さいと潰れるので 40pt 以上だけ)
+            if sz.width >= 40 {
+                for i in 0..<8 {
+                    let x = -243 + Double(i) * 66
+                    for y in [28.0, 96.0] {
+                        ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: 36, height: 22), cornerRadius: 6, style: .continuous),
+                                 with: .color(Self.hole))
+                    }
+                }
+            }
         }
         .frame(width: size, height: size)
+        .background(RoundedRectangle(cornerRadius: Self.cornerRadius(size), style: .continuous).fill(Palette.iconGradient))
+        .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius(size), style: .continuous))
         .accessibilityHidden(true)
     }
-}
 
-/// 再生の三角(右向き)
-struct PlayTriangle: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
-        p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
-        p.closeSubpath()
-        return p
-    }
+    private static let skyTop = Color(red: 1, green: 0xB2 / 255, blue: 0x7A / 255)
+    private static let skyBottom = Color(red: 0xA8 / 255, green: 0x6F / 255, blue: 0xB8 / 255)
+    private static let sun = Color(red: 1, green: 0xE6 / 255, blue: 0xA3 / 255)
+    private static let hole = Color(red: 1, green: 0xF1 / 255, blue: 0xE6 / 255)
 }
 
 // MARK: - サンプルのコマ
@@ -522,6 +562,8 @@ struct PlayTriangle: Shape {
 @MainActor
 enum SampleFrames {
     static let sunset = make(.seaSunset, t: 2.5)
+    /// 夕暮れの太陽の横の位置(SampleVideoMaker が x = 幅 × 0.62 から高さ × 0.16 の丸を描く。16:10 で真ん中は約 0.67)
+    nonisolated static let sunsetFocusX: CGFloat = 0.67
     static let park = make(.park, t: 2.0)
     static let night = make(.nightCity, t: 2.0)
 

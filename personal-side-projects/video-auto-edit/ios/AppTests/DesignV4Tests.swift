@@ -97,7 +97,7 @@ final class DesignV4Tests: XCTestCase {
         }
     }
 
-    /// スタイルのカードは「SNS用（縦）」、日付の行・共有の題名は短い「SNS」のまま
+    /// スタイルのカードは「SNS用（縦）」(できあがりの表紙の行・共有の題名も同じ名前。2026-12-25 から)。短い displayName は「SNS」のまま
     func testStyleNames() {
         XCTAssertEqual(EditStyle.sns.cardName, "SNS用（縦）")
         XCTAssertEqual(EditStyle.vlog.cardName, "Vlog")

@@ -89,7 +89,7 @@ struct HomeView: View {
             Spacer(minLength: 12)
             if !ax {
                 // 縦が足りない画面(小さな iPhone)では 0.75 倍
-                HomeHero(scale: size.height < 720 ? 0.75 : 1)
+                HomeHero(scale: size.height < 720 ? 0.75 : 1, onTap: { model.startWithSamples() })
                     .frame(maxWidth: .infinity)
                 Spacer(minLength: 20)
             }
@@ -107,7 +107,7 @@ struct HomeView: View {
             topRow(logo: true)
             Spacer(minLength: 24)
             VStack(spacing: 44) {
-                if !ax { HomeHero(scale: min(1.8, max(0.75, (size.height - 460) / 290))) }
+                if !ax { HomeHero(scale: min(1.8, max(0.75, (size.height - 460) / 290)), onTap: { model.startWithSamples() }) }
                 headline(font: .system(size: padTitle, weight: .bold), alignment: .center)
                 actions.frame(maxWidth: 420)
             }
@@ -125,7 +125,7 @@ struct HomeView: View {
             Spacer(minLength: 16)
             HStack(alignment: .center, spacing: 0) {
                 Group {
-                    if !ax { HomeHero(scale: min(1.6, max(0.6, (size.height - 100) / 290))) }
+                    if !ax { HomeHero(scale: min(1.6, max(0.6, (size.height - 100) / 290)), onTap: { model.startWithSamples() }) }
                 }
                 .frame(width: (size.width - 64) * 0.55)
                 VStack(alignment: .leading, spacing: 28) {
@@ -251,7 +251,9 @@ struct HomeHero: View {
                 .modifier(FloatMotion(on: floating, amount: 4 * s, delay: 1.2, animates: animates))
         }
         .frame(width: 350 * s, height: 290 * s)
+        .contentShape(Rectangle())
         .onAppear { if animates { floating = true } }
+        .modifier(HeroTap(onTap: onTap))
         .accessibilityHidden(true)
     }
 
@@ -305,6 +307,21 @@ struct HomeHero: View {
         let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
         let day = TitlePlanner.Day(c.year ?? 2026, c.month ?? 1, c.day ?? 1)
         return "\(Format.day(day))・3本を1本に"
+    }
+}
+
+/// コマの重なりを押せるようにする(押した時は少し薄くなる = ほかのカードと同じ PressDimStyle)
+private struct HeroTap: ViewModifier {
+    let onTap: (@MainActor () -> Void)?
+
+    func body(content: Content) -> some View {
+        if let onTap {
+            Button(action: onTap) { content }
+                .buttonStyle(PressDimStyle(pressed: 0.9))
+                .accessibilityIdentifier("homeHero")
+        } else {
+            content
+        }
     }
 }
 

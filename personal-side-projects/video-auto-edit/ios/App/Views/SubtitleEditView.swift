@@ -59,8 +59,9 @@ struct SubtitleEditView: View {
                             .listRowBackground(rowBackground(item))
                     }
                     if edits.hasChanges {
-                        Button("すべて元に戻す", role: .destructive) { edits.revertAll() }
-                            .buttonStyle(TextButtonStyle(font: .subheadline.weight(.semibold)))
+                        // 2 番目の色(字幕ごとの柿色の「元に戻す」と見分ける。2026-12-25、QA)
+                        Button("すべて元に戻す") { edits.revertAll() }
+                            .buttonStyle(TextButtonStyle(font: .subheadline.weight(.semibold), color: Palette.textSecondary))
                             .frame(maxWidth: .infinity)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)

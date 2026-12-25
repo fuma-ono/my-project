@@ -150,15 +150,15 @@ struct ResultScreen: View {
         return ScrollView {
             VStack(spacing: 0) {
                 video(videoSize, radius: radius)
-                    .padding(.top, portraitOut || regular ? 12 : 0)
+                    .padding(.top, regular ? 24 : (portraitOut ? 12 : 0))
                 details(r, columns: ax ? 1 : (regular ? 4 : 2), topPadding: 16)
                     .padding(.horizontal, 20)
                     .frame(maxWidth: regular ? 640 : .infinity)
             }
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
-            // iPad の縦は、組を上下の真ん中に(上から置くと下の 3 割が空き、置く物が足りなく見えるため。仕様 9 からの変更)
-            .frame(minHeight: regular ? size.height : 0, alignment: regular ? .center : .top)
+            // iPad の縦も仕様 9 どおり上から置く(安全な領域の 24pt 下から。余りは下に)。
+            // 前は上下の真ん中に置いていたが、ナビゲーションバーの下に 170pt ほどの黒い空きができ、動画が浮いて見えた(2026-12-25、QA)
         }
         .scrollBounceBehavior(.basedOnSize)
     }
@@ -233,20 +233,35 @@ struct ResultScreen: View {
         }
     }
 
-    /// 表紙の行「12月24日・13秒・Vlog」: 撮影日を大きく(表紙)、長さとスタイルは小さく。折り返すのは「・」の所だけ
+    /// 表紙の行のうち、撮影日の後ろ「13秒・Vlog」(スタイルの名前は作る前の確認のカードと同じ。SNS は「SNS用（縦）」。テストから使う)
+    nonisolated static func metaRest(duration: Double, style: EditStyle) -> String {
+        [Format.seconds(duration), style.cardName].joined(separator: "・")
+    }
+
+    /// 表紙の行「12月24日・13秒・Vlog」: 撮影日を大きく(表紙)、長さとスタイルは小さく。折り返すのは「・」の所だけ。
+    /// とても大きな文字では、撮影日と「13秒・Vlog」を 2 行に分ける(1 行に並べると「12月25日 ・」で折り返し、「・」が行の終わりに残った)
     private func metaLine(_ r: EditResult) -> some View {
         let day = r.day.map(Format.day)
-        let rest = [Format.seconds(r.duration), r.style.displayName].joined(separator: "・")
+        let rest = Self.metaRest(duration: r.duration, style: r.style)
         let plain = [day, rest].compactMap { $0 }.joined(separator: "・")
         return Group {
             if let day {
                 let big = Text(Format.keepTokensTogether(day))
                     .font(.title2.weight(.bold))
                     .foregroundStyle(Palette.textPrimary)
-                let small = Text(Format.keepTokensTogether("・" + rest))
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.textSecondary)
-                Text("\(big)\(small)")
+                if ax {
+                    VStack(alignment: .leading, spacing: 2) {
+                        big
+                        Text(Format.keepTokensTogether(rest))
+                            .font(.subheadline)
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                } else {
+                    let small = Text(Format.keepTokensTogether("・" + rest))
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.textSecondary)
+                    Text("\(big)\(small)")
+                }
             } else {
                 Text(Format.keepTokensTogether(rest))
                     .font(.subheadline.weight(.semibold))
@@ -255,6 +270,7 @@ struct ResultScreen: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(plain)
         .accessibilityIdentifier("resultMeta")
     }
@@ -327,7 +343,7 @@ struct ResultScreen: View {
 
     @ViewBuilder
     private func shareButton(_ r: EditResult) -> some View {
-        let title = "Clipwrap・" + [r.day.map(Format.day), r.style.displayName].compactMap { $0 }.joined(separator: "・")
+        let title = "Clipwrap・" + [r.day.map(Format.day), r.style.cardName].compactMap { $0 }.joined(separator: "・")
         // できあがりの絵は少し遅れて読み込まれる。絵の有る・無しで別のボタンにすると、読み込んだときにボタンが作り直されるので、1 つのボタンにする
         let preview = r.thumbnail.map { Image(uiImage: $0) } ?? Image(systemName: "film")
         ShareLink(item: r.outputURL, preview: SharePreview(title, image: preview)) {
@@ -362,12 +378,17 @@ struct ResultScreen: View {
 
     // MARK: 道具のタイル(仕様 6.7)
 
+    /// 「SNS用（縦）も作る」のタイルの名前と値(テストから使う)
+    nonisolated static let makeSNSTitle = "SNS用（縦）も作る"
+    nonisolated static let makeSNSValue = "縦の動画を追加"
+
     private func tools(_ r: EditResult) -> [ToolItem] {
         var items: [ToolItem] = []
         let editable = r.context != nil
         if editable && r.styleID != EditStyle.sns.id {
-            items.append(ToolItem(id: "makeSNS", title: "SNS用（縦）", value: "も作る", icon: "rectangle.portrait",
-                                  speech: "SNS用（縦）も作る", speechValue: nil) {
+            // 名前は 1 つの言葉「SNS用（縦）も作る」(名前と値に分けると「も作る」だけが値の行に残り、壊れて見えた)
+            items.append(ToolItem(id: "makeSNS", title: Self.makeSNSTitle, value: Self.makeSNSValue, icon: "rectangle.portrait",
+                                  speech: Self.makeSNSTitle, speechValue: Self.makeSNSValue) {
                 model.makeSNSVersion(of: id)
             })
         }
@@ -476,7 +497,8 @@ struct ScenesSheet: View {
             }
             .task { await loadThumbs() }
         }
-        .presentationDetents([.large])
+        // 半分の高さで開き、場面が多いときは引き上げて全部を見る(仕様 8.5 は .large だけ。QA の指摘で 2026-12-25 に .medium も)
+        .presentationDetents([.medium, .large])
         .appSheet()
     }
 

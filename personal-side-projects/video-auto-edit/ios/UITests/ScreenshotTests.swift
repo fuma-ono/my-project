@@ -47,12 +47,22 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    /// ホーム →「サンプルで試す」→ 作る前の確認の画面で、サンプル動画の用意が終わる(「1本にまとめる」が押せる)まで待つ
+    /// ホーム →「サンプルで試す」→ 作る前の確認の画面で、サンプル動画の用意が終わる(「1本にまとめる」が押せる)まで待つ。
+    /// viaHero: ボタンの代わりにコマの重なり(再生の丸の絵)を押す。絵は読み上げに出さないので、ロゴと見出しの間の位置を押す
     @MainActor
-    private func openSamples(_ app: XCUIApplication) {
+    private func openSamples(_ app: XCUIApplication, viaHero: Bool = false) {
         let samples = app.buttons["trySamples"]
         XCTAssertTrue(samples.waitForExistence(timeout: 60), "最初の画面が出ない")
-        samples.tap()
+        if viaHero {
+            let logo = app.staticTexts["appTitle"].frame
+            let headline = app.staticTexts["撮った動画を、選ぶだけで1本に"]
+            XCTAssertTrue(headline.exists, "ホームの見出しが無い")
+            let y = (logo.maxY + headline.frame.minY) / 2
+            print("VAE-HERO tap y=\(y) logo=\(logo) headline=\(headline.frame)")
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX, dy: y)).tap()
+        } else {
+            samples.tap()
+        }
         let start = app.buttons["startEdit"]
         XCTAssertTrue(start.waitForExistence(timeout: 30), "作る前の確認の画面が出ない")
         // サンプル動画の用意が終わると、動画のまとめ(「3本・計0:21・12月23日」)が出る
@@ -369,11 +379,13 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func test04_DarkMode() throws {
         try XCTSkipIf(isPad, "iPad は test06")
-        let app = launch(["-VAEDarkMode", "-VAEDemoSubtitles"])
+        // 字幕の大きさが端末での書き出しと同じになるよう、短辺 1080 で書き出す(540 では字幕の最小 36 画素が効いて大きく写った)
+        let app = launch(["-VAEDarkMode", "-VAEDemoSubtitles", "-VAEFullResolution"])
         XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60))
         sleep(1)
         snap("01_home_dark")
-        openSamples(app)
+        // ホームのコマの重なりを押しても、「サンプルで試す」と同じに作る前の確認へ進む
+        openSamples(app, viaHero: true)
         snap("02_prepare_dark")
         startEditing(app)
         waitForResult(app)
@@ -384,7 +396,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func test05_LargeText() throws {
         try XCTSkipIf(isPad, "iPad は test06")
-        let app = launch(["-VAELargeText", "-VAEDemoSubtitles"])
+        let app = launch(["-VAELargeText", "-VAEDemoSubtitles", "-VAEFullResolution"])
         XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60))
         sleep(1)
         snap("01_home_ax")
@@ -403,7 +415,7 @@ final class ScreenshotTests: XCTestCase {
     func test06_iPad() throws {
         try XCTSkipUnless(isPad, "iPad だけ")
         XCUIDevice.shared.orientation = .portrait
-        let app = launch(["-VAEDemoSubtitles"])
+        let app = launch(["-VAEDemoSubtitles", "-VAEFullResolution"])
         XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60))
         sleep(1)
         snap("01_home_portrait")

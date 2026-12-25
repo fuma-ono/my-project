@@ -180,13 +180,8 @@ struct PrepareView: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("stoppedMessage")
-                Button {
-                    model.retry()
-                } label: {
-                    Label("もう一度作る", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(SecondaryButtonStyle(fullWidth: false, height: 48))
-                .accessibilityIdentifier("retryEdit")
+                // 「もう一度作る」のボタンは置かない: 下の主ボタン「1本にまとめる」と同じ働き(同じ動画・同じ設定で作る)なので、
+                // 塗りのボタンを 1 画面に 1 つにする(2026-12-25、QA)
             }
             .card()
             .padding(.top, 20)
@@ -217,6 +212,9 @@ struct PrepareView: View {
     private var previewImage: UIImage? {
         model.usableClips.first(where: { $0.thumbnail != nil })?.thumbnail ?? (model.stagedSamples ? SampleFrames.sunset : nil)
     }
+
+    /// SNS の縦の見本の真ん中(サンプルの 1 本目は夕暮れなので太陽に合わせる。自分の動画は真ん中)
+    private var previewFocusX: CGFloat { model.stagedSamples ? SampleFrames.sunsetFocusX : 0.5 }
 
     private var previewDay: TitlePlanner.Day? { model.usableClips.compactMap { $0.day }.min() }
 
@@ -269,7 +267,7 @@ struct PrepareView: View {
     private func styleCard(_ s: EditStyle, selected: Bool) -> some View {
         HStack(spacing: 16) {
             if !ax {                                               // とても大きな文字では、見本を出さずに文字を広く
-                StylePreview(styleID: s.id, image: previewImage, day: previewDay)
+                StylePreview(styleID: s.id, image: previewImage, day: previewDay, focusX: previewFocusX)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(s.cardName)
@@ -295,7 +293,7 @@ struct PrepareView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Palette.neutralFill)
                 .frame(height: 168)
-                .overlay(StylePreview(styleID: s.id, image: previewImage, day: previewDay, scale: 2.4))
+                .overlay(StylePreview(styleID: s.id, image: previewImage, day: previewDay, scale: 2.4, focusX: previewFocusX))
                 .overlay(alignment: .topTrailing) { checkMark(selected).padding(10) }
             VStack(alignment: .leading, spacing: 4) {
                 Text(s.cardName)
