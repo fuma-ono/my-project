@@ -39,7 +39,8 @@ QA が screens-v4 を見ての指摘を直した。新しい画像は vae-eval/s
 - **道具のタイルの名前の折り返し(274e72f の画面を見て、次のコミット)**: 2 列のタイルでは「SNS用（縦）も作る」が 1 行に入らず、「SNS用（縦）も / 作る」と文節の途中で折り返した(iPhone・iPad とも)。
   画面の名前を `makeSNSDisplayTitle`(「も作る」の中に単語結合子)にして、折り返すのは「SNS用（縦）/ も作る」の所だけにした。読み上げは「SNS用（縦）も作る」のまま。テスト `testMakeSNSTileDisplayTitleBreaksAtPhrase`
 - **字幕の大きさ(残り)**: 端末と同じ 1080 の書き出しでは、横の字幕は短辺の 5%(54 画素)で、6.9 インチのできあがりの画面では文字の高さが 12pt ほど。小さめだが読める。大きさを変えるのはエンジンと同じ規則(Q-35)の判断なので、iOS 側では変えていない
-- **CI**: 274e72f の push の run https://github.com/fuma-ono/my-project/actions/runs/51737796975(2 回目の試行。1 回目は VAECore とスクリーンショットがランナー無しで取り消し): VAECore 101 件(1 件は端末だけで飛ばす)・失敗 0、App 73 件(2 件は端末だけで飛ばす)・失敗 0(DesignV4QATests 6 件すべて通過)、スクリーンショット iPhone 5 件・iPad 1 件すべて通過。画像は screens-v4 に置き換えた
+- **CI**: 274e72f の push の run https://github.com/fuma-ono/my-project/actions/runs/51737796975(2 回目の試行。1 回目は VAECore とスクリーンショットがランナー無しで取り消し): VAECore 101 件(1 件は端末だけで飛ばす)・失敗 0、App 73 件(2 件は端末だけで飛ばす)・失敗 0(DesignV4QATests 6 件すべて通過)、スクリーンショット iPhone 5 件・iPad 1 件すべて通過。
+  3181f97(タイルの名前の折り返し)の push の run https://github.com/fuma-ono/my-project/actions/runs/51762486868(VAECore と App はランナー無しで取り消され、4 回目の試行で通った): VAECore 101 件(1 件飛ばす)・失敗 0、App 74 件(2 件は端末だけで飛ばす)・失敗 0、スクリーンショット iPhone 5 件・iPad 1 件すべて通過。screens-v4 の画像はこの run のもの(README.md)
 
 ## デザイン v4「動画が主役の、あたたかい道具」(2026-12-25)
 
