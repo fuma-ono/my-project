@@ -467,6 +467,8 @@ struct ToolGrid: View {
                 }
             }
         }
+        // 自分の高さ(行ごとに中身の高さ)のまま。外から高さを広げられても、タイルを縦に伸ばさない(iPad の縦のできあがり)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
