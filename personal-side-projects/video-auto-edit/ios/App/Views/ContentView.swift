@@ -53,8 +53,8 @@ struct HomeView: View {
     @State private var showAbout = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// iPad の見出し(44pt。文字の大きさの設定に合わせて変わる)
-    @ScaledMetric(relativeTo: .largeTitle) private var padTitle: CGFloat = 44
+    /// iPad の見出し(48pt。文字の大きさの設定に合わせて変わる)
+    @ScaledMetric(relativeTo: .largeTitle) private var padTitle: CGFloat = 48
 
     private var ax: Bool { typeSize.isAccessibilitySize }
 
@@ -106,12 +106,12 @@ struct HomeView: View {
         VStack(spacing: 0) {
             topRow(logo: true)
             Spacer(minLength: 24)
-            VStack(spacing: 40) {
-                if !ax { HomeHero(scale: min(1.5, max(0.75, (size.height - 420) / 290))) }
+            VStack(spacing: 44) {
+                if !ax { HomeHero(scale: min(1.8, max(0.75, (size.height - 460) / 290))) }
                 headline(font: .system(size: padTitle, weight: .bold), alignment: .center)
                 actions.frame(maxWidth: 420)
             }
-            .frame(maxWidth: 560)
+            .frame(maxWidth: 640)
             Spacer(minLength: 24)
         }
         .padding(.horizontal, 32)

@@ -157,6 +157,8 @@ struct ResultScreen: View {
             }
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
+            // iPad の縦は、組を上下の真ん中に(上から置くと下の 3 割が空き、置く物が足りなく見えるため。仕様 9 からの変更)
+            .frame(minHeight: regular ? size.height : 0, alignment: regular ? .center : .top)
         }
         .scrollBounceBehavior(.basedOnSize)
     }

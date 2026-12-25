@@ -535,6 +535,28 @@ enum SampleFrames {
     }
 }
 
+// MARK: - 上の端
+
+extension View {
+    /// スクロールした中身がナビゲーションバーの文字の下に透けないようにする(iOS 26 は硬い端、それより前は生成りのバー)
+    func solidTopEdge() -> some View {
+        modifier(SolidTopEdge())
+    }
+}
+
+private struct SolidTopEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content
+                .scrollEdgeEffectStyle(.hard, for: .top)
+                .toolbarBackground(Palette.background, for: .navigationBar)
+        } else {
+            content
+                .toolbarBackground(Palette.background, for: .navigationBar)
+        }
+    }
+}
+
 // MARK: - シート
 
 extension View {

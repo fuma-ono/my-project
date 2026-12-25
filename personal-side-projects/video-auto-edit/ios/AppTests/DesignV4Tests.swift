@@ -11,6 +11,7 @@ final class DesignV4Tests: XCTestCase {
                              "TextPrimary", "TextSecondary", "TextTertiary", "AccentSoft", "AccentSoftText", "WarnFill", "WarnIcon",
                              "StageBackground", "DestructiveText"]
 
+    @MainActor
     private func traits(_ style: UIUserInterfaceStyle, high: Bool = false) -> UITraitCollection {
         UITraitCollection { t in
             t.userInterfaceStyle = style
@@ -18,6 +19,7 @@ final class DesignV4Tests: XCTestCase {
         }
     }
 
+    @MainActor
     private func rgb(_ name: String, _ style: UIUserInterfaceStyle, high: Bool = false,
                      file: StaticString = #filePath, line: UInt = #line) -> (Double, Double, Double) {
         guard let c = UIColor(named: name, in: Bundle.main, compatibleWith: nil) else {
@@ -41,6 +43,7 @@ final class DesignV4Tests: XCTestCase {
         return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
     }
 
+    @MainActor
     func testPaletteColorsExistAndMatchSpec() {
         for n in Self.colorNames {
             XCTAssertNotNil(UIColor(named: n, in: Bundle.main, compatibleWith: nil), "色 \(n) が無い")
@@ -59,6 +62,7 @@ final class DesignV4Tests: XCTestCase {
     }
 
     /// 文字は 4.5:1 以上(仕様 3.2)。主ボタン・文字のボタン・補足の文字・薄い柿色の上の文字・舞台の上の文字・消すの文字
+    @MainActor
     func testTextContrastIsAtLeast4_5() {
         let pairs: [(String, String, UIUserInterfaceStyle)] = [
             ("OnAccent", "AccentColor", .light), ("OnAccent", "AccentColor", .dark),
@@ -82,6 +86,7 @@ final class DesignV4Tests: XCTestCase {
     }
 
     /// 「コントラストを上げる」では、補足の文字を本文と同じ色にする(仕様 3.2)
+    @MainActor
     func testIncreasedContrastMakesSecondaryTextPrimary() {
         for style in [UIUserInterfaceStyle.light, .dark] {
             let s = rgb("TextSecondary", style, high: true)

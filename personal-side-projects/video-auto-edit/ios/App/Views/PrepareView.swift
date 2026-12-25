@@ -39,6 +39,7 @@ struct PrepareView: View {
                 .frame(maxWidth: maxContentWidth + 2 * horizontalPadding)
                 .frame(maxWidth: .infinity)
             }
+            .solidTopEdge()
         }
         .background(Palette.background.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) { bottomBar }
