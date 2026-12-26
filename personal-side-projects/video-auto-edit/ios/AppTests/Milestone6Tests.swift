@@ -116,7 +116,7 @@ final class Milestone6Tests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vae-m6-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let out = try await Milestone5Tests.makeVlog(in: dir, audio: false)
+        let out = try await Milestone5Tests.makeVlog(in: dir, audio: false, short: 180, seconds: 4)   // できあがりがあればよい(すぐ消す)
         let m = EditorModel()
         let id = m.present(out)
         try FileManager.default.removeItem(at: out.videoURL)

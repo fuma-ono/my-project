@@ -73,6 +73,8 @@ final class Milestone4Tests: XCTestCase {
     /// 場面・長さは変わらない(解析・場面の選び直しをしない)
     @MainActor
     func testEditedSubtitlesAreRerenderedWithoutReanalysis() async throws {
+        // 字幕の白い画素を数えるので短辺 360 のまま書き出し 2 回(CI で 100 秒、遅いランナーで 152 秒)
+        executionTimeAllowance = 480
         let first = try await Self.makeTalkOutput(in: dir)
         let subs = first.subtitles
         XCTAssertGreaterThanOrEqual(subs.count, 2, "字幕が 2 つ以上できるはず: \(subs.map { $0.lines })")

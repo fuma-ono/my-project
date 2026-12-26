@@ -108,10 +108,14 @@ final class Milestone2Tests: XCTestCase {
 
     /// 「サンプル動画で試す」: コードで描いた動画 3 本から、撮影日のタイトルつきの動画ができる
     func testSampleVideosMakeAFinishedVideo() async throws {
+        // 解析と書き出しを通しで 1 回(遅いランナーでは 4 分を越えたことがある: run 51885700443 の 1 回目)
+        executionTimeAllowance = 480
         let made = try await SampleVideoMaker.make(in: dir.appendingPathComponent("samples"), width: 480, height: 270, seconds: 5)
         XCTAssertEqual(made.count, 3)
         let pipeline = EditPipeline()
-        pipeline.shortSide = 360
+        // 書き出しは短辺 180(前は 360。サンプルの中身・解析・計画は同じで、確かめるのは 3 本とも使う・タイトル・動画ができること。
+        // 書き出しの大きさは確かめないので小さくして速くする)
+        pipeline.shortSide = 180
         let t0 = 1_700_000_000.0
         let inputs = made.enumerated().map { EditPipeline.Input(url: $0.element.0, name: $0.element.1, fallbackCreated: t0 + Double($0.offset)) }
         let out = try await pipeline.run(inputs: inputs, style: .vlog, workDir: dir.appendingPathComponent("job"))
@@ -119,6 +123,10 @@ final class Milestone2Tests: XCTestCase {
         XCTAssertTrue(out.plan.clipsExcludedUnusable.isEmpty)
         XCTAssertNotNil(out.render.title, "サンプルには撮影日のメタデータを入れてある")
         XCTAssertTrue(FileManager.default.fileExists(atPath: out.videoURL.path))
+        let tracks = try await AVURLAsset(url: out.videoURL).loadTracks(withMediaType: .video)
+        XCTAssertEqual(tracks.count, 1, "できあがりの動画に映像がある")
+        let dur = try await AVURLAsset(url: out.videoURL).load(.duration).seconds
+        XCTAssertEqual(dur, out.render.duration, accuracy: 0.2, "できあがりの動画の長さ")
         print("VAE-TEST samples: \(out.plan.segments.count) segments, \(out.render.duration) s, title \(out.render.title ?? "-"), " +
               "speech notes \(out.speechNotes), features \(out.featuresUsed), analyze \(out.analyzeSeconds) s, render \(out.renderSeconds) s")
     }
@@ -257,6 +265,8 @@ final class Milestone2Tests: XCTestCase {
 
     /// 長い動画(90 秒)を解析しても、フレームの数が正しく、メモリが増えすぎない
     func testLongClipAnalysisStaysBounded() async throws {
+        // 90 秒の長い動画の解析そのものを確かめる(短くできない)。CI で 94 秒、遅いランナーで 179 秒かかった
+        executionTimeAllowance = 480
         let url = dir.appendingPathComponent("long.mov")
         try await MovieWriter.write(to: url, width: 640, height: 360, seconds: 90, fps: 10,
                                     audio: { i in Float(0.1 * sin(2 * Double.pi * 330 * Double(i) / 44100)) },

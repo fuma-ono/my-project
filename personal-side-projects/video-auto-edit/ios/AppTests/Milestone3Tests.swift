@@ -207,7 +207,7 @@ final class Milestone3Tests: XCTestCase {
         inputs.insert(EditPipeline.Input(url: broken, name: "broken", fallbackCreated: 1_700_000_000.5), at: 1)
         inputs.append(EditPipeline.Input(url: short, name: "short", fallbackCreated: 1_700_000_003))
         let pipeline = EditPipeline()
-        pipeline.shortSide = 360
+        pipeline.shortSide = 180                                       // 飛ばした動画と計画を確かめる(書き出しの大きさによらない)
         let out = try await pipeline.run(inputs: inputs, style: .vlog, workDir: dir.appendingPathComponent("bad"))
         print("VAE-TEST bad clips: skipped \(out.skipped), warning \(out.plan.warning ?? "-"), segments \(out.plan.segments.map { $0.name })")
         XCTAssertEqual(out.skipped, ["broken", "short"])
@@ -238,7 +238,7 @@ final class Milestone3Tests: XCTestCase {
     func testClipsWithoutAudioStillGetMusic() async throws {
         let inputs = try await twoClips(audio: false)
         let pipeline = EditPipeline()
-        pipeline.shortSide = 360
+        pipeline.shortSide = 180                                       // 音だけを確かめる(書き出しの大きさによらない)
         let out = try await pipeline.run(inputs: inputs, style: .vlog, workDir: dir.appendingPathComponent("noaudio"))
         let tracks = try await AVURLAsset(url: out.videoURL).loadTracks(withMediaType: .audio)
         print("VAE-TEST no-audio clips: audio \(out.render.audio)")
@@ -283,7 +283,7 @@ final class Milestone3Tests: XCTestCase {
         let copies = try inputs.map { try PickedMovie.copyIn($0.url).url }
         XCTAssertTrue(copies.allSatisfy { $0.path.hasPrefix(PickedMovie.copiesDir.path) && FileManager.default.fileExists(atPath: $0.path) })
         let model = EditorModel()
-        model.renderShortSide = 360
+        model.renderShortSide = 180                                    // 写した動画の扱いを確かめる(書き出しの大きさによらない)
         model.subtitlesOn = false
         model.begin(.files(copies))
         XCTAssertTrue(model.isBusy)
@@ -465,9 +465,23 @@ final class Milestone3Tests: XCTestCase {
 
     // MARK: - 書き出しの速さ
 
-    /// 合成の速さの工夫(文字の無い範囲を飛ばす・色の調整は 1 回・ぼかしは縮小して)は、見た目がほぼ同じで、速さを CI のログに出す
+    /// 合成の速さの工夫(文字の無い範囲を飛ばす・色の調整は 1 回・ぼかしは縮小して)は、見た目がほぼ同じで、速さを CI のログに出す。
+    /// 工夫なし → 既定 → すべての工夫 の順に 1 回ずつ書き出す。順番の影響を避けるため、逆の順は次のテストで書き出す
+    /// (前は 1 つのテストで交互に 2 回ずつ = 6 回書き出し、CI で 413 秒・遅いランナーで 554 秒と 600 秒の上限に近かったので分けた。
+    /// 2 つのテストの短い方の時間が、前の「best of 2」にあたる。見た目の比べ方は同じで、両方のテストで確かめる)
     func testOptimizedCompositingMatchesLegacyAndReportsSpeed() async throws {
+        executionTimeAllowance = 600                                   // 決まった大きさ(640×360)で 3 回書き出して速さを測る
+        try await compositingRound(order: ["none", "standard", "all"], label: "A")
+    }
+
+    /// 上と同じ比べ方を、逆の順(すべての工夫 → 既定 → 工夫なし)で書き出す
+    func testOptimizedCompositingMatchesLegacyAndReportsSpeedReversed() async throws {
         executionTimeAllowance = 600
+        try await compositingRound(order: ["all", "standard", "none"], label: "B")
+    }
+
+    /// 工夫なし・既定・すべての工夫 を order の順に 1 回ずつ書き出して時間を測り、工夫なしとの見た目の違いを確かめる
+    func compositingRound(order: [String], label: String) async throws {
         // 横の動画と縦の動画(向きが違う方は、余白をぼかした同じ映像で埋める = ぼかしの処理が入る)
         let land = dir.appendingPathComponent("land.mov"), port = dir.appendingPathComponent("port.mov")
         try await MovieWriter.write(to: land, width: 640, height: 360, seconds: 6, fps: 15,
@@ -489,31 +503,30 @@ final class Milestone3Tests: XCTestCase {
         var text = VideoRenderer.TextOptions()
         text.words = [0: words]
         let sources = [0: land, 1: port]
-        // 工夫なし・既定(文字の無い範囲を飛ばす)・すべての工夫 を、順番の影響を避けるため交互に 2 回ずつ書き出し、短い方の時間で比べる
-        let variants: [(name: String, tweaks: CompositingTweaks)] = [("none", []), ("standard", .standard),
-                                                                      ("all", [.skipIdleText, .singleColorPass, .fastBlur])]
-        var secs = [Double](repeating: .infinity, count: variants.count)
-        var outs: [URL] = []
-        for round in 0..<2 {
-            for (k, v) in variants.enumerated() {
-                let r = VideoRenderer()
-                r.tweaks = v.tweaks
-                let out = dir.appendingPathComponent("\(v.name)-\(round).mp4")
-                let t0 = Date()
-                let res = try await r.render(spec: spec, plan: plan, clips: [ca, cb], sources: sources, output: out, workDir: dir, text: text)
-                secs[k] = min(secs[k], Date().timeIntervalSince(t0))
-                if round == 0 { outs.append(out) }
-                XCTAssertGreaterThan(res.duration, 1)
-            }
+        let all: [String: CompositingTweaks] = ["none": [], "standard": .standard,
+                                                "all": [.skipIdleText, .singleColorPass, .fastBlur]]
+        var secs: [String: Double] = [:]
+        var outs: [String: URL] = [:]
+        for name in order {
+            let r = VideoRenderer()
+            r.tweaks = try XCTUnwrap(all[name])
+            let out = dir.appendingPathComponent("\(name).mp4")
+            let t0 = Date()
+            let res = try await r.render(spec: spec, plan: plan, clips: [ca, cb], sources: sources, output: out, workDir: dir, text: text)
+            secs[name] = Date().timeIntervalSince(t0)
+            outs[name] = out
+            XCTAssertGreaterThan(res.duration, 1)
         }
         let total = spec.total
         var diffs: [Double] = []
-        for k in 1..<variants.count {
-            for f in [0.2, 0.5, 0.8] { diffs.append(try await frameDiff(outs[0], outs[k], at: total * f)) }
+        for name in ["standard", "all"] {
+            for f in [0.2, 0.5, 0.8] {
+                diffs.append(try await frameDiff(try XCTUnwrap(outs["none"]), try XCTUnwrap(outs[name]), at: total * f))
+            }
         }
-        let report = variants.indices.map { String(format: "%@ %.1f s", variants[$0].name, secs[$0]) }.joined(separator: ", ")
-        print(String(format: "VAE-TEST export speed (best of 2): %@; %.1f s of video, %ldx%ld, segments %ld, frame diff vs none %@",
-                     report, total, spec.width, spec.height, spec.segments.count,
+        let report = ["none", "standard", "all"].map { String(format: "%@ %.1f s", $0, secs[$0] ?? -1) }.joined(separator: ", ")
+        print(String(format: "VAE-TEST export speed (order %@: %@): %@; %.1f s of video, %ldx%ld, segments %ld, frame diff vs none %@",
+                     label, order.joined(separator: " → "), report, total, spec.width, spec.height, spec.segments.count,
                      diffs.map { String(format: "%.2f", $0) }.joined(separator: "/")))
         for d in diffs { XCTAssertLessThan(d, 8, "速い形の見た目が前と違いすぎる") }
     }

@@ -81,10 +81,10 @@ final class PipelineTests: XCTestCase {
     func testSNSIsPortrait() async throws {
         let inputs = try await makeInputs()
         let pipeline = EditPipeline()
-        pipeline.shortSide = 360
+        pipeline.shortSide = 180                                       // 縦 9:16 を短辺 180 で確かめる(前は 360 で 85 秒)
         let out = try await pipeline.run(inputs: Array(inputs.prefix(2)), style: .sns, workDir: dir.appendingPathComponent("sns"))
         let info = try await videoInfo(out.videoURL)
-        XCTAssertEqual(info.size, CGSize(width: 360, height: 640))
+        XCTAssertEqual(info.size, CGSize(width: 180, height: 320))
         XCTAssertLessThanOrEqual(info.duration, 30.5)
         XCTAssertEqual(out.plan.style, "sns")
     }
