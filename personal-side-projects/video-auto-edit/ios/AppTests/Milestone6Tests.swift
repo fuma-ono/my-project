@@ -63,16 +63,39 @@ final class Milestone6Tests: XCTestCase {
         XCTAssertEqual(lines(joined, width: width, font: font), ["3本・計0:21・", "12月23日"])
     }
 
-    /// 縦の字幕は短辺の 7%、横は 5% のまま。縦の字幕の下端は 23% のまま
+    /// 縦の字幕は短辺の 7%、横は 6.5%(Q-37 で 5% から)。縦の字幕の下端は 23% のまま
     func testPortraitSubtitlesAreLarger() {
         XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1080, height: 1920), 75)
-        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1920, height: 1080), 54)
-        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1280, height: 720), 36)
+        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1920, height: 1080), 70)
+        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1280, height: 720), 46)
         XCTAssertEqual(TextRenderer.subtitleBottom(width: 1080, height: 1920), 0.23)
         let tall = VideoRenderer.subtitleLayout(width: 1080, height: 1920)
         // 12 字の行は縦の幅に収まる(見本の字幕の長さ)。16 字の行は収まらないので分ける
         XCTAssertTrue(tall.fits("このあと駅のほうも"))
         XCTAssertFalse(tall.fits("ここのケーキがすごくおいしいので"))
+    }
+
+    /// 横の字幕は 6.5%(Q-37): 6.9 型を縦に持って横の動画を幅いっぱいに見ると約 16pt(前の 5% は約 12pt)。
+    /// 書き出しの字(TextRenderer.measure)でも 16 字の行は横の幅に収まり、字幕を直す画面の決まり(1 行 16 字・2 行・32 字)はそのまま
+    func testLandscapeSubtitlesAreLargerButKeepTheLineRules() {
+        let fs = VideoRenderer.subtitleFontSize(width: 1920, height: 1080)
+        XCTAssertEqual(fs, 70)
+        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1080, height: 1080), 70, "正方形は横と同じ")
+        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 3840, height: 2160), 140)
+        XCTAssertEqual(TextRenderer.subtitleBottom(width: 1920, height: 1080), 0.08, "下端は同じ")
+        let onPhone = fs / 1080 * (440 * 9 / 16)
+        XCTAssertTrue((15.5...17.0).contains(onPhone), "\(onPhone)pt")
+        XCTAssertLessThan(fs, VideoRenderer.subtitleFontSize(width: 1080, height: 1920), "縦の方が大きいまま")
+        let wide = VideoRenderer.subtitleLayout(width: 1920, height: 1080)
+        XCTAssertTrue(wide.fits("ここのケーキがすごくおいしいので"), "16 字の行が横の幅に収まらない")
+        XCTAssertTrue(wide.fits(String(repeating: "漢", count: 16)))
+        let text = "今日は朝から天気が良かったので海まで足をのばしてみました"
+        XCTAssertNil(SubtitleEditList.problem(text, layout: wide))
+        let ls = SubtitleEditList.lines(for: text, layout: wide)
+        print("VAE-TEST landscape 70 edit lines: \(ls)")
+        XCTAssertEqual(ls.count, 2)
+        XCTAssertTrue(ls.allSatisfy { $0.count <= 16 && wide.fits($0) }, "\(ls)")
+        XCTAssertEqual(SubtitleEditList.problem(String(repeating: "あ", count: 33), layout: wide), "32文字までにしてください（今は33文字）")
     }
 
     // MARK: - 写真への保存は黙って終わらない(2026-12-24、スクリーンショットの CI で「保存しました」が出なかった件)

@@ -139,7 +139,8 @@ struct ResultScreen: View {
             videoSize = CGSize(width: h * a, height: h)
             radius = 20
         } else if regular {
-            let w = min(900, size.width - 64)
+            // iPad の縦の横の動画: 左右の余白 32 で幅いっぱい(1100 まで)、下の欄も同じ幅(2026-12-26。前は動画 900・欄 640 で、13 インチの下の 3 割が空いた)
+            let w = min(Self.wideVideoMax, size.width - 64)
             videoSize = CGSize(width: w, height: w / a)
             radius = 20
         } else {
@@ -147,13 +148,16 @@ struct ResultScreen: View {
             videoSize = CGSize(width: size.width, height: size.width / a)
             radius = 0
         }
+        let wideIPad = regular && !portraitOut
+        // iPad の縦の横の動画: 欄は動画と同じ幅・同じ左右の端で、道具は大きなタイル 4 列(とても大きな文字では今までどおり 1 列)
+        let tileH: CGFloat? = wideIPad && !ax ? ToolGrid.largeTileHeight(width: videoSize.width) : nil
         return ScrollView {
             VStack(spacing: 0) {
                 video(videoSize, radius: radius)
                     .padding(.top, regular ? 24 : (portraitOut ? 12 : 0))
-                details(r, columns: ax ? 1 : (regular ? 4 : 2), topPadding: 16)
-                    .padding(.horizontal, 20)
-                    .frame(maxWidth: regular ? 640 : .infinity)
+                details(r, columns: ax ? 1 : (regular ? 4 : 2), topPadding: wideIPad ? 24 : 16, largeTiles: tileH)
+                    .padding(.horizontal, wideIPad ? 0 : 20)
+                    .frame(maxWidth: wideIPad ? videoSize.width : (regular ? 640 : .infinity))
             }
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
@@ -205,7 +209,10 @@ struct ResultScreen: View {
 
     // MARK: 動画の下
 
-    private func details(_ r: EditResult, columns: Int, topPadding: CGFloat) -> some View {
+    /// iPad の縦の横の動画の幅の上限
+    static let wideVideoMax: CGFloat = 1100
+
+    private func details(_ r: EditResult, columns: Int, topPadding: CGFloat, largeTiles: CGFloat? = nil) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             metaLine(r)
                 .padding(.top, topPadding)
@@ -223,9 +230,9 @@ struct ResultScreen: View {
             }
             saveShare(r)
                 .padding(.top, 20)
-            ToolGrid(items: tools(r), columns: columns, showsIcon: !ax)
+            ToolGrid(items: tools(r), columns: columns, showsIcon: !ax, largeHeight: largeTiles)
                 .disabled(model.isBusy)
-                .padding(.top, 20)
+                .padding(.top, largeTiles == nil ? 20 : 24)
             if r.fromSample && r.parentID == nil {
                 sampleBand
                     .padding(.top, 24)

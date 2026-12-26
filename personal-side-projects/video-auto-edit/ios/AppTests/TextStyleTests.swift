@@ -151,7 +151,7 @@ final class TextStyleTests: XCTestCase {
 
     /// 字幕(フル HD の大きさ・縦の SNS の大きさ)。とがった角のある字(A・V・W・ツ・メ)を入れる
     func testSubtitleIsReadableOnBrightAndDarkScenes() throws {
-        for fs in [75.0, 54.0, 36.0] {
+        for fs in [75.0, 70.0, 54.0, 46.0, 36.0] {
             let outline = TextRenderer.subtitleOutline(fs)
             let halo = TextRenderer.halo(outline)
             let cg = try XCTUnwrap(TextRenderer.image(lines: ["AVWツメ字幕の見え方", "明るい空と夜景"], font: TextRenderer.subtitleFont(fs),

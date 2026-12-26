@@ -175,9 +175,10 @@ final class Milestone4Tests: XCTestCase {
         let text = "ここのケーキがすごくおいしいので、また来たいです"
         XCTAssertNil(SubtitleEditList.problem(text, layout: wide))
         XCTAssertEqual(SubtitleEditList.lines(for: text, layout: wide).count, 2)
-        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 640, height: 360), 36)
-        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1920, height: 1080), 54)
-        // 縦(SNS)は短辺の 7%(2026-12-24 に 5% から上げた)。横は変えない
+        // 横は短辺の 6.5%・最小 46(2026-12-26、Q-37 で 5%・最小 36 から上げた)
+        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 640, height: 360), 46)
+        XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1920, height: 1080), 70)
+        // 縦(SNS)は短辺の 7%(2026-12-24 に 5% から上げた)
         XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 1080, height: 1920), 75)
         XCTAssertEqual(VideoRenderer.subtitleFontSize(width: 540, height: 960), 50)
         let tallLines = SubtitleEditList.lines(for: text, layout: tall)

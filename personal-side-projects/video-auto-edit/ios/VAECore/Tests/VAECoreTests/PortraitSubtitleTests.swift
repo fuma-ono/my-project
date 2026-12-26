@@ -32,7 +32,7 @@ final class PortraitSubtitleTests: XCTestCase {
 
     /// 縦の 1 行は横より短い(同じ文で、縦の方が行が多いか同じ)
     func testPortraitWrapsEarlierThanLandscape() {
-        let wide = SubtitleLayout.forCanvas(width: 1920, fontSize: 54)
+        let wide = SubtitleLayout.forCanvas(width: 1920, fontSize: 70)   // 横の字幕(Q-37 で 54 → 70)
         let t = "ここのケーキがすごくおいしいので、また来たいです"
         let words = Array(t).enumerated().map { TranscriptWord(s: Double($0.offset) * 0.12, e: Double($0.offset + 1) * 0.12, w: String($0.element)) }
         let nTall = tall.buildEvents(words).flatMap { $0.lines }.count

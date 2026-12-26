@@ -3,7 +3,7 @@ import XCTest
 
 /// 字幕を後から直す(文字の修正・削除)の決まり。時刻は変えず、直した字幕だけ行を分け直す
 final class SubtitleEditsTests: XCTestCase {
-    let layout = SubtitleLayout.forCanvas(width: 1920, fontSize: 54)
+    let layout = SubtitleLayout.forCanvas(width: 1920, fontSize: 70)   // 横の書き出しと同じ(Q-37 で 54 → 70)
 
     func events() -> [SubtitleEvent] {
         [

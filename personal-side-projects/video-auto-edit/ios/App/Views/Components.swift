@@ -423,9 +423,51 @@ struct ToolTile: View {
     var vertical = false
     /// アイコンの丸を出す(とても大きな文字では出さない)
     var showsIcon = true
+    /// 大きなタイルの高さ(iPad の縦のできあがり)。あるときは、上にアイコン、下に名前と値
+    var largeHeight: CGFloat?
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
+        if let h = largeHeight { large(h) } else { regular }
+    }
+
+    /// iPad の縦のできあがりの大きなタイル: 上の左にアイコンの丸(44)、下の左に名前と値(2026-12-26、下の 3 割が空いた件)
+    private func large(_ h: CGFloat) -> some View {
+        Button(action: item.action) {
+            VStack(alignment: .leading, spacing: 0) {
+                if showsIcon {
+                    Image(systemName: item.icon)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Palette.accent)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(Palette.accentSoft))
+                }
+                Spacer(minLength: 12)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title)
+                        .font(.headline)
+                        .foregroundStyle(Palette.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(item.value)
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, minHeight: h, maxHeight: .infinity, alignment: .topLeading)
+            .background(CardShape())
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PressDimStyle())
+        .opacity(isEnabled ? 1 : 0.5)
+        .accessibilityLabel(item.speech)
+        .accessibilityValue(item.speechValue ?? "")
+        .accessibilityIdentifier(item.id)
+    }
+
+    private var regular: some View {
         Button(action: item.action) {
             let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
                                   : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
@@ -463,11 +505,20 @@ struct ToolTile: View {
     }
 }
 
-/// 道具のタイルの格子: 2 列(奇数の時は最後を 2 列分)。iPad の縦は 4 列。とても大きな文字では 1 列
+/// 道具のタイルの格子: 2 列(奇数の時は最後を 2 列分)。iPad の縦は 4 列の大きなタイル。とても大きな文字では 1 列
 struct ToolGrid: View {
     let items: [ToolItem]
     var columns = 2
     var showsIcon = true
+    /// 大きなタイルの高さ(iPad の縦のできあがり)。nil なら中身の高さ
+    var largeHeight: CGFloat?
+
+    /// iPad の縦のできあがりの大きなタイルの高さ: 4 列の 1 つの幅の 0.85 倍(120〜210)。テストから使う
+    nonisolated static func largeTileHeight(width: CGFloat, columns: Int = 4, spacing: CGFloat = 12) -> CGFloat {
+        let n = CGFloat(max(1, columns))
+        let tile = (width - spacing * (n - 1)) / n
+        return min(210, max(120, (tile * 0.85).rounded()))
+    }
 
     /// 行に分ける(テストから使う)
     nonisolated static func rows<T>(_ items: [T], columns: Int) -> [[T]] {
@@ -481,7 +532,7 @@ struct ToolGrid: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 GridRow {
                     ForEach(row) { item in
-                        ToolTile(item: item, vertical: columns >= 4, showsIcon: showsIcon)
+                        ToolTile(item: item, vertical: columns >= 4, showsIcon: showsIcon, largeHeight: largeHeight)
                             .gridCellColumns(row.count == 1 && columns > 1 ? columns : 1)
                     }
                 }

@@ -51,14 +51,19 @@ final class VideoRenderer {
         var fixedSubtitles: [SubtitleEvent]?
     }
 
-    /// 字幕の字の大きさ。横は短辺の 5%(最小 36)。縦(SNS)は短辺の 7%(1080×1920 で 75 画素、最小 50):
+    /// 字幕の字の大きさ。横(と正方形)は短辺の 6.5%(1920×1080 で 70 画素、最小 46)。縦(SNS)は短辺の 7%(1080×1920 で 75 画素、最小 50):
     /// 縦の動画は手に持った画面いっぱいに見るので、5%(54 画素)では小さく見えた(2026-12-24、画面のレビュー)。
-    /// 1 行に入る字は幅で決まり(縦は約 12 字)、1 行 16 字・2 行までの決まりはそのまま
+    /// 横も 5% から 6.5% に上げた(Q-37、2026-12-26): 横の動画はスマホを縦に持ったまま写真のアプリで見ることが多く、上下に黒帯が付いて
+    /// 小さく映る(6.9 型で 5% は約 12pt、6.5% は約 16pt)。全画面・テレビでは日本の放送の字幕(高さの約 1/15)と同じくらいで大きすぎない。
+    /// 1 行に入る字は幅で決まり(縦は約 12 字、横は 16 字の上限が先に効く)、1 行 16 字・2 行までの決まりはそのまま
     static func subtitleFontSize(width: Int, height: Int) -> Double {
         let short = Double(min(width, height))
         if height > width { return max(50, Double(Int(short * portraitSubtitleRatio))) }
-        return max(36, Double(Int(short * 0.05)))
+        return max(landscapeSubtitleMin, Double(Int(short * landscapeSubtitleRatio)))
     }
+    /// 横の動画の字幕の大きさ(短辺に対する割合)と最小(画素)。Python の render.SUB_FONT_RATIO・SUB_FONT_MIN と同じ
+    static let landscapeSubtitleRatio = 0.065
+    static let landscapeSubtitleMin = 46.0
     /// 縦の動画の字幕の大きさ(短辺に対する割合)
     static let portraitSubtitleRatio = 0.07
 

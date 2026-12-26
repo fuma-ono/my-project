@@ -90,3 +90,17 @@ final class DesignV4QATests: XCTestCase {
         return (Int(data[0]), Int(data[1]), Int(data[2]))
     }
 }
+
+// MARK: - iPad の縦のできあがり(2026-12-26: 動画 900・欄 640 で 13 インチの下の 3 割が空いた)
+
+extension DesignV4QATests {
+    /// 横の動画は左右の余白 32 で幅いっぱい(13 インチ 1032pt → 968、11 インチ 834pt → 770)。欄も同じ幅で、道具は大きなタイル 4 列
+    func testIPadPortraitResultUsesTheWidth() {
+        XCTAssertGreaterThanOrEqual(ResultScreen.wideVideoMax, 1032 - 64, "13 インチの縦で動画が幅いっぱいにならない")
+        XCTAssertEqual(ToolGrid.largeTileHeight(width: 968), 198)       // 13 インチ: タイル 233×198
+        XCTAssertEqual(ToolGrid.largeTileHeight(width: 770), 156)       // 11 インチ: タイル 183×156
+        XCTAssertEqual(ToolGrid.largeTileHeight(width: 400), 120, "狭いときは 120 より低くしない")
+        XCTAssertEqual(ToolGrid.largeTileHeight(width: 2000), 210, "広いときは 210 まで")
+        XCTAssertEqual(ToolGrid.rows([1, 2, 3, 4], columns: 4).count, 1, "4 つの道具は 1 行")
+    }
+}
