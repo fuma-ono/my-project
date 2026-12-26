@@ -143,3 +143,25 @@ def test_repeated_footage_ignores_dark_frames():
     rng = np.random.default_rng(1)
     dark = rng.random((9, 16)) * 12                                              # ほぼ黒の雑音(平均 6)。同じ画が続いても『繰り返し』にしない
     assert q.repeated_footage(np.array([dark] * 12, np.float32), min_gap_sec=1.0)["repeat_sec"] == 0
+
+
+def test_sharp_fast_motion_is_usable_but_blurry_shaking_is_not():
+    """C-01(2026-12-06、Owner の判断): 鮮明な速い動き(パラグライダー)は見られる映像。ぶれてぼやけた振り回しは使えない"""
+    from vae import quality as q
+    f = lambda **k: {"bright": 120.0, "sharp": 500.0, "motion": 5.0} | k      # noqa: E731
+    assert not q.is_unusable(f(motion=48.0, sharp=4700.0)) and q.is_sharp_fast(f(motion=48.0, sharp=4700.0))
+    assert q.is_unusable(f(motion=60.0, sharp=50.0))
+    assert q.is_unusable(f(bright=10.0)) and q.is_unusable(f(sharp=3.0))
+
+
+def test_paused_frames_inside_moving_footage_lose_the_steady_bonus():
+    """C-02: 動いている動画の途中で止まった画は、1 秒を超えた分を「安定した良い瞬間」と数えない。写真のような動画は対象外"""
+    from vae import quality as qq
+    fr = [{"motion": 20.0, "sharp": 3000.0, "bright": 118.0} for _ in range(12)] + \
+         [{"motion": 0.0, "sharp": 3000.0, "bright": 118.0} for _ in range(6)]
+    c = {"frames": fr}
+    flags = qq.paused_flags(c)
+    assert flags[:14] == [False] * 14 and all(flags[14:])                 # 止まり始めから 1 秒(2 フレーム)は数えない
+    assert qq.moment_quality_in(c, 17) < qq.moment_quality(fr[17])
+    photo = {"frames": [{"motion": 0.0, "sharp": 3000.0, "bright": 118.0} for _ in range(10)]}
+    assert not any(qq.paused_flags(photo))                                 # 写真(動画の大半が止まっている)はそのまま

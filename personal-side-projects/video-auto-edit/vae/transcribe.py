@@ -55,6 +55,19 @@ def _speech_chunks(audio16k, max_sec=25.0, min_silence=0.4):
     return chunks
 
 
+# 発話の終わりが、文の終わりの形か(ReazonSpeech は句読点を出さないので、発話の区切りに補う。Q-10)
+SENT_FINAL = ("ます", "です", "ました", "でした", "ません", "ましょう", "でしょう", "た", "だ", "ね", "よ", "か", "わ", "ぞ")
+
+
+def sentence_mark(text):
+    """発話の終わりに付ける記号。文の終わりの形なら「。」、それ以外(「〜て」「〜が」など、言いかけの区切り)は「、」。
+    字幕は「。」で文を区切り、表示の末尾の句読点は出さない(subtitles)。字幕で文がつながって見えるのを防ぐ"""
+    t = text.rstrip()
+    if not t or t[-1] in "。、？！?!":
+        return ""
+    return "。" if t.endswith(SENT_FINAL) else "、"
+
+
 class ReazonTranscriber:
     """日本語の文字起こし(ReazonSpeech k2、sherpa-onnx、CPU)。huggingface.co に届かない環境で Whisper の代わりに使う。
     1 文字ずつの時刻が出る(words は 1 文字 = 1 語)。文(segments)は VAD の発話の区切り。句読点は出ない。
@@ -83,15 +96,19 @@ class ReazonTranscriber:
             self.rec.decode_stream(st)
             r = st.result
             toks = [(min(b - 0.05, max(a, a + float(t) - self.PAD)), tok) for t, tok in zip(r.timestamps, r.tokens)]   # 発話の内側に収める(端の文字が文から外れないように)
+            base = len(words)
             for i, (t, tok) in enumerate(toks):
                 e = toks[i + 1][0] if i + 1 < len(toks) else min(b, t + 0.25)
                 words.append(dict(s=round(t, 3), e=round(max(e, t + 0.02), 3), w=tok, p=1.0))
             for j, (sa, sb) in enumerate(sents):         # 文字は時刻の近い発話に入れる(境目は発話の間の真ん中。すき間に落ちた文字も落とさない)
                 lo = (sents[j - 1][1] + sa) / 2 if j else -1e9
                 hi = (sb + sents[j + 1][0]) / 2 if j + 1 < len(sents) else 1e9
-                text = "".join(tok for t, tok in toks if lo <= t < hi)
-                if text:
-                    segments.append(dict(s=float(sa), e=float(sb), text=text))
+                idx = [i for i, (t, tok) in enumerate(toks) if lo <= t < hi]
+                if idx:
+                    text = "".join(toks[i][1] for i in idx)
+                    mark = sentence_mark(text)                  # 句読点を補う(ReazonSpeech は出さない。Q-10)
+                    words[base + idx[-1]]["w"] += mark
+                    segments.append(dict(s=float(sa), e=float(sb), text=text + mark))
         return Transcript(words=words, segments=segments, language="ja")
 
 
