@@ -1,5 +1,5 @@
 """Q-35(2026-12-24): 実機の前の画面のレビューで iOS 版が変えた書き出しの値を、Python 版にもそろえる。
-①最初は黒からフェードインしない(最後のフェードアウトは残す) ②縦の字幕は短辺の 7%(最小 50)・下端は高さの 23%、横は 5%・8% のまま
+①最初は黒からフェードインしない(最後のフェードアウトは残す) ②縦の字幕は短辺の 7%(最小 50)・下端は高さの 23%、横は 5%・8% のまま(横の大きさは Q-37 で 6.5%・最小 46 に変えた)
 ③SNS の切り抜きの拡大の上限 2.7 倍。値は iOS の Milestone5Tests・Milestone6Tests・PortraitSubtitleTests・RenderAndAudioTests と同じ"""
 import os
 import subprocess
@@ -14,8 +14,8 @@ from vae.highlight import render as R
 # ------------------------------------------------------------ ② 字幕の大きさと高さ
 def test_q35_portrait_subtitles_are_larger_and_higher():
     assert R.subtitle_font_size(1080, 1920) == 75                    # 縦: 短辺の 7%
-    assert R.subtitle_font_size(1920, 1080) == 54                    # 横: 5% のまま
-    assert R.subtitle_font_size(1280, 720) == 36                     # 横の最小 36
+    assert R.subtitle_font_size(1920, 1080) == 70                    # 横: 6.5%(Q-37 で 5% から上げた。test_q37_landscape_subtitles)
+    assert R.subtitle_font_size(1280, 720) == 46                     # 横の最小 46(Q-37 で 36 から)
     assert R.subtitle_font_size(360, 640) == 50                      # 縦の最小 50
     assert R.subtitle_font_size(720, 1280) == 50
     assert R.subtitle_bottom(1080, 1920) == 0.23
@@ -133,4 +133,4 @@ def test_q35_render_keeps_landscape_subtitle_size_and_height(tmp_path):
     info = R.render([clip], edl, str(tmp_path / "out.mp4"), work, subtitles_on=True, short=360, title_on=False)
     assert info["size"] == [640, 360] and info["subtitles"]
     f = _style_fields(os.path.join(work, "subs.ass"))
-    assert int(f[2]) == 36 and int(f[-2]) == int(360 * 0.08)
+    assert int(f[2]) == 46 and int(f[-2]) == int(360 * 0.08)          # 横の最小 46(Q-37 で 36 から)・下端 8% のまま
