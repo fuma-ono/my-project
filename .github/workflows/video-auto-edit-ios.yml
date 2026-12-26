@@ -1,0 +1,410 @@
+name: video-auto-edit-ios
+
+# 動画自動編集AI(VAE)の iOS アプリ専用。iOS アプリのファイルが変わったときだけ動く(他事業の CI には影響しない)。
+# 署名・秘密情報・TestFlight は使わない(CODE_SIGNING_ALLOWED=NO でシミュレーター向けにビルドしてテストするだけ)
+on:
+  pull_request:
+    paths:
+      - "personal-side-projects/video-auto-edit/ios/**"
+      - ".github/workflows/video-auto-edit-ios.yml"
+  push:
+    branches:
+      - "claude/video-autoedit-**"
+      # TestFlight の送信用のブランチ(video-auto-edit-ios-testflight.yml が動く)。置くのは CI を通ったコミットなので、ここでは重ねて動かさない
+      - "!claude/video-autoedit-ios-testflight"
+      # 画面のレビュー用のスクリーンショットだけを置くブランチ(下の screenshots ジョブが書く。コードは無い)
+      - "!claude/video-autoedit-ios-screens"
+    paths:
+      - "personal-side-projects/video-auto-edit/ios/**"
+      - ".github/workflows/video-auto-edit-ios.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# 道具の版を固定する(版が変わってビルドやテストの結果が変わらないように。上げるときはここを変える)
+env:
+  XCODE_VERSION: "26.3"
+  XCODEGEN_VERSION: "2.49.1"
+  # xcodegen.zip(公式リリース)の SHA-256。版を上げるときは空にして、CI のログに出た値をここに書く
+  XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+
+concurrency:
+  group: video-auto-edit-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: VAECore (swift test)
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: personal-side-projects/video-auto-edit/ios/VAECore
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode (pinned)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - name: Versions
+        run: xcodebuild -version && swift --version
+      - name: Unit tests (VAECore, no UIKit/AVFoundation)
+        run: |
+          set -o pipefail
+          mkdir -p ../build-logs
+          swift test 2>&1 | tee ../build-logs/swift-test.log
+      - name: Upload log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vaecore-swift-test-log
+          path: personal-side-projects/video-auto-edit/ios/build-logs/
+          retention-days: 7
+
+  app:
+    name: App (xcodebuild build test, iOS Simulator)
+    runs-on: macos-15
+    timeout-minutes: 100
+    defaults:
+      run:
+        working-directory: personal-side-projects/video-auto-edit/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode (pinned)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - name: Versions
+        run: xcodebuild -version && swift --version
+      - name: Install XcodeGen (pinned release)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          # 公式のリリース(GitHub)の決まった版を使う。取れなかったときだけ Homebrew にし、どちらでも版が違えば止める
+          if curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"; then
+            echo "xcodegen.zip sha256: $(shasum -a 256 xcodegen.zip | cut -d' ' -f1)"
+            if [ -n "${XCODEGEN_SHA256}" ]; then echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -; fi
+            unzip -q xcodegen.zip
+            XG="$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen -perm -u+x | head -n 1)"
+            test -n "$XG"
+            echo "$(dirname "$XG")" >> "$GITHUB_PATH"
+          else
+            echo "::warning::XcodeGen ${XCODEGEN_VERSION} のリリースを取れなかったので Homebrew で入れる"
+            brew install xcodegen
+            XG="$(command -v xcodegen)"
+          fi
+          "$XG" --version
+          "$XG" --version | grep -q "${XCODEGEN_VERSION}"
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          xcrun simctl list runtimes
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          best = None
+          for rt, devs in d.items():
+              if "iOS" not in rt:
+                  continue
+              ver = tuple(int(x) for x in rt.rsplit("iOS-", 1)[-1].split("-") if x.isdigit())
+              for dev in devs:
+                  if dev.get("isAvailable") and dev["name"].startswith("iPhone"):
+                      if best is None or ver > best[0]:
+                          best = (ver, dev["udid"], dev["name"])
+          print(best[1] if best else "")
+          ')
+          test -n "$UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices | grep "$UDID"
+      - name: Build and test (iOS Simulator, no signing)
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          xcodebuild \
+            -project AIVideoEdit.xcodeproj \
+            -scheme AIVideoEdit \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath build/AIVideoEdit.xcresult \
+            -derivedDataPath build/DerivedData \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 240 \
+            -maximum-test-execution-time-allowance 600 \
+            CODE_SIGNING_ALLOWED=NO \
+            build test 2>&1 | tee build-logs/xcodebuild.log
+      - name: Device build (generic iOS, no signing)
+        if: success() || failure()
+        run: |
+          mkdir -p build-logs
+          status=0
+          xcodebuild \
+            -project AIVideoEdit.xcodeproj \
+            -scheme AIVideoEdit \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedDataDevice \
+            CODE_SIGNING_ALLOWED=NO \
+            build > build-logs/xcodebuild-device.log 2>&1 || status=$?
+          grep -E "error:|\*\* BUILD " build-logs/xcodebuild-device.log | sort | uniq | head -n 60 || true
+          exit $status
+      - name: Release build has no screenshot/demo hooks (generic iOS, no signing)
+        if: success() || failure()
+        run: |
+          set -u
+          mkdir -p build-logs
+          # App Store に出すのは Release のビルド。画面のレビュー用の仕掛け(ScreenshotHooks・起動の引数・コマの書き出し)は
+          # `#if DEBUG` の中だけにあり、Release の実行ファイルには入らないことを確かめる
+          if ! xcodebuild \
+            -project AIVideoEdit.xcodeproj \
+            -scheme AIVideoEdit \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedDataRelease \
+            CODE_SIGNING_ALLOWED=NO \
+            build > build-logs/xcodebuild-release.log 2>&1; then
+            grep -E "error:|\*\* BUILD " build-logs/xcodebuild-release.log | sort | uniq | head -n 60
+            exit 1
+          fi
+          grep -E "\*\* BUILD " build-logs/xcodebuild-release.log | tail -n 1
+          APP="build/DerivedDataRelease/Build/Products/Release-iphoneos/AIVideoEdit.app"
+          test -f "$APP/AIVideoEdit" || { echo "::error::Release の実行ファイルが無い"; exit 1; }
+          find "$APP" -type f -exec strings -a {} + > "$RUNNER_TEMP/release-strings.txt" 2>/dev/null || true
+          echo "Release のアプリの文字列: $(wc -l < "$RUNNER_TEMP/release-strings.txt") 行"
+          found=0
+          for w in VAEScreenshots ScreenshotHooks VAEDemoSubtitles VAEExportFrames VAEFullResolution VAETooShortSamples VAEDarkMode VAELargeText vae-frames SeedingGate; do
+            if grep -q "$w" "$RUNNER_TEMP/release-strings.txt"; then
+              echo "::error::Release のアプリに「${w}」がある"
+              found=1
+            else
+              echo "ok: Release のアプリに「${w}」は無い"
+            fi
+          done
+          # 確かめ方が働いていることの確認: Debug のアプリ(上のテストで作ったもの)には入っている
+          DBG="build/DerivedData/Build/Products/Debug-iphonesimulator/AIVideoEdit.app"
+          if [ -d "$DBG" ]; then
+            find "$DBG" -type f -exec strings -a {} + > "$RUNNER_TEMP/debug-strings.txt" 2>/dev/null || true
+            if grep -q "VAEDemoSubtitles" "$RUNNER_TEMP/debug-strings.txt" && grep -q "ScreenshotHooks" "$RUNNER_TEMP/debug-strings.txt"; then
+              echo "ok: Debug のアプリには VAEDemoSubtitles・ScreenshotHooks がある(確かめ方は働いている)"
+            else
+              echo "::warning::Debug のアプリにも VAEDemoSubtitles・ScreenshotHooks が見つからない(確かめ方を見直す)"
+            fi
+          fi
+          exit $found
+      - name: Concurrency warnings (strict concurrency = complete)
+        if: success() || failure()
+        run: |
+          grep -hE "(App|AppTests)/.*\.swift:[0-9]+:[0-9]+: warning:" build-logs/xcodebuild.log | sed -E 's#^.*/ios/##' | sort | uniq -c | sort -rn | head -n 80 || true
+      - name: Test summary
+        if: always()
+        run: |
+          grep -E "Test Suite '.*' (passed|failed)|Test Case '.*' (passed|failed|skipped)|VAE-TEST|Executed [0-9]+ tests?|error:|\*\* (BUILD|TEST) " build-logs/xcodebuild.log | tail -n 120 || true
+      - name: Upload xcresult and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aivideoedit-xcresult
+          path: |
+            personal-side-projects/video-auto-edit/ios/build/AIVideoEdit.xcresult
+            personal-side-projects/video-auto-edit/ios/build-logs/
+          retention-days: 7
+
+  # スクリーンショット(UI テストで、アプリの「サンプル動画で試す」を撮る。App Store 用と、実機の前の画面のレビュー用)。
+  # iPhone 6.9 インチ(1320×2868)と iPad 13 インチ(2064×2752)。PR では動かさない(push・手動実行のとき)。
+  # claude/video-autoedit-ios-app への push のときだけ、画像を専用のブランチ claude/video-autoedit-ios-screens に置く
+  # (この開発環境からは成果物を取り出せないため。画像だけで、コード・秘密情報・利用者の動画は置かない)。そのために、このジョブだけ書き込みの権限を持つ
+  screenshots:
+    name: App Store screenshots (UI test, iPhone 6.9" / iPad 13")
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: personal-side-projects/video-auto-edit/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode (pinned)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - name: Install XcodeGen (pinned release)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          XG="$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen -perm -u+x | head -n 1)"
+          test -n "$XG"
+          dirname "$XG" >> "$GITHUB_PATH"
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Pick simulators (iPhone Pro Max = 6.9", iPad 13-inch)
+        id: sims
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          pick() {
+            python3 - "$RUNNER_TEMP/devices.json" "$1" <<'PY'
+          import json, re, sys
+          d = json.load(open(sys.argv[1]))["devices"]
+          pat = re.compile(sys.argv[2])
+          best = None
+          for rt, devs in d.items():
+              if "iOS" not in rt:
+                  continue
+              ver = tuple(int(x) for x in rt.rsplit("iOS-", 1)[-1].split("-") if x.isdigit())
+              for dev in devs:
+                  if dev.get("isAvailable") and pat.search(dev["name"]):
+                      if best is None or ver > best[0]:
+                          best = (ver, dev["udid"], dev["name"])
+          print(best[1] if best else "")
+          PY
+          }
+          IPHONE=$(pick '^iPhone .*Pro Max')
+          IPAD=$(pick '^iPad Pro 13-inch')
+          test -n "$IPHONE" && test -n "$IPAD"
+          xcrun simctl list devices | grep -E "$IPHONE|$IPAD"
+          echo "iphone=$IPHONE" >> "$GITHUB_OUTPUT"
+          echo "ipad=$IPAD" >> "$GITHUB_OUTPUT"
+      - name: Build for testing (UI tests, no signing)
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          xcodebuild build-for-testing \
+            -project AIVideoEdit.xcodeproj \
+            -scheme AIVideoEditScreenshots \
+            -destination "platform=iOS Simulator,id=${{ steps.sims.outputs.iphone }}" \
+            -destination "platform=iOS Simulator,id=${{ steps.sims.outputs.ipad }}" \
+            -derivedDataPath build/DerivedDataShots \
+            CODE_SIGNING_ALLOWED=NO > build-logs/shots-build.log 2>&1 || {
+              grep -E "error:|\*\* .* (SUCCEEDED|FAILED)" build-logs/shots-build.log | sort | uniq | head -n 60
+              exit 1
+            }
+          grep -E "\*\* .* SUCCEEDED" build-logs/shots-build.log | tail -n 2
+      - name: Take screenshots
+        env:
+          IPHONE: ${{ steps.sims.outputs.iphone }}
+          IPAD: ${{ steps.sims.outputs.ipad }}
+        run: |
+          set -o pipefail
+          OUT="$PWD/build/screenshots"
+          mkdir -p "$OUT" build-logs
+          status=0
+          for pair in "iphone:$IPHONE" "ipad:$IPAD"; do
+            NAME="${pair%%:*}"; UDID="${pair#*:}"
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            # 端末全体の言語も日本語にする(共有シート・写真の選択・iPad の時計など、システムの表示を日本語で撮る)。設定は再起動で効く
+            xcrun simctl spawn "$UDID" defaults write "Apple Global Domain" AppleLanguages -array ja-JP || true
+            xcrun simctl spawn "$UDID" defaults write "Apple Global Domain" AppleLocale -string ja_JP || true
+            xcrun simctl shutdown "$UDID" || true
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            # 撮影用に状態の表示をそろえる(9:41、電池満タン、電波あり)
+            xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+              --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+            # 「写真に保存」のために、写真への追加だけを先に許可する(許可の画面を撮らない)
+            xcrun simctl install "$UDID" build/DerivedDataShots/Build/Products/Debug-iphonesimulator/AIVideoEdit.app || true
+            xcrun simctl privacy "$UDID" grant photos-add jp.fuma.vae.aivideoedit || echo "::warning::photos-add を先に許可できなかった(UI テストが許可の画面で許可する)"
+            # iPad は縦と横の画面(test06)だけ。iPhone はそれ以外(主な流れ・エラー・裏に回ったとき・ダークモード・大きな文字)
+            ONLY=(-skip-testing:AIVideoEditUITests/ScreenshotTests/test06_iPad)
+            if [ "$NAME" = ipad ]; then ONLY=(-only-testing:AIVideoEditUITests/ScreenshotTests/test06_iPad); fi
+            TEST_RUNNER_VAE_SCREENSHOT_DIR="$OUT" xcodebuild test-without-building \
+              -project AIVideoEdit.xcodeproj \
+              -scheme AIVideoEditScreenshots \
+              -destination "platform=iOS Simulator,id=$UDID" \
+              -derivedDataPath build/DerivedDataShots \
+              -resultBundlePath "build/shots-$NAME.xcresult" \
+              "${ONLY[@]}" \
+              CODE_SIGNING_ALLOWED=NO > "build-logs/shots-$NAME.log" 2>&1 || status=1
+            grep -E "VAE-SCREENSHOT|VAE-HOOK|VAE-FAIL|error:|Test Case .* (passed|failed|skipped)|Executed [0-9]+ test|\*\* TEST " "build-logs/shots-$NAME.log" | tail -n 260 || true
+            # 失敗の文の続き(XCTest が「No matches found … from input {(」の後に、そのときあった要素を並べる)
+            if grep -q ": error: " "build-logs/shots-$NAME.log"; then
+              echo "--- 失敗の文の続き($NAME)"
+              grep -A 40 ": error: " "build-logs/shots-$NAME.log" | head -n 160 || true
+            fi
+            # できあがりの動画のコマ(-VAEExportFrames。iPhone のアプリの書類フォルダ)
+            if [ "$NAME" = iphone ]; then
+              DATA="$(xcrun simctl get_app_container "$UDID" jp.fuma.vae.aivideoedit data 2>/dev/null || true)"
+              mkdir -p "$OUT/frames"
+              if [ -n "$DATA" ] && ls "$DATA"/Documents/vae-frames/*.png > /dev/null 2>&1; then
+                cp "$DATA"/Documents/vae-frames/*.png "$OUT/frames/"
+              else
+                echo "::warning::動画のコマが見つからない"
+              fi
+            fi
+            # 環境変数のフォルダに書けなかったときは、テストの結果の添付から取り出す
+            if ! ls "$OUT"/"$NAME"_*.png > /dev/null 2>&1; then
+              mkdir -p "$OUT/attachments-$NAME"
+              xcrun xcresulttool export attachments --path "build/shots-$NAME.xcresult" --output-path "$OUT/attachments-$NAME" || true
+            fi
+            xcrun simctl shutdown "$UDID" || true
+          done
+          echo "--- 画像の大きさ(App Store: iPhone 6.9 インチ 1320x2868、iPad 13 インチ 2064x2752)"
+          find "$OUT" -name '*.png' | sort | while read -r f; do
+            echo "$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixelWidth/{w=$2}/pixelHeight/{h=$2}END{print w "x" h}')  ${f#"$OUT"/}"
+          done
+          ls "$OUT"/iphone_1320x2868_*.png > /dev/null 2>&1 || { echo "::error::iPhone 6.9 インチ(1320x2868)のスクリーンショットがありません"; status=1; }
+          ls "$OUT"/ipad_2064x2752_*.png > /dev/null 2>&1 || { echo "::error::iPad 13 インチ(2064x2752)のスクリーンショットがありません"; status=1; }
+          exit $status
+      - name: Publish screens to claude/video-autoedit-ios-screens (images only)
+        if: (success() || failure()) && github.event_name == 'push' && github.ref == 'refs/heads/claude/video-autoedit-ios-app'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          SRC="$PWD/build/screenshots"
+          DEST="$RUNNER_TEMP/screens-branch"
+          rm -rf "$DEST" && mkdir -p "$DEST/screens"
+          # iphone_1320x2868_01_home.png → screens/01_home_iphone.png、frames/frame_vlog_title.png → screens/20_frame_vlog_title.png
+          for f in "$SRC"/iphone_*.png "$SRC"/ipad_*.png; do
+            [ -e "$f" ] || continue
+            b="$(basename "$f" .png)"; dev="${b%%_*}"; rest="${b#*_}"; rest="${rest#*_}"
+            cp "$f" "$DEST/screens/${rest}_${dev}.png"
+          done
+          for f in "$SRC"/frames/frame_*.png; do
+            [ -e "$f" ] || continue
+            cp "$f" "$DEST/screens/20_$(basename "$f")"
+          done
+          # 画像だけを置く(念のため PNG 以外は入れない)
+          find "$DEST/screens" -type f ! -name '*.png' -delete
+          COUNT="$(find "$DEST/screens" -name '*.png' | wc -l | tr -d ' ')"
+          test "$COUNT" -gt 0
+          {
+            echo "source_commit: ${GITHUB_SHA}"
+            echo "source_branch: ${GITHUB_REF_NAME}"
+            echo "run: ${RUN_URL}"
+            echo "files: ${COUNT}"
+          } > "$DEST/SOURCE.txt"
+          ls -l "$DEST/screens"
+          cd "$DEST"
+          git init -q
+          git checkout -q --orphan claude/video-autoedit-ios-screens
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "VAE iOS: 画面のスクリーンショット(${GITHUB_SHA::7}、画像だけ)"
+          AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$AUTH"
+          # このブランチは画像だけの専用のブランチ。毎回、最新の画像だけの 1 コミットに置き換える
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push -f "https://github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/claude/video-autoedit-ios-screens
+      - name: Upload screenshots
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aivideoedit-appstore-screenshots
+          path: personal-side-projects/video-auto-edit/ios/build/screenshots/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aivideoedit-screenshots-logs
+          path: personal-side-projects/video-auto-edit/ios/build-logs/
+          retention-days: 7
