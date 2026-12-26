@@ -32,7 +32,8 @@ final class LandscapeSubtitleTests: XCTestCase {
             for e in evs {
                 XCTAssertLessThanOrEqual(e.lines.count, 2, "\(t): \(e.lines)")
                 for l in e.lines {
-                    XCTAssertLessThanOrEqual(l.count, Captions.lineChars, "\(t): \(l)")
+                    // 16 字の上限は、行の終わりの「、」「。」を数えない(SubtitleLayout.fits と同じ。Python の len(line.rstrip(UNIT_STRIP)))
+                    XCTAssertLessThanOrEqual(SubtitleLayout.stripTrailing(l).count, Captions.lineChars, "\(t): \(l)")
                     XCTAssertLessThanOrEqual(wide.measure(l), wide.maxWidth + 0.5, "\(t): 「\(l)」が幅に収まらない")
                 }
             }
