@@ -1,17 +1,19 @@
 # BLOCKERS(障害・未解決の問題)
 
+最終更新: 2026-12-27(UTC)。いま本当に止めているのは **B-8(Owner の Apple Developer の登録)** だけ。
+
 | ID | 状態 | 内容 | 影響 | 必要な対応 |
 |---|---|---|---|---|
-| B-1 | 未解決(人間の判断) | 聴感(BGM の大きさの好み、カットの自然さ、発音の欠落、字幕と声のタイミング)を自動では判定できない | 「製品として完成」の最終判定 | オーナーが出力動画を試聴して評価シートに記入する |
-| B-2 | 未解決(人間の承認) | DEV のホスティング先が無い。外部に置くには、アカウント作成や費用が発生する可能性がある | DEV 反映は「ローカル起動での確認」で代替している | ホスティング先(無料枠を含む)と公開範囲の決定。本番公開は承認が必要 |
-| B-3 | 一部解決 | 課金・決済・アカウント機能が無い | 有料プランを提供できない | 料金仕様 v1 で App Store の定期購読に決定。サーバー側の検証・利用枠・アカウント(端末と appAccountToken)は実装済み。残りは B-7〜B-9 |
-| B-4 | 記録のみ | 既存 `bgm-pipeline` の `core.widen` が一部の長さで失敗する | 30秒単位の切り上げで回避中。BGM は内蔵の簡易生成にも切り替わる | bgm-pipeline は変更しない方針。直すかどうかは別途判断 |
-| B-5 | 解決済み | 中断した `git fetch` の一時ファイル(約25GB)でディスクが一杯になった | 書き込み不可 | 一時ファイルを削除して回復。以後は必要なブランチだけ fetch |
-| B-6 | 未検証 | 実際の長尺(3〜5分以上)の撮影動画、可変フレームレートの素材 | 長尺での処理時間・認識の安定性 | 素材の提供(オーナー)または合成素材での検証の拡大 |
-| B-7 | 未解決(環境) | iOS アプリ(SwiftUI・StoreKit 2)は Mac と Xcode が必要で、このクラウド環境(Linux)では作れない・確かめられない | 実装順序 4(iOS の表示)・5(App Store 課金の iOS 側)・7(実機の検証) | Mac での開発環境、または iOS 担当の作業場所。サーバーの API と Web の画面は用意済み |
-| B-8 | 未解決(人間の承認・有料) | Apple Developer Program(年会費)、App Store Connect での商品(定期購読)の作成と価格の設定 | 本物の購入・Sandbox での確認ができない | 登録と費用の承認。商品 ID を `config/plans.json` に設定する |
-| B-9 | 未解決(人間の承認) | 本番用の Apple のルート証明書の配置、App Store Server Notifications の受け先 URL の公開(本番公開に当たる) | 本番環境での購入の反映・解約・返金の通知 | 本番公開の承認。ルート証明書のファイルを `apple.root_cert_paths` に設定する |
-| B-10 | 未解決(取得経路) | 実動画の代わりのテストデータセットが作れていない(取得できた素材は 0 本)。Pexels・Pixabay・Coverr・Mixkit は規約で自動取得が禁止または不明、Wikimedia Commons は規約上は可だが、この環境の共有の出口が配信サーバーに 429 で拒否されている | AI 編集の品質検証(無料版と Sonnet 版の比較)に進めない(最優先) | STOCK_DATASET.md の選択肢(Commons の制限が解けるのを待つ/オーナーが手動で少数をダウンロード/許諾済みの動画の提供) |
-| B-11 | 未解決(オーナーの判断) | Sonnet 版の実行に、Claude API キーの登録が必要(環境変数のみ可)。登録は実動画が届いてから | Sonnet 版との比較ができない | API_KEY_SAFETY.md の運用(専用ワークスペース・上限 3 ドル・ワークスペース限定のキー)でキーを登録 |
-| B-12 | 未解決 | BGM の音源が未決定。CC0 の候補は根拠を確認したが、取得・測定・試聴・出どころの確認が未了 | 完成動画の仕上がり(BGM)が検証用の自動生成のまま | HIGHLIGHT_ENGINE.md の8章。オーナーの試聴 |
-| B-13 | 回避済み(別の公式配布元、2026-12-06) | このクラウド開発環境から huggingface.co への接続が、ネットワークの設定で拒否される(403、2026-12-06)。CLIP・Whisper のモデルを取得できず、評価ツール(quality_eval.py)でエンジン全体を動かせない | 合成素材・実動画での再測定ができない(単体テストと CI は動く) | 開発環境のネットワーク設定で huggingface.co を許可する(Owner)。別の取得経路で回避はしない。2026-12-06: 素材の取得元(Wikimedia Commons ほか)も同じ設定で拒否される(STOCK_DATASET.md)。Owner の Dropbox の評価用動画 9 本(/vae-test-videos)も、ダウンロードの接続先(*.dl.dropboxusercontent.com)が拒否される。**Owner に環境のネットワーク設定の項目が無く、許可できない**と確認(2026-12-06)。モデルは公式の GitHub リリースから入れた: CLIP = OpenCLIP(`tools/build_clip_onnx.py`)、文字起こし = ReazonSpeech(`--model reazon`)。QUALITY_REPORT_2026-12-06.md |
+| B-1 | 一部(実機待ち) | 聴感(BGM と元の音のバランス・カットの自然さ・字幕と声のタイミング)を自動では判定できない。音は数値(-16 LUFS・ピーク -3 dBFS 以下)だけで確かめた | 「完成」の最終の判定 | Owner は 1〜5 点の評価をしない(2026-12-07)・判断はチームで(2026-12-18)。TestFlight で Owner に一言だけ聞く(`IOS_APP.md` チェックリスト 14) |
+| B-2 | 解決(不要) | DEV・本番のホスティング先が無い | — | v1 は端末内で処理するのでサーバーは不要(2026-12-06・12-19)。公開するのはプライバシーポリシーとサポートのページだけ(GitHub Pages、Owner の OK 待ち。PR #22 の `release/OWNER_ACTIONS.md` ②-2) |
+| B-3 | v1 では対象外 | 課金・決済・アカウント | — | v1 は無料・アプリ内課金なし(Owner 2026-12-19)。課金を入れるかは v1 の後に Owner が決める(PR #22 の `release/PRICING_ONDEVICE.md`) |
+| B-4 | 記録のみ | 既存 `bgm-pipeline` の `core.widen` が一部の長さで失敗する | iOS は使わない(BGM はアプリの中で合成) | bgm-pipeline は変更しない方針 |
+| B-5 | 解決済み | 中断した `git fetch` の一時ファイル(約 25GB)でディスクが一杯になった | — | 以後は要るブランチだけ fetch |
+| B-6 | 実機待ち | 長い動画(1 分以上)・30 本・可変フレームレートの素材での速さ・メモリ・熱 | 実機での使い勝手 | TestFlight で確かめる(チェックリスト 12) |
+| B-7 | **解決**(2026-12-18) | iOS アプリには Mac と Xcode が要る | — | GitHub Actions の macOS ランナー(Xcode 26.3)でビルド・テスト・スクリーンショット・TestFlight への送信を行う(`video-auto-edit-ios`・`video-auto-edit-ios-testflight`)。Mac は不要 |
+| B-8 | **未解決(Owner・有料)** | Apple Developer Program の登録(年 99 米ドル)、バンドル ID `jp.fuma.vae.aivideoedit`、App Store Connect のアプリ、API キー → GitHub の秘密情報 `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` | **実機で動かせない・TestFlight に送れない・提出できない** | Owner に依頼済み(2026-12-19、`release/OWNER_ACTIONS.md` ①)。登録されたら `claude/video-autoedit-ios-testflight` に push(`HANDOVER.md` 4 章) |
+| B-9 | v1 では対象外 | App Store Server Notifications の受け先・ルート証明書(サーバーの購読の検証) | — | v1 は課金なし・サーバーなし |
+| B-10 | 回避済み | 評価用の動画の取得 | — | 公開の動画(YouTube UGC Dataset、CC BY 4.0、音声なし)15 本と Owner の動画 3 本で評価(`QUALITY_REPORT_2026-12-06.md`、`eval/ugc_ledger.md`)。日本語の会話は合成音声だけで確かめた |
+| B-11 | 対象外 | Sonnet 版(Claude API)の比較 | — | 製品は端末内だけで有料 API を使わない。比較実験をするなら有料 API の承認が要る(ROADMAP 6 章) |
+| B-12 | v1 は解決 | BGM の音源 | — | アプリの BGM はコードで合成(`VAECore` の MusicSynth、外部の音源ファイルなし。PR #22 の `release/REVIEW_CHECKLIST.md`)。音の良さは耳で未確認(B-1) |
+| B-13 | 回避済み(2026-12-06) | このクラウド環境は huggingface.co・Dropbox のダウンロード・Wikimedia・archive.org・YouTube・drive.google.com などを拒否する。Owner の環境の設定にネットワークの項目は無い | 素材・モデルの取得の経路が限られる | モデルは GitHub の公式配布から(CLIP = OpenCLIP `tools/build_clip_onnx.py`、文字起こし = ReazonSpeech `--model reazon`)。設定の変更は提案しない |
