@@ -237,8 +237,11 @@ final class VideoRenderer {
             segAudio.append(AudioMix.SegmentAudio(samples: x, timelineStart: spec.starts[i], pre: pre, dur: s.dur, tail: tail,
                                                   post: post, speech: s.speech, dissolveIn: i > 0 && spec.tails[i - 1] > 0))
         }
-        // 音楽なし(元の音だけ)のときは BGM を作らず、会話の無い区間の元の音も会話と同じ大きさにする
-        let music: [Float]? = musicOn ? MusicSynth.generate(seconds: spec.total + 1, mood: plan.mood).samples : nil
+        // 音楽なし(元の音だけ)のときは BGM を作らず、会話の無い区間の元の音も会話と同じ大きさにする。
+        // BGM は素材ごとに違う並びにし(seed。場面を外して書き出し直しても同じ曲)、動画の終わりに合わせて主和音で終える(end)
+        let music: [Float]? = musicOn
+            ? MusicSynth.generate(seconds: spec.total + 1, mood: plan.mood, seed: MusicSynth.seed(for: clips), end: spec.total).samples
+            : nil
         let (mixed, info) = AudioMix.mix(segments: segAudio, music: music, total: total.seconds, xfade: spec.xfade,
                                          sampleRate: Self.sampleRate,
                                          ambientLevel: musicOn ? AudioMix.ambientDB : AudioMix.speechDB)
