@@ -2,6 +2,7 @@ import AVFoundation
 import CoreGraphics
 import CoreMedia
 import Foundation
+import ImageIO
 
 /// AVFoundation の書き込みの部品(Sendable ではない)を、requestMediaDataWhenReady の閉包に渡すための入れ物。
 /// 安全な理由: 各入力(と adaptor)は、その入力に渡した直列のキューの中だけで使う。writer は両方のキューから status・error を
@@ -183,7 +184,8 @@ enum MovieWriter {
     }
 }
 
-/// 「サンプル動画で試す」の動画。景色をコードで描き、環境音もコードで作る(撮影した映像・他人の素材は使わない)。
+/// 「サンプル動画で試す」の動画。景色はコードで作った絵を手持ちのカメラのように動かして描き、環境音もコードで作る
+/// (撮影した映像・他人の素材は使わない)。
 /// 審査やお試しで、写真に動画が無い端末でもアプリを試せるようにする
 enum SampleVideoMaker {
     enum Scene: Int, CaseIterable, Sendable {
@@ -228,17 +230,174 @@ enum SampleVideoMaker {
         return out
     }
 
-    static func rgb(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> CGColor {
-        CGColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a))
+    // MARK: - 景色の描き方
+    //
+    // 動かない絵(空・海・芝生・街の光のぼけ)は tools/sample_plates.py がコードで作った 1600×1000 の絵(App/SampleScenes、
+    // 写真・他人の素材は使っていない)。動く部分はここで描く: 手持ちのゆれ・ゆっくり寄る・露出のゆらぎ・周辺減光・粒状感、
+    // 海は波(3 つの時刻の絵を順に重ねる)と寄せる泡、公園は手前の葉のゆれと木もれ日のちらつき、夜の街は走る車の光のぼけ
+
+    /// 絵の大きさ(板の座標。左上が原点)
+    static let plateW = 1600.0, plateH = 1000.0
+    /// 海の絵の中の、動く海の帯と泡の帯の行(tools/sample_plates.py の書き出しと同じ)
+    static let seaRows: ClosedRange<Double> = 512...775
+    static let foamTop = 695.0
+    /// 夕暮れの太陽の真ん中(板の上の位置。幅・高さに対する割合)
+    static let sunsetSun = (x: 0.66, y: 0.43)
+
+    /// 手持ちのカメラ(秒 t の、ずれ(出力の画素)・回転(ラジアン)・寄り(倍))。場面ごとに揺れ方を変える
+    static func camera(_ scene: Scene, w: Double, t: Double) -> (dx: Double, dy: Double, rot: Double, zoom: Double) {
+        let ph = [0.0, 1.7, 3.1][scene.rawValue]
+        let a = 0.0035 * w
+        let tau = 2 * Double.pi
+        let dx = a * (0.6 * sin(tau * 0.23 * t + ph) + 0.3 * sin(tau * 0.61 * t + 2 * ph) + 0.1 * sin(tau * 1.37 * t + 3 * ph))
+        let dy = a * (0.6 * sin(tau * 0.19 * t + ph + 1) + 0.3 * sin(tau * 0.71 * t + ph + 2) + 0.1 * sin(tau * 1.53 * t + ph))
+        let rot = 0.0025 * (0.7 * sin(tau * 0.17 * t + ph) + 0.3 * sin(tau * 0.53 * t + 2 * ph))
+        return (dx, dy, rot, 1.06 + 0.012 * min(t, 7) / 7)
     }
 
-    static func gradient(_ ctx: CGContext, _ top: CGColor, _ bottom: CGColor, y0: Double, y1: Double) {
-        guard let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [top, bottom] as CFArray,
-                                 locations: [0, 1]) else { return }
+    /// 夕暮れの太陽の、コマの上の横の位置(0〜1)。見本の切り抜き(SampleFrames.sunsetFocusX)に使う
+    static func sunsetSunX(w: Double, h: Double, t: Double) -> Double {
+        let cam = camera(.seaSunset, w: w, t: t)
+        let sc = max(w / plateW, h / plateH) * cam.zoom
+        let px = (sunsetSun.x - 0.5) * plateW * sc, py = (sunsetSun.y - 0.5) * plateH * sc
+        return (w / 2 + cam.dx + px * cos(cam.rot) - py * sin(cam.rot)) / w
+    }
+
+    static func draw(_ scene: Scene, _ ctx: CGContext, w: Double, h: Double, t: Double) {
+        let art = SampleArt.shared
         ctx.saveGState()
-        ctx.clip(to: CGRect(x: -10, y: y0, width: 100_000, height: y1 - y0))
-        ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: y0), end: CGPoint(x: 0, y: y1), options: [])
+        ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.interpolationQuality = .medium
+        // 手持ちのカメラ: 出力の真ん中に板の真ん中を置き、ずらして・回して・寄る(板が画面を必ず覆う大きさ)
+        let cam = camera(scene, w: w, t: t)
+        let sc = max(w / plateW, h / plateH) * cam.zoom
+        ctx.translateBy(x: w / 2 + cam.dx, y: h / 2 + cam.dy)
+        ctx.rotate(by: cam.rot)
+        ctx.scaleBy(x: sc, y: sc)
+        ctx.translateBy(x: -plateW / 2, y: -plateH / 2)
+        let full = CGRect(x: 0, y: 0, width: plateW, height: plateH)
+        let tau = 2 * Double.pi
+        switch scene {
+        case .seaSunset:
+            drawImage(art.sea, in: full, ctx)
+            // 波: 3 つの時刻の海を 0.6 秒ごとに重ねて移る(きらめきが瞬き、波が動いて見える)
+            if art.seaWater.count == 3 {
+                let rows = CGRect(x: 0, y: seaRows.lowerBound, width: plateW, height: seaRows.upperBound - seaRows.lowerBound)
+                let step = t / 0.6
+                let i = Int(step) % 3
+                let f = smooth(step - floor(step))
+                drawImage(art.seaWater[i], in: rows, ctx)
+                ctx.setAlpha(CGFloat(f))
+                drawImage(art.seaWater[(i + 1) % 3], in: rows, ctx)
+                ctx.setAlpha(1)
+            }
+            // 寄せては返す泡(6.5 秒で 1 往復)
+            if let foam = art.seaFoam {
+                let y = foamTop + 7 * sin(tau * t / 6.5)
+                drawImage(foam, in: CGRect(x: 0, y: y, width: plateW, height: Double(foam.height)), ctx)
+            }
+        case .park:
+            drawImage(art.park, in: full, ctx)
+            // 手前の葉(ぼけている)は風でゆれる。葉のすき間の日差しがちらつく
+            let sway = (x: 4 * sin(tau * 0.37 * t), y: 2 * sin(tau * 0.29 * t + 1))
+            drawImage(art.parkLeaves, in: full.offsetBy(dx: sway.x, dy: sway.y), ctx)
+            let flicker = 0.05 + 0.05 * sin(tau * 0.9 * t) * sin(tau * 0.37 * t + 0.5)
+            radialGlow(ctx, center: CGPoint(x: 0.80 * plateW, y: 0.05 * plateH), radius: 380,
+                       color: (1, 0.98, 0.9), alpha: max(0, flicker))
+        case .nightCity:
+            drawImage(art.night, in: full, ctx)
+            // 走る車のライト(ピントは窓の雨つぶ = 外の光は丸くぼける)。濡れた道に映る光も
+            ctx.setBlendMode(.plusLighter)
+            let k = 2 * tan(0.36)
+            let cars: [(x: Double, z0: Double, v: Double, red: Bool)] = [(-6.0, 140, -16, false), (-2.4, 14, 9, true)]
+            for car in cars {
+                let z = max(6, car.z0 + car.v * t)
+                for side in [-0.8, 0.8] {
+                    let px = (0.40 + (car.x + side) / (z * 1.6 * k)) * plateW
+                    let py = (0.52 + 0.8 / (z * k)) * plateH
+                    let r = 15 + 60 / z
+                    let g = (car.red ? 0.5 : 0.9) * min(1, 30 / z)
+                    let img = car.red ? art.bokehRed : art.bokehWhite
+                    ctx.setAlpha(CGFloat(g))
+                    drawImage(img, in: CGRect(x: px - r, y: py - r, width: 2 * r, height: 2 * r), ctx)
+                    ctx.setAlpha(CGFloat(g * 0.25))
+                    let ry = py + 2.2 / (z * k) * plateH
+                    drawImage(img, in: CGRect(x: px - r, y: ry - r, width: 2 * r, height: 2 * r), ctx)
+                }
+            }
+            ctx.setAlpha(1)
+            ctx.setBlendMode(.normal)
+        }
         ctx.restoreGState()
+
+        // ここからは画面に付いたもの(カメラの揺れで動かない): 露出のゆらぎ・周辺減光・粒状感
+        let ph = [0.0, 1.7, 3.1][scene.rawValue]
+        let exposure = 0.03 + 0.03 * sin(tau * 0.21 * t + ph)
+        ctx.setFillColor(CGColor(gray: 0, alpha: CGFloat(exposure)))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        vignette(ctx, w: w, h: h, strength: [0.30, 0.25, 0.35][scene.rawValue])
+        grain(ctx, w: w, h: h, frame: Int((t * 30).rounded()), scene: scene)
+    }
+
+    static func smooth(_ x: Double) -> Double {
+        let v = min(1, max(0, x))
+        return v * v * (3 - 2 * v)
+    }
+
+    /// 左上が原点の描画先に、絵を上下を正しく置く
+    static func drawImage(_ img: CGImage?, in rect: CGRect, _ ctx: CGContext) {
+        guard let img else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: rect.minX, y: rect.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height))
+        ctx.restoreGState()
+    }
+
+    static func radialGlow(_ ctx: CGContext, center: CGPoint, radius: Double, color: (Double, Double, Double), alpha: Double) {
+        guard alpha > 0, let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                                            colors: [rgb(color.0, color.1, color.2, alpha), rgb(color.0, color.1, color.2, 0)] as CFArray,
+                                            locations: [0, 1]) else { return }
+        ctx.drawRadialGradient(g, startCenter: center, startRadius: 0, endCenter: center, endRadius: CGFloat(radius), options: [])
+    }
+
+    /// レンズの周辺減光(四隅が暗い)
+    static func vignette(_ ctx: CGContext, w: Double, h: Double, strength: Double) {
+        guard let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                                 colors: [rgb(0, 0, 0, 0), rgb(0, 0, 0, 0), rgb(0, 0, 0, strength * 0.45), rgb(0, 0, 0, strength)] as CFArray,
+                                 locations: [0, 0.45, 0.75, 1]) else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: w / 2, y: h / 2)
+        ctx.scaleBy(x: 1, y: h / w)
+        let r = CGFloat(w / 2 * 2.0.squareRoot())
+        ctx.drawRadialGradient(g, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: r, options: [.drawsAfterEndLocation])
+        ctx.restoreGState()
+    }
+
+    /// 撮像素子のざらつき(1 コマごとに違う模様。1 画素の細かさ。夜は強く、暗い所にも出す)
+    static func grain(_ ctx: CGContext, w: Double, h: Double, frame: Int, scene: Scene) {
+        let tiles = SampleArt.shared.grain
+        guard !tiles.isEmpty else { return }
+        let t = ctx.userSpaceToDeviceSpaceTransform
+        let deviceScale = max(1, (t.a * t.a + t.b * t.b).squareRoot())
+        let size = Double(SampleArt.grainSize) / deviceScale
+        let ox = -size * hash(frame &* 7 &+ 1), oy = -size * hash(frame &* 13 &+ 5)
+        ctx.saveGState()
+        ctx.clip(to: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.setBlendMode(.overlay)
+        ctx.setAlpha(CGFloat([0.10, 0.08, 0.20][scene.rawValue]))
+        ctx.draw(tiles[frame % tiles.count], in: CGRect(x: ox, y: oy, width: size, height: size), byTiling: true)
+        if scene == .nightCity {
+            ctx.setBlendMode(.screen)
+            ctx.setAlpha(0.05)
+            ctx.draw(tiles[(frame + 2) % tiles.count], in: CGRect(x: oy, y: ox, width: size, height: size), byTiling: true)
+        }
+        ctx.restoreGState()
+    }
+
+    static func rgb(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> CGColor {
+        CGColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: CGFloat(a))
     }
 
     /// 決まった乱数(毎回同じ絵・同じ音)
@@ -248,106 +407,6 @@ enum SampleVideoMaker {
         v = v &* 0xBF58476D1CE4E5B9
         v ^= v >> 29
         return Double(v % 1_000_000) / 1_000_000
-    }
-
-    static func draw(_ scene: Scene, _ ctx: CGContext, w: Double, h: Double, t: Double) {
-        switch scene {
-        case .seaSunset:
-            gradient(ctx, rgb(0.98, 0.55, 0.30), rgb(0.55, 0.30, 0.55), y0: 0, y1: h * 0.62)
-            let sunY = h * (0.30 + 0.025 * t)                          // 沈んでいく太陽
-            ctx.setFillColor(rgb(1.0, 0.86, 0.55))
-            ctx.fillEllipse(in: CGRect(x: w * 0.62, y: sunY, width: h * 0.16, height: h * 0.16))
-            gradient(ctx, rgb(0.20, 0.25, 0.45), rgb(0.08, 0.12, 0.30), y0: h * 0.62, y1: h)
-            for k in 0..<14 {                                         // 波のきらめき
-                let y = h * 0.64 + Double(k) * h * 0.026
-                ctx.setStrokeColor(rgb(1.0, 0.75, 0.5, 0.35 + 0.3 * hash(k)))
-                ctx.setLineWidth(CGFloat(1.5 + Double(k) * 0.15))
-                ctx.beginPath()
-                var x = 0.0
-                while x <= w {
-                    let yy = y + 3 * sin(x / (30 + Double(k) * 4) + t * (1.2 + 0.1 * Double(k)))
-                    if x == 0 { ctx.move(to: CGPoint(x: x, y: yy)) } else { ctx.addLine(to: CGPoint(x: x, y: yy)) }
-                    x += 8
-                }
-                ctx.strokePath()
-            }
-            for k in 0..<3 {                                          // 飛んでいく鳥
-                let x = (w * (0.1 + 0.2 * Double(k)) + t * w * 0.05).truncatingRemainder(dividingBy: w)
-                let y = h * (0.18 + 0.05 * Double(k)) + 4 * sin(t * 3 + Double(k))
-                ctx.setStrokeColor(rgb(0.15, 0.1, 0.2))
-                ctx.setLineWidth(2)
-                ctx.beginPath()
-                ctx.move(to: CGPoint(x: x - 10, y: y - 4 * sin(t * 8)))
-                ctx.addLine(to: CGPoint(x: x, y: y))
-                ctx.addLine(to: CGPoint(x: x + 10, y: y - 4 * sin(t * 8)))
-                ctx.strokePath()
-            }
-        case .park:
-            gradient(ctx, rgb(0.35, 0.62, 0.95), rgb(0.75, 0.88, 1.0), y0: 0, y1: h * 0.6)
-            for k in 0..<4 {                                          // 流れる雲
-                let x = (w * hash(k + 10) + t * w * (0.02 + 0.01 * Double(k))).truncatingRemainder(dividingBy: w * 1.2) - w * 0.1
-                let y = h * (0.08 + 0.08 * Double(k))
-                ctx.setFillColor(rgb(1, 1, 1, 0.9))
-                for j in 0..<3 {
-                    ctx.fillEllipse(in: CGRect(x: x + Double(j) * h * 0.07, y: y - Double(j % 2) * h * 0.03, width: h * 0.14, height: h * 0.08))
-                }
-            }
-            ctx.setFillColor(rgb(0.30, 0.62, 0.28))
-            ctx.fillEllipse(in: CGRect(x: -w * 0.2, y: h * 0.52, width: w * 0.9, height: h * 0.6))
-            ctx.setFillColor(rgb(0.24, 0.55, 0.25))
-            ctx.fillEllipse(in: CGRect(x: w * 0.35, y: h * 0.56, width: w * 0.9, height: h * 0.6))
-            for k in 0..<7 {                                          // 木
-                let x = w * (0.05 + 0.14 * Double(k)), y = h * (0.50 + 0.04 * hash(k))
-                ctx.setFillColor(rgb(0.42, 0.28, 0.16))
-                ctx.fill(CGRect(x: x + h * 0.03, y: y + h * 0.08, width: h * 0.025, height: h * 0.12))
-                ctx.setFillColor(rgb(0.12 + 0.1 * hash(k + 3), 0.45 + 0.15 * hash(k + 5), 0.18))
-                let sway = 2 * sin(t * 1.5 + Double(k))
-                ctx.fillEllipse(in: CGRect(x: x + sway, y: y - h * 0.02, width: h * 0.09, height: h * 0.12))
-            }
-            for k in 0..<40 {                                         // 花
-                let x = w * hash(k * 7 + 1), y = h * (0.75 + 0.22 * hash(k * 7 + 2))
-                ctx.setFillColor(rgb(1, 0.5 + 0.5 * hash(k), 0.6 * hash(k + 9)))
-                ctx.fillEllipse(in: CGRect(x: x, y: y, width: 6, height: 6))
-            }
-            let bx = w * (0.15 + 0.7 * (0.5 + 0.5 * sin(t * 0.9)))     // 弾むボール
-            let by = h * 0.80 - abs(sin(t * 3.0)) * h * 0.2
-            ctx.setFillColor(rgb(0.95, 0.3, 0.25))
-            ctx.fillEllipse(in: CGRect(x: bx, y: by, width: h * 0.06, height: h * 0.06))
-        case .nightCity:
-            gradient(ctx, rgb(0.10, 0.12, 0.35), rgb(0.35, 0.25, 0.45), y0: 0, y1: h * 0.7)
-            for k in 0..<60 {                                         // 星
-                ctx.setFillColor(rgb(1, 1, 0.9, 0.4 + 0.6 * abs(sin(t * 2 + Double(k)))))
-                ctx.fillEllipse(in: CGRect(x: w * hash(k + 100), y: h * 0.35 * hash(k + 200), width: 2.5, height: 2.5))
-            }
-            for k in 0..<12 {                                         // ビルと窓
-                let bw = w * (0.06 + 0.04 * hash(k + 300)), x = w * Double(k) / 12
-                let top = h * (0.25 + 0.3 * hash(k + 400))
-                ctx.setFillColor(rgb(0.16, 0.16, 0.26))
-                ctx.fill(CGRect(x: x, y: top, width: bw, height: h - top))
-                var yy = top + 8
-                var r = 0
-                while yy < h * 0.85 {
-                    var xx = x + 6
-                    var c = 0
-                    while xx < x + bw - 8 {
-                        let on = hash(k * 1000 + r * 37 + c + Int(t * 0.8) * 7) > 0.45
-                        ctx.setFillColor(on ? rgb(1.0, 0.85, 0.45) : rgb(0.22, 0.22, 0.32))
-                        ctx.fill(CGRect(x: xx, y: yy, width: 6, height: 8))
-                        xx += 12
-                        c += 1
-                    }
-                    yy += 16
-                    r += 1
-                }
-            }
-            ctx.setFillColor(rgb(0.25, 0.25, 0.3))
-            ctx.fill(CGRect(x: 0, y: h * 0.85, width: w, height: h * 0.15))
-            for k in 0..<5 {                                          // 走る車の光
-                let x = (t * w * (0.15 + 0.05 * Double(k)) + w * hash(k + 500)).truncatingRemainder(dividingBy: w + 40) - 20
-                ctx.setFillColor(k % 2 == 0 ? rgb(1, 0.95, 0.7) : rgb(1, 0.2, 0.2))
-                ctx.fillEllipse(in: CGRect(x: x, y: h * (0.88 + 0.03 * Double(k % 3)), width: 14, height: 6))
-            }
-        }
     }
 
     /// 環境音(コードで合成。音量は小さめ)
@@ -369,5 +428,73 @@ enum SampleVideoMaker {
         case .nightCity:                                              // 低い街のざわめき
             return Float(0.06 * noise + 0.05 * sin(2 * Double.pi * 70 * t) + 0.02 * sin(2 * Double.pi * 140 * t))
         }
+    }
+}
+
+/// サンプルの景色の絵(アプリに同梱した App/SampleScenes の JPEG・PNG。tools/sample_plates.py がコードで作った)と、
+/// 動かすための部品(粒状感の模様・光のぼけ)。読み込みは最初に使うときに 1 回だけ。無ければ黒い画面になる(落ちない)
+final class SampleArt: @unchecked Sendable {
+    // 安全な理由: 作った後は変えない(CGImage は変更できない入れ物)
+    static let shared = SampleArt()
+    static let grainSize = 256
+
+    let sea: CGImage?
+    let seaWater: [CGImage]
+    let seaFoam: CGImage?
+    let park: CGImage?
+    let parkLeaves: CGImage?
+    let night: CGImage?
+    let grain: [CGImage]
+    let bokehWhite: CGImage?
+    let bokehRed: CGImage?
+
+    private init() {
+        func load(_ name: String, _ ext: String) -> CGImage? {
+            guard let url = Bundle(for: SampleArt.self).url(forResource: name, withExtension: ext),
+                  let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        }
+        sea = load("sample-sea", "jpg")
+        seaWater = (0..<3).compactMap { load("sample-sea-water-\($0)", "jpg") }
+        seaFoam = load("sample-sea-foam", "png")
+        park = load("sample-park", "jpg")
+        parkLeaves = load("sample-park-leaves", "png")
+        night = load("sample-night", "jpg")
+        grain = (0..<4).compactMap { Self.makeGrain(seed: $0) }
+        bokehWhite = Self.makeBokeh(r: 1.0, g: 0.95, b: 0.85)
+        bokehRed = Self.makeBokeh(r: 1.0, g: 0.15, b: 0.10)
+    }
+
+    /// 粒状感の模様(灰色 128 のまわりに、二つの一様乱数の和の分布)
+    static func makeGrain(seed: Int) -> CGImage? {
+        let n = grainSize
+        var px = [UInt8](repeating: 128, count: n * n)
+        for i in 0..<(n * n) {
+            let a = SampleVideoMaker.hash(i &* 2 &+ seed &* 1_000_003)
+            let b = SampleVideoMaker.hash(i &* 2 &+ 1 &+ seed &* 1_000_003)
+            px[i] = UInt8(max(0, min(255, (128 + (a + b - 1) * 127).rounded())))
+        }
+        guard let provider = CGDataProvider(data: Data(px) as CFData) else { return nil }
+        return CGImage(width: n, height: n, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: n,
+                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    /// 光のぼけ 1 つ(丸く、ふちが少し明るい。スマホのレンズのぼけ)
+    static func makeBokeh(r: Double, g: Double, b: Double) -> CGImage? {
+        let n = 64
+        guard let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let c = Double(n) / 2, rad = c - 2
+        for y in 0..<n {
+            for x in 0..<n {
+                let d = (((Double(x) + 0.5 - c) * (Double(x) + 0.5 - c) + (Double(y) + 0.5 - c) * (Double(y) + 0.5 - c))).squareRoot()
+                let m = max(0, min(1, rad + 1 - d)) * (0.8 + 0.2 * pow(min(1, d / rad), 4))
+                ctx.setFillColor(CGColor(srgbRed: CGFloat(r * m), green: CGFloat(g * m), blue: CGFloat(b * m), alpha: CGFloat(m)))
+                ctx.fill(CGRect(x: x, y: y, width: 1, height: 1))
+            }
+        }
+        return ctx.makeImage()
     }
 }

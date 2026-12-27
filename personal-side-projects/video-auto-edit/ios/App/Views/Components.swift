@@ -608,12 +608,12 @@ struct BrandMark: View {
 
 // MARK: - サンプルのコマ
 
-/// サンプル動画の景色(アプリが描く夕暮れ・公園・夜の街)を 1 コマだけ絵にする(ホームのコマの重なり・見本に使う)。
-/// 撮影した映像・他人の素材は使わない。描くのは最初に使うときに 1 回だけ
+/// サンプル動画の景色(海の夕暮れ・公園・雨の夜の街。コードで作った絵を手持ちのカメラのように描く)を 1 コマだけ絵にする
+/// (ホームのコマの重なり・見本に使う)。撮影した映像・他人の素材は使わない。描くのは最初に使うときに 1 回だけ
 @MainActor
 enum SampleFrames {
     static let sunset = make(.seaSunset, t: 2.5)
-    /// 夕暮れの太陽の横の位置(SampleVideoMaker が x = 幅 × 0.62 から高さ × 0.16 の丸を描く。16:10 で真ん中は約 0.67)
+    /// 夕暮れの太陽の横の位置(絵の上で 0.66、手持ちの寄りでコマの上では約 0.67。SampleVideoMaker.sunsetSunX と同じ)
     nonisolated static let sunsetFocusX: CGFloat = 0.67
     static let park = make(.park, t: 2.0)
     static let night = make(.nightCity, t: 2.0)

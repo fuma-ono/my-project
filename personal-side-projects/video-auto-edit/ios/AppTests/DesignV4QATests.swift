@@ -45,9 +45,11 @@ final class DesignV4QATests: XCTestCase {
         XCTAssertEqual(StylePreview.cropOffset(shownWidth: 36, width: 36, focusX: 0.9), 0, accuracy: 0.001)
     }
 
-    /// 夕暮れのサンプルの太陽の横の位置(SampleVideoMaker の描き方から): x = 0.62 + 0.08 × 高さ / 幅
+    /// 夕暮れのサンプルの太陽の横の位置(SampleVideoMaker の描き方から): 見本のコマ(480×300、2.5 秒)の上の太陽の真ん中
     func testSunsetFocusMatchesSampleDrawing() {
-        XCTAssertEqual(SampleFrames.sunsetFocusX, 0.62 + 0.08 * 300 / 480, accuracy: 0.01)
+        XCTAssertEqual(Double(SampleFrames.sunsetFocusX), SampleVideoMaker.sunsetSunX(w: 480, h: 300, t: 2.5), accuracy: 0.01)
+        // 動画(16:9)の上でも、ほぼ同じ所にある(SNS の縦の切り抜きの真ん中の目安)
+        XCTAssertEqual(SampleVideoMaker.sunsetSunX(w: 1920, h: 1080, t: 0), 0.67, accuracy: 0.015)
     }
 
     /// 角丸: ホーム 28pt で 7、このアプリについて 64pt で 14(仕様の値)
