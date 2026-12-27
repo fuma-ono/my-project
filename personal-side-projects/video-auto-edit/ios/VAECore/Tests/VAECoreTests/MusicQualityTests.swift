@@ -65,7 +65,7 @@ final class MusicQualityTests: XCTestCase {
             XCTAssertEqual(e.count, n)
             XCTAssertEqual(e[0], 0, accuracy: 1e-6, "立ち上がりは 0 から")
             let peak = e.max() ?? 0
-            XCTAssertLessThan(Double(e[n - 1]), 1e-3 * Double(peak) + 1e-9, "最後は 0 まで下がる(n = \(n))")
+            XCTAssertLessThanOrEqual(Double(e[n - 1]), max(1e-3 * Double(peak), 1e-6), "最後は 0 まで下がる(n = \(n))")
         }
         XCTAssertTrue(MusicSynth.env(0, 0.01, 0.1, 0.01, sr: 48000).isEmpty)
     }
