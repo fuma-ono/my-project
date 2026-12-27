@@ -364,62 +364,80 @@ def blobs(shape, centers, radii, soft):
     return m
 
 
-def park_tree(img, cx, base_y, height, seed, haze, light_dir=(0.62, -0.55, 0.56)):
-    """広場の木 1 本(画素で cx・base_y・height)。葉のかたまりを球の集まりとして陰をつけ、右上から日が当たる"""
+def park_tree(img, cx, base_y, height, seed, haze, light_dir=(0.55, 0.6, 0.58)):
+    """広場の木 1 本(画素で cx・base_y・height)。葉の小さなかたまりを数千個、奥から順に置いて描く。
+    かたまりの明るさは、樹冠全体の丸みに対する日の向き(右上)と、樹冠の内側ほど暗いこと(奥まり)で決める"""
     r = rng(seed)
     h_, w_ = img.shape[:2]
-    crown_r = height * 0.40
-    ccx, ccy = cx, base_y - height * 0.66
-    x0, x1 = int(max(0, cx - crown_r * 2.0)), int(min(w_, cx + crown_r * 2.0))
-    y0, y1 = int(max(0, ccy - crown_r * 1.6)), int(min(h_, base_y + 4))
-    sub = (y1 - y0, x1 - x0)
-    yy, xx = np.mgrid[0:sub[0], 0:sub[1]].astype(np.float32)
-    zbuf = np.full(sub, -1e9, np.float32)
-    nx = np.zeros(sub, np.float32); ny = np.zeros(sub, np.float32); nz = np.zeros(sub, np.float32)
-    cover = np.zeros(sub, np.float32)
-    spheres = []
-    for k in range(9):
-        bx, by = ccx + r.normal(0, crown_r * 0.42), ccy + r.normal(0, crown_r * 0.30)
-        br = crown_r * (0.30 + 0.22 * r.random())
-        for j in range(14):
-            a, d = r.random() * 2 * np.pi, (r.random() ** 0.8) * br * 0.85
-            spheres.append((bx + np.cos(a) * d, by + np.sin(a) * d * 0.8, br * (0.22 + 0.22 * r.random()), r.normal(0, br * 0.3)))
-    for (sx_, sy_, sr, sz) in spheres:
-        px, py = sx_ - x0, sy_ - y0
-        d2 = (xx - px) ** 2 + (yy - py) ** 2
-        inside = d2 < sr * sr
-        hgt = np.sqrt(np.maximum(sr * sr - d2, 0))
-        z = hgt + sz
-        upd = inside & (z > zbuf)
-        zbuf = np.where(upd, z, zbuf)
-        nx = np.where(upd, (xx - px) / sr, nx); ny = np.where(upd, (yy - py) / sr, ny); nz = np.where(upd, hgt / sr, nz)
-        cover = np.maximum(cover, np.where(inside, hgt / sr, 0))
-    cell = max(1.5, crown_r * 0.035)
-    leaf = fbm(sub[1], sub[0], sub[1] / cell, sub[0] / cell, 2, seed + 1)
-    leaf2 = fbm(sub[1], sub[0], sub[1] / (cell * 4), sub[0] / (cell * 4), 3, seed + 2)
-    near = blur((cover > 0).astype(np.float32), cell * 1.5) > 0.15
-    m = smoothstep(0.05, 0.2, cover + 0.28 * leaf + 0.1 * leaf2) * near
-    L = np.array(light_dir, np.float32) / np.linalg.norm(light_dir)
-    # 葉の 1 枚 1 枚の向きのばらつき(細かいノイズで法線をゆらす)
-    nxx, nyy = nx + 0.8 * leaf, ny + 0.8 * fbm(sub[1], sub[0], sub[1] / cell, sub[0] / cell, 2, seed + 3)
-    diff = np.clip(nxx * L[0] + nyy * L[1] + nz * L[2], 0, 1)
-    occl = np.clip(0.35 + 0.65 * nz, 0, 1) * (0.75 + 0.25 * np.clip(leaf2 + 0.5, 0, 1))
-    gaps = smoothstep(-0.9, -0.3, leaf) * 0.6 + 0.4
-    shade = (0.08 + 0.95 * diff ** 1.5) * occl * gaps
-    c = col(26, 46, 20) * 0.5 * gaps[..., None] + col(128, 160, 62) * shade[..., None] * 1.05
-    tw = max(1.2, height * 0.026)
-    lean = (base_y - y0 - yy) * 0.02
-    flare = 1 + 0.7 * np.clip((yy - (base_y - y0 - height * 0.18)) / (height * 0.18), 0, 1)
-    trunk = (np.abs(xx - (cx - x0) - lean) < tw * flare) & (yy < base_y - y0) & (yy > base_y - y0 - height * 0.62)
-    tm = blur(trunk.astype(np.float32), 0.6)
+    crown_w, crown_h = height * 0.50, height * 0.36            # 樹冠の半径(横・縦)
+    ccx, ccy = cx, base_y - height * 0.62
+    x0, x1 = int(max(0, cx - crown_w * 1.4)), int(min(w_, cx + crown_w * 1.4))
+    y0, y1 = int(max(0, ccy - crown_h * 1.5)), int(min(h_, base_y + 4))
+    part = img[y0:y1, x0:x1].copy()
+    sh_, sw_ = part.shape[:2]
+    yy, xx = np.mgrid[0:sh_, 0:sw_].astype(np.float32)
     fogc = col(168, 190, 206)
-    side = np.clip((xx - (cx - x0) - lean + tw) / (2 * tw), 0, 1)
-    tc = col(60, 50, 42) * (0.45 + 0.75 * side ** 1.5)[..., None] * (0.85 + 0.2 * leaf2[..., None])
-    part = img[y0:y1, x0:x1]
-    part = mix(part, mix(tc, fogc, haze), tm * (1 - m))
-    part = mix(part, mix(c, fogc, haze), m)
+    # 幹と、樹冠の中へ伸びる太い枝
+    lean = 0.04
+    def stroke(xa, ya, xb, yb, wa, wb, c):
+        n = int(max(abs(xb - xa), abs(yb - ya)) * 1.5) + 2
+        for i in range(n):
+            f = i / (n - 1)
+            px, py, ww = xa + (xb - xa) * f - x0, ya + (yb - ya) * f - y0, wa + (wb - wa) * f
+            m = np.clip(ww + 0.5 - np.sqrt((xx - px) ** 2 + (yy - py) ** 2), 0, 1)
+            side = np.clip((xx - px + ww) / (2 * ww + 1e-3), 0, 1)
+            cc = c * (0.5 + 0.7 * side ** 1.4)[..., None]
+            part[:] = mix(part, mix(cc, fogc, haze), m)
+    tw = max(1.2, height * 0.03)
+    top_y = base_y - height * 0.55
+    stroke(cx, base_y, cx + height * lean, top_y, tw * 1.35, tw * 0.8, col(58, 48, 40))
+    for k in range(5):
+        ang = -np.pi / 2 + (k - 2) * 0.45 + r.normal(0, 0.12)
+        ln = height * (0.22 + 0.12 * r.random())
+        bx0, by0 = cx + height * lean, top_y + height * 0.05 * r.random()
+        stroke(bx0, by0, bx0 + np.cos(ang) * ln, by0 + np.sin(ang) * ln * 0.8, tw * 0.6, tw * 0.15, col(52, 44, 38))
+    # 葉のかたまり: 大きなかたまり(3 次元)のまわりに、小さなかたまりを散らす
+    L = np.array(light_dir, np.float32); L /= np.linalg.norm(L)
+    clumps = []
+    for k in range(22):
+        u = r.normal(0, 1, 3); u /= np.linalg.norm(u)
+        rad = 0.35 + 0.6 * r.random() ** 0.7
+        clumps.append((u * rad, 0.18 + 0.2 * r.random()))
+    pts, loc = [], []
+    n_dots = int(np.clip(height * 45, 800, 16000))
+    for i in range(n_dots):
+        c, cr = clumps[int(r.integers(len(clumps)))]
+        off = r.normal(0, cr * 0.5, 3)
+        p = c + off
+        if np.linalg.norm(p) > 1.1:
+            p = p / np.linalg.norm(p) * 1.1
+        pts.append(p)
+        # かたまりの中での位置(かたまりの日の当たる側ほど明るい)
+        loc.append(float(np.clip(0.5 + (off / (cr + 1e-6)) @ np.array(light_dir) / np.linalg.norm(light_dir) * 0.5, 0, 1)))
+    pts = np.array(pts, np.float32)
+    order = np.argsort(pts[:, 2])                              # 奥(z が小さい)から
+    pts, loc = pts[order], np.array(loc, np.float32)[order]
+    dot_r = max(0.9, height * 0.0075)
+    for p, lc in zip(pts, loc):
+        nrm = p / (np.linalg.norm(p) + 1e-6)
+        lam = float(np.clip(nrm @ L, 0, 1))
+        depth = float(np.clip(np.linalg.norm(p), 0, 1))
+        occl = 0.35 + 0.65 * depth ** 1.5
+        v = (0.08 + 0.95 * lam ** 1.3) * occl * (0.35 + 0.9 * lc) * (0.8 + 0.4 * r.random())
+        base_c = col(24, 38, 20) * 0.7
+        lit_c = col(132, 150, 66) if r.random() > 0.3 else col(110, 140, 58)
+        c = base_c + lit_c * v
+        px, py = ccx + p[0] * crown_w - x0, ccy - p[1] * crown_h - y0
+        rr = dot_r * (0.7 + 0.8 * r.random())
+        bx0, bx1 = int(max(0, px - rr - 1)), int(min(sw_, px + rr + 2))
+        by0, by1 = int(max(0, py - rr - 1)), int(min(sh_, py + rr + 2))
+        if bx0 >= bx1 or by0 >= by1:
+            continue
+        d = np.sqrt((xx[by0:by1, bx0:bx1] - px) ** 2 + ((yy[by0:by1, bx0:bx1] - py) * 1.2) ** 2)
+        m = np.clip(rr + 0.5 - d, 0, 1)
+        part[by0:by1, bx0:bx1] = mix(part[by0:by1, bx0:bx1], mix(c, fogc, haze), m)
     out = img.copy()
-    out[y0:y1, x0:x1] = part
+    out[y0:y1, x0:x1] = blur(part, 0.6)
     return out, None
 
 
@@ -439,7 +457,13 @@ def park(foreground=True):
 
     # 遠くの木の列(もやで青みがかった緑)
     xs = np.linspace(0, 1, W, dtype=np.float32)
-    tl = 0.075 + 0.03 * fbm(W, 1, 8, 1, 5, 211)[0] + 0.010 * fbm(W, 1, 70, 1, 3, 212)[0]
+    # 木の列の上の線: 丸い樹冠が並んだ形(半円のこぶを重ねる)
+    r_tl = rng(214)
+    bumps = np.zeros(W, np.float32)
+    for i in range(70):
+        c0, rw = r_tl.random() * W, (18 + 40 * r_tl.random())
+        bumps = np.maximum(bumps, np.sqrt(np.clip(1 - ((np.arange(W) - c0) / rw) ** 2, 0, 1)) * rw / H * (0.5 + 0.6 * r_tl.random()))
+    tl = 0.055 + 0.022 * fbm(W, 1, 5, 1, 3, 211)[0] + bumps
     top = P_HORIZON - tl[None, :]
     leafy = fbm(W, H, 200, 150, 3, 213)
     far = smoothstep(top - 0.003, top + 0.003, y + 0.004 * leafy) * (y < P_HORIZON + 0.01)
@@ -472,13 +496,15 @@ def park(foreground=True):
     # 手前の木もれ日(上の木の影がまだらに落ちる)。影は青く、日なたは暖かい
     sh = noise_at(X, Z, 4.0, 231, 4) + 0.35 * noise_at(X, Z, 0.7, 232, 3)
     reach = np.clip(1 - (Z - 2) / 12, 0, 1)
-    shadow = smoothstep(-0.25, 0.25, sh + 1.0 * reach - 0.35) * smoothstep(0, 0.2, reach)
-    ground = ground * mix(col(255, 238, 200) * 1.2, col(150, 172, 205) * 0.45, shadow)
+    shadow = smoothstep(-0.7, 0.7, sh + 1.0 * reach - 0.35) * smoothstep(0, 0.2, reach)
+    flecks = smoothstep(0.45, 1.0, noise_at(X, Z, 0.35, 233, 2)) * shadow      # 影の中の小さな日だまり(木もれ日)
+    shadow = shadow * (1 - 0.85 * flecks)
+    ground = ground * mix(col(255, 238, 200) * 1.2, col(150, 172, 205) * 0.5, shadow)
     img = mix(img, ground, gmask)
     shade_m = shadow * gmask
 
     # 広場の木(遠くから手前へ。遠いものほどかすむ)
-    for (tx, base, ht, sd) in [(0.47, 0.512, 0.06, 303), (0.62, 0.518, 0.09, 302), (0.74, 0.516, 0.085, 305), (0.93, 0.535, 0.16, 304), (0.30, 0.575, 0.30, 301)]:
+    for (tx, base, ht, sd) in [(0.47, 0.512, 0.06, 303), (0.62, 0.518, 0.09, 302), (0.74, 0.516, 0.085, 305), (0.93, 0.535, 0.17, 304), (0.28, 0.58, 0.34, 301)]:
         Zt = CAM_H / np.tan((base - P_HORIZON) * FOV)
         haze = float(np.clip(1 - np.exp(-Zt / 400), 0, 0.3))
         # 木の下の影(日は右上の奥 → 影は手前の左へ)
@@ -488,6 +514,9 @@ def park(foreground=True):
         img = img * (1 - 0.45 * tsh)[..., None]
         img, _ = park_tree(img, bx, by, ht * H, sd, haze)
 
+    # ピントは手前の芝生(4 m ほど)。奥の木・遠くの木の列・空はスマホの背景ぼけで少しぼける
+    far_w = (1 - smoothstep(0.56, 0.86, y))[..., None]
+    img = img * (1 - far_w) + disc_blur(img, 5.0) * far_w
     if not foreground:
         return _park_finish(img, dist)
     # 手前の上の葉(ピントが合っていないので大きくぼける)
@@ -523,7 +552,7 @@ def _park_finish(img, dist):
     img = img + (np.exp(-dist / 0.4) * 0.08)[..., None] * col(255, 246, 225)
     img = bloom(img, 1.0, (4, 18, 70), (0.2, 0.14, 0.1))
     disp = display(img, 0.95)
-    disp = grade(disp, lift=(0.015, 0.02, 0.03), gain=(1.0, 0.99, 0.95), sat=0.9, contrast=1.1)
+    disp = grade(disp, lift=(0.015, 0.02, 0.03), gain=(1.0, 0.99, 0.95), sat=0.84, contrast=1.1)
     return disp
 
 
