@@ -29,6 +29,7 @@ QA の指摘: 「サンプルで試す」・ホームのコマの重なり・ス
 - **テスト**: `SampleScenesTests` を足した: 絵の同梱と大きさ・合計 2 MB 未満 / 解析の大きさ(640×360)で描いたコマが解析の物差しで「使える」(明るさ 海 131・公園 145・夜 70、鮮明さ 273〜587、0.5 秒の変化 5.4〜7.4、明るさの幅・ざらつき)/ 3 場面の見た目の特徴がはっきり違う。
   `DesignV4QATests.testSunsetFocusMatchesSampleDrawing` は前の描き方の式(0.62 + 0.08 × 高さ / 幅)だったので、新しい描き方の太陽の位置(`SampleVideoMaker.sunsetSunX`、見本のコマで 0.67)と比べるように直した(見本の切り抜きの値 0.67 は同じ)
 - **CI(cf1c51e、push の run https://github.com/fuma-ono/my-project/actions/runs/52079364460 )**: VAECore `swift test` 112 件(1 件スキップ、失敗 0)、App の build + test 81 件(2 件スキップ = 前と同じ、失敗 0)、スクリーンショット 成功。`testSampleVideosMakeAFinishedVideo` 112.7 秒(3 区間・11.4 秒、解析 14.4 秒・書き出し 82.2 秒。上限 480 秒)
+- **CI(54e6bc2、公園の背景ぼけ・木の描き直しの後、push の run https://github.com/fuma-ono/my-project/actions/runs/52087020149 )**: VAECore 112 件(1 件スキップ、失敗 0)、App 81 件(2 件スキップ、失敗 0)、スクリーンショット 成功。`testSampleVideosMakeAFinishedVideo` 65.9 秒。解析の物差し(640×360): 海 明るさ 131・鮮明さ 461・変化 5.5、公園 142・175・6.2、夜 70・587・5.4。同梱の絵 1,419,204 バイト。画面の画像は共有フォルダ vae-eval/screens-v4/ の 36 枚を置き換えた(README.md に追記)
 - **正直な評価**: 小さなコマ(ホーム・見本)では写真に見える。大きな画面では、夜の街が一番本物らしく、海は良いが岬と雲がやや CG らしい、公園は背景ぼけで良くなったが芝の色と木が少しゲームの画面らしい。粒状感は書き出し(H.264)でほとんど消える
 
 ## BGM の測定と直し(2026-12-27、c0c07f3・3566951)
