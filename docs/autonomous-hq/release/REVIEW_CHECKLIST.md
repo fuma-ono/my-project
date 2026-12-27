@@ -1,6 +1,6 @@
 # REVIEW_CHECKLIST — App Review の確認表(このアプリに関係する項目)
 
-作成: 2026-12-18(UTC)/ 更新: 2026-12-23(チームのレビューを受けて: 審査メモを PM が決めた新しい画面の流れ(ホーム → 準備 → 処理中 → できあがり)に合わせて書き直し、「AI」が何を指すか・字幕が出る条件を書き足した。`[N]`・`[device]` を、提出前に必ず埋める印に変えた。提出前の検索の確認(5 章 9)を足した)/ 2026-12-19(Owner の決定(名前・無料・日本のみ)とマイルストーン 4 に合わせた)/ 担当: リリース準備
+作成: 2026-12-18(UTC)/ 更新: 2026-12-27(デザイン v4 のビルド(iOS d96b6d3)と screens-v4 で審査メモの文言を写し直した(「サンプルで試す」「1本にまとめる」「細かい設定」「SNS用（縦）」「音楽なし（元の音だけ）」「外す」「反映する」)。スクリーンショット v1 に合わせて 2.3.3 を直し、4.1(まね)・2.3.1(字幕の表示例)・5.1 の行を足した。4.1 の表を「確かめた」に)/ 2026-12-23(チームのレビューを受けて: 審査メモを PM が決めた新しい画面の流れ(ホーム → 準備 → 処理中 → できあがり)に合わせて書き直し、「AI」が何を指すか・字幕が出る条件を書き足した。`[N]`・`[device]` を、提出前に必ず埋める印に変えた。提出前の検索の確認(5 章 9)を足した)/ 2026-12-19(Owner の決定(名前・無料・日本のみ)とマイルストーン 4 に合わせた)/ 担当: リリース準備
 基準: App Review Guidelines(ページの表示は「Last Updated: October 16, 2026」、2026-12-18 に取得)。**要約は原文の言い換え。判断に迷うときは原文を読む。**
 状態の記号: ✅ 対応済み / 🟡 設計済み・実装待ち(iOS) / ⬜ 未着手 / 👤 Owner の作業・判断が必要 / ❓ 未確認
 
@@ -9,9 +9,11 @@
 |---|---|---|---|
 | **2.1(a) 完成度** | 審査に出すのは最終版。仮の文・空のサイト・動かない URL を残さない。ログインがあればデモのアカウント | 🟡 ログインは無い。プライバシーポリシー・サポートのページは最終の下書きあり(`pages/`)、未公開(👤 公開の OK・問い合わせのアドレス)。アプリは URL が無い間、プライバシーポリシーの行を出さない(PM 決定)。審査メモの処理時間は TestFlight で計測してから埋める | 提出前に、説明文・アプリ内のすべてのリンクを開く。5 章 9 の検索で、埋めていない印が 0 件であることを確かめる |
 | **2.1(b) App 内課金の確認** | 課金の商品が完成していて、審査担当から見えて、動くこと。見つからない商品があれば審査メモで説明 | — 初版は対象外(**無料・課金なしに決定**、Owner 2026-12-19) | 課金を入れる版で、審査メモに購入画面への行き方を足す。Sandbox で購入・復元を試す |
-| **2.1 審査用の素材** | (このアプリ固有)審査用の端末の「写真」に動画が無いと、機能を試せない | ✅ 実装済み(新しい画面でも残す) | ホームのボタン「サンプル動画で試す」。見本の動画 3 本(各 7 秒、新しい画面で 1920×1080)をその場でコードで描いて作る(同梱のファイルではない。第三者の素材なし)。CI のテストでサンプル 3 本から完成動画ができることを確認済み |
-| **2.3.1 正確な説明** | 新しい機能は審査メモで具体的に説明する。説明文に無い機能・言い切れないことを書かない | 🟡 | 審査メモ(4 章)を新しい画面の流れに書き直した。説明文の長さは「最長」「素材が少ないと短くなります」、切り抜きは「できるだけ縦いっぱいに」と書き、いつでも本当になる言い方にした(`APP_STORE_LISTING.md` 4 章・4.2) |
-| **2.3.3 スクリーンショット** | アプリを使っている画面を見せる(タイトルの絵・ログイン画面・スプラッシュだけは不可) | 🟡 | できあがりを中心の 4 枚(Vlog のできあがり・SNS の縦の切り抜き・できあがりの操作・準備の画面)。「このアプリについて」は使わない。場面と合わない見本の字幕が写った画面は使わない(`APP_STORE_LISTING.md` 9 章)。新しい画面のビルドで撮る |
+| **2.1 審査用の素材** | (このアプリ固有)審査用の端末の「写真」に動画が無いと、機能を試せない | ✅ 実装済み(新しい画面でも残す) | ホームのボタン「サンプルで試す」(ホームのコマの絵を押しても同じ)。見本の動画 3 本(各 7 秒、1920×1080)をその場でコードで描いて作る(同梱のファイルではない。第三者の素材なし)。CI のテストでサンプル 3 本から完成動画ができることを確認済み |
+| **2.3.1 正確な説明** | 新しい機能は審査メモで具体的に説明する。説明文に無い機能・言い切れないことを書かない | ✅(2026-12-27) | 説明文・審査メモの画面の言葉を d96b6d3 のコードの文字と見比べた(`APP_STORE_LISTING.md` 4.1 の表に 🟡 なし)。字幕は「対応する端末で」の条件をプロモーションテキスト・説明文・スクリーンショットの注記のすべてに付けた。BGM の良さは言わない(だれも聴いていない)。説明文の長さは「最長」「素材が少ないと短くなります」、切り抜きは「できるだけ縦いっぱいに」と書き、いつでも本当になる言い方にした(`APP_STORE_LISTING.md` 4 章・4.2) |
+| **2.3.3 スクリーンショット** | アプリを使っている画面を見せる(タイトルの絵・ログイン画面・スプラッシュだけは不可) | ✅ 作った(未提出) | v1: iPhone 6 枚・iPad 5 枚(`APP_STORE_LISTING.md` 9 章)。どれも screens-v4 の本物の画面を縮小しただけで、UI を描き足していない。iPad の組は iPad の画面だけ。見出しはどれも今のビルドでできること。字幕が写る 4 枚には「※画面の字幕は表示例です」(見本の字幕のため)、字幕の見出しには使える条件の注記。場面と合わない見本の字幕(20_frame_sns_subtitle)は使わない。**残り**: 実機で日本語の会話の動画から字幕が付くのを確かめたら、本物の字幕の画面に差し替えるかを決める(差し替えなくても注記があれば正確) |
+| **2.3.1 字幕の表示例**(このアプリ固有) | スクリーンショットの内容が実際の動作と違うと受け取られないか | ✅(注記と審査メモ) | 字幕の文字は UI テストが入れた見本(サンプルに会話が無く、シミュレーターに端末内の日本語音声認識が無いため)。焼き込み・縁取り・字幕を直す画面は本物。画像に注記、審査メモにも「Subtitle text shown in the App Store screenshots is illustrative」 |
+| **4.1 まね(Copycats)** | 他のアプリのアイコン・名前・見た目をまねない。人気アプリに似せて誤解させない | ✅(2026-12-27 の確認) | アイコンは「夕暮れのコマ 3 枚をフィルムの帯で束ねる」形。最初の案の再生の三角は、小さいと有名な動画アプリの印に見えたので 2026-12-25 にやめた(`IOS_APP.md`「デザイン v4 の QA の直し」)。画面の色は生成り+柿色の独自の組み合わせ。説明文・キーワード・スクリーンショットに他のアプリの名前なし(`grep` で確認、5 章 10)。デザインの参考にした他のアプリからは原則だけを取り、見た目・素材は使っていない(DESIGN_SPEC 2 章)。名前は無料の簡易な商標の確認のみ(2 章、法的な判断ではない) |
 | **2.3.7 名前・キーワード** | 固有の名前、30 文字まで。商標・人気アプリ名・価格の語を詰め込まない。サブタイトルで検証できない主張をしない | ✅ 「Clipwrap - 撮った動画をAIで1本に」(23 文字、Owner 決定 2026-12-23)。サブタイトル「選ぶだけで1本に。会話は字幕に、登録不要」(20 文字)は検証できない主張なし | `APP_STORE_LISTING.md` 1・2・5 章。キーワード・説明文・プロモーションテキストに他社名・名前の語が無いこと、キーワードが 100 バイト以内(98 バイト)を確認済み |
 | **3.1.1 App 内課金** | 機能の解放は App 内課金で行う(ライセンスキー・QR などの独自の方法は不可)。**復元できる購入には復元の仕組み** | — 初版は課金なし(課金を入れる版から) | `PRICING_ONDEVICE.md` 4 章。「購入を復元」ボタンがあり、別の端末で復元できることを Sandbox で試す |
 | **3.1.2(a) 自動更新の購読** | 継続して価値を提供する。期間は 7 日以上、利用者のすべての端末で使える。SNS 投稿などの追加の作業を条件にしない | 🟡 ❓ | 端末内の機能の解放が「継続した価値」と認められるかは未確認 → 買い切りも用意(`PRICING_ONDEVICE.md` 5 章)。購入は同じ Apple アカウントの端末で復元できる |
@@ -20,7 +22,7 @@
 | **購読のページの推奨**(Auto-renewable Subscriptions) | 登録画面に、購読の名前と期間・内容、**更新時の価格を目立たせる**、**既存の購読者が復元する方法**。アプリと App Store の情報に利用規約とプライバシーポリシーへのリンク。無料体験は期間と終了後の金額 | 🟡 | 購入画面のスクリーンショットで項目を確認する |
 | **4.2 最低限の機能** | Web の焼き直しでない、アプリらしい機能と価値 | 🟡 | 複数の動画の解析・自動編集・書き出しを端末内で行う。無料でも複数の動画を使える(`PRICING_ONDEVICE.md` 2 章) |
 | **5.1.1(i) プライバシーポリシー** | App Store Connect の欄と**アプリ内の分かりやすい場所**にリンク。何を集め、どう使い、どう保存・削除するか、同意の取り消し・削除の依頼の方法 | 🟡 本文は最終の下書き(`pages/privacy-policy.md`)、👤 公開の OK 待ち。アプリは URL が無い間はプライバシーポリシーの行を出さない(PM 決定) | **提出のビルドでは URL を入れ、行が出ていること**(アプリ内のリンクが要るため。`APP_STORE_LISTING.md` 10 章の L4、5 章 6) |
-| **5.1.1(ii) 許可** | データを集めるなら同意を得る。有料の機能を、データへのアクセスの許可を条件にしない。**許可の文言は使い方を明確に** | ✅(実装) | 集めない。許可は 2 つだけ: 写真への**追加のみ**(「写真に保存」を押したとき)と**音声認識**(「会話を字幕にする」がオンで「AI で編集する」を押したとき、端末内の認識が使える端末だけ)。写真の読み取りの許可は外した(`PRIVACY.md` 2 章) |
+| **5.1.1(ii) 許可** | データを集めるなら同意を得る。有料の機能を、データへのアクセスの許可を条件にしない。**許可の文言は使い方を明確に** | ✅(実装) | 集めない。許可は 2 つだけ: 写真への**追加のみ**(「写真に保存」を押したとき)と**音声認識**(「細かい設定」の「会話を字幕にする」がオンで「1本にまとめる」を押したとき、端末内の認識が使える端末だけ。`EditorModel` の `SpeechDetector.onDeviceAvailable && !authorized` のときだけ求める)。スクリーンショット・プロモーションテキストの「端末の外に出しません」「登録なし」は、通信のコード・アカウントの機能が無いこと(`APP_STORE_LISTING.md` 4.1)と、字幕の `requiresOnDeviceRecognition = true` が根拠。写真の読み取りの許可は外した(`PRIVACY.md` 2 章) |
 | **5.1.1(v) アカウント** | アカウント中心の機能が無ければ、ログインなしで使えること。アカウントを作れるなら、アプリ内で削除できること | ✅(設計) | アカウントは無い |
 | **5.1.2(i) データの利用と共有** | 許可なく個人のデータを使い・送り・共有しない。**第三者の AI と共有する場合は明示し、明確な許可を得る**。トラッキングは ATT で許可 | ✅(設計) | 端末内の AI だけ。外部の AI(LLM の API)を使う場合は、この項目と App のプライバシーの答えを見直す(ROADMAP 2-9 は比較実験のみで、製品には入れない) |
 | **5.1.2(ii) 目的外の利用** | 集めた目的と違う使い方をしない | ✅(設計) | 「良かった / 微妙」の評価は端末内の好みの学習だけに使う |
@@ -52,7 +54,7 @@ Apple の説明(出典 3): 「アプリ(リンクする第三者のライブラ�
 
 ## 4. 審査用のメモ(App Review Information の「Notes」、案)
 アプリの画面は日本語だけ(`project.yml` の `developmentLanguage: ja`、英語の表示は無い)。審査担当が画面を探せるように、**ボタンの日本語の文字をそのまま引用し、英語の意味を添える**。
-- 画面の流れと文言は、PM が決めた新しい画面(ホーム → 準備 → 処理中 → できあがり)のもの。「SNS 用（縦）も作る」「字幕を直す」「音楽」「おまかせ」「音楽なし」「AIが選んだ場面」は PM の決定の言葉、それ以外は今のビルド(25d8db2)の言葉。**作り直しのビルドができたら、そのコードから文言を写し直す**(5 章 5)。
+- 画面の流れと文言は、デザイン v4 のあとのビルド(iOS d96b6d3、2026-12-27)のコードから写した。**提出のビルドで画面の言葉が変わっていたら、写し直す**(5 章 5)。
 - `<PROCESSING_TIME>`・`<TEST_DEVICE>` は、TestFlight の実機で 1 分の素材を処理した時間と、その端末の名前で埋める。**提出前に必ず埋める**(5 章 9 の検索で確かめる)。
 
 ```
@@ -68,28 +70,29 @@ people, and there is no in-app community or content shared between users.
 How to test:
 1. Home: tap "動画を選ぶ" (Choose videos) and select one or more videos (up to
    30) in the system photo picker. If the review device has no videos, tap
-   "サンプル動画で試す" (Try with sample videos): the app draws three 7-second
+   "サンプルで試す" (Try with samples): the app draws three 7-second
    1920x1080 sample clips on the device.
-2. Prepare: pick a style card - "Vlog", "SNS" (vertical 9:16, up to 30 s,
-   shorter if there is little footage) or "ゆったり" (Relaxed: longer scenes
-   joined with soft cross-fades).
-   Optional switches: "会話を字幕にする" (Add subtitles from speech) and
-   "最初に撮影日を出す" (Show the recording date at the start; not for SNS).
-   Then tap "AI で編集する" (Edit with AI).
-3. Working: a progress bar is shown; "中止" cancels.
+2. Prepare ("仕上がりを選ぶ" / "サンプルで試す"): pick a style card - "Vlog",
+   "SNS用（縦）" (vertical 9:16, up to 30 s, shorter if there is little
+   footage) or "ゆったり" (Relaxed: longer scenes joined with soft cross-fades).
+   Optional switches are under "細かい設定" (Details): "会話を字幕にする"
+   (Add subtitles from speech) and "最初に撮影日を出す" (Show the recording
+   date at the start; not for SNS). Then tap "1本にまとめる" (Make one video).
+3. Working: a progress bar is shown; "中止" (Cancel) stops it.
    Processing takes about <PROCESSING_TIME> for 1 minute of footage on
    <TEST_DEVICE>.
-4. Result: the video plays. Available actions:
+4. Result ("できあがり"): the video plays. Available actions:
    - "写真に保存" (Save to Photos; asks for add-only Photos permission) and
      "共有" (Share, the system share sheet).
-   - "SNS 用（縦）も作る" (Also make a vertical SNS version): makes a 9:16
+   - "SNS用（縦）も作る" (Also make a vertical SNS version): makes a 9:16
      version from the same analysis, without analysing the videos again.
    - "音楽" (Music): "おまかせ" (Auto: music generated by the app on device)
-     or "音楽なし" (No music).
+     or "音楽なし（元の音だけ）" (No music, original sound only).
    - "AIが選んだ場面" (Scenes chosen by AI): lists the scenes used and why
-     each was chosen; a scene can be removed and the video is made again.
+     each was chosen; "外す" (Remove) a scene, then "反映する" (Apply) makes
+     the video again.
    - "字幕を直す" (Edit subtitles): each subtitle can be corrected or removed,
-     then the video is exported again with the same scenes.
+     then "反映する" (Apply) exports the video again with the same scenes.
 
 Subtitles: subtitles appear only for Japanese speech, and only on devices that
 support on-device Japanese speech recognition. Otherwise the video is made
@@ -100,7 +103,7 @@ text shown in the App Store screenshots is illustrative.
 Permissions:
 - Photos: add-only, requested only when "写真に保存" is tapped. The app does not
   ask for read access; videos are chosen with the system photo picker.
-- Speech recognition: requested when "AI で編集する" is tapped with
+- Speech recognition: requested when "1本にまとめる" is tapped with
   "会話を字幕にする" on, and only on devices that support on-device Japanese
   recognition. Recognition runs on device only (requiresOnDeviceRecognition).
 
@@ -109,19 +112,19 @@ There are no in-app purchases or ads in this version.
 - 初版は無料・課金なしに決まったので、最後の 1 行はそのまま使う。課金を入れる版では、購入画面への行き方と「購入を復元」の場所に置き換える。
 - 審査担当の言語は**未確認**なので英語で書く。
 
-### 4.1 新しい画面のビルドで確かめること(審査メモと合わないときは、メモを直す)
-| 項目 | 確かめること |
-|---|---|
-| ホーム | 「動画を選ぶ」「サンプル動画で試す」の文言が同じか |
-| 準備 | スタイルのカードの名前(Vlog / SNS / ゆったり)、2 つのスイッチの文言、「AI で編集する」の文言 |
-| 処理中 | 進み具合の表示と「中止」 |
-| できあがり | 「写真に保存」「共有」「SNS 用（縦）も作る」「音楽」(おまかせ / 音楽なし)「AIが選んだ場面」(場面を外せる)「字幕を直す」の文言と、ボタンが出る条件(SNS で作ったときに「SNS 用（縦）も作る」が出るか、など) |
-| 最初の画面の黒 | 完成動画の最初のコマが黒くない(PM 決定) |
-| このアプリについて | 画面が残るか、どこから開くか。プライバシーポリシーの行(URL を入れたビルドで出る) |
+### 4.1 画面の言葉の確認(2026-12-27、iOS d96b6d3 のコードと screens-v4。提出のビルドでもう一度)
+| 項目 | 確かめたこと | 結果 |
+|---|---|---|
+| ホーム | 「動画を選ぶ」「サンプルで試す」(前の文書の「サンプル動画で試す」は誤り、直した)、右上の「このアプリについて」 | ✅ |
+| 準備 | 題「仕上がりを選ぶ」(サンプルのときは「サンプルで試す」)、カード Vlog / SNS用（縦）/ ゆったり、「細かい設定」の中の「会話を字幕にする」「最初に撮影日を出す」、主ボタン「1本にまとめる」(前の「AI で編集する」は誤り、直した) | ✅ |
+| 処理中 | 進み具合の帯と「中止」、確認「作るのを中止しますか？」 | ✅ |
+| できあがり | 「写真に保存」「共有」、道具のタイル「SNS用（縦）も作る」(縦の画面では出ない)「字幕を直す」(字幕があるときだけ)「音楽」「AIが選んだ場面」。シートの「外す」/「戻す」「反映する」「おまかせ」「音楽なし（元の音だけ）」 | ✅ |
+| 最初の画面の黒 | 完成動画の最初のコマが黒くない(PM 決定) | 実機で(`IOS_APP.md` チェックリスト 1) |
+| このアプリについて | ホームの右上から開く。プライバシーポリシーの行は URL を入れたビルドで出る | ✅(URL は 👤 待ち) |
 
 ## 5. 提出前の最終確認(リリース候補ごと)
-1. 実機(iPhone と iPad)で、選択 → 準備 → 編集 → 再生 → 保存 → 共有が最後まで動く(TestFlight、👤 の端末)。「SNS 用（縦）も作る」「音楽なし」「AIが選んだ場面」で場面を外す、も 1 回ずつ
-2. 機内モードで、端末に保存された動画(iCloud だけのものは除く)と「サンプル動画で試す」で、編集が最後まで動く(通信していないことの確認)
+1. 実機(iPhone と iPad)で、選択 → 準備 → 編集 → 再生 → 保存 → 共有が最後まで動く(TestFlight、👤 の端末)。「SNS用（縦）も作る」「音楽なし（元の音だけ）」「AIが選んだ場面」で場面を外す、も 1 回ずつ
+2. 機内モードで、端末に保存された動画(iCloud だけのものは除く)と「サンプルで試す」で、編集が最後まで動く(通信していないことの確認)
 3. 端末内の日本語音声認識のある実機で、字幕が付く。認識を許可しないとき・使えない端末で、字幕なしで知らせが出る
 4. (課金を入れる版だけ)購入・復元・解約後の挙動・返金後の挙動を Sandbox で確かめる
 5. 説明文・スクリーンショット・審査メモに、実装していない機能や、画面に無い文言が無い(`APP_STORE_LISTING.md` 4.1 の根拠の表で 🟡 が残っていないこと、4.1 の表と 4 章のボタンの文字を、そのビルドのコードと見比べる)
@@ -137,6 +140,9 @@ There are no in-app purchases or ads in this version.
    awk '/^## 4\./{s=1} /^### 4\.1/{s=0} s && /^```/{c=!c; next} s && c' REVIEW_CHECKLIST.md | grep -nE "$P"
    ```
    どれも何も出なければよい(2026-12-23 の時点では、`<PRIVACY_URL>`・`<SUPPORT_URL>`・`<COPYRIGHT_NAME>`・`<CONTACT_EMAIL>`・`<PUBLISH_DATE>`・`<PROCESSING_TIME>`・`<TEST_DEVICE>` が出る。これが正しい)
+
+10. **他のアプリの名前・最上級の言い方が無い**: App Store Connect に貼る文とスクリーンショットの見出し(`store-shots/src/make_store_shots.py` の `FRAMES`)で、`No.1|ナンバーワン|最高|最強|一番|業界|唯一|CapCut|VLLO|InShot|Quik|GoPro|Splice|1SE|Clipchamp|TikTok|Instagram` などを探して 0 件(2026-12-27 に確認)
+11. スクリーンショットを、提出のビルドの画面で撮り直したときは、`make_store_shots.py` で作り直し、すべて開いて見る(大きさ・透過なし・字幕の注記)
 
 ## 出典(このとき実際に読んだページ)
 1. App Review Guidelines(2.1、2.3、3.1.1、3.1.2、4.2、5.1.1、5.1.2、5.2): https://developer.apple.com/app-store/review/guidelines/
