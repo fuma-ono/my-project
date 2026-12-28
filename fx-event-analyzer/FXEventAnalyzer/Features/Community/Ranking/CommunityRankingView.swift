@@ -101,7 +101,8 @@ struct CommunityRankingView: View {
                         }
                         .frame(width: CommunityMetrics.u(770), height: CommunityMetrics.u(34), alignment: .leading)
                         .padding(.leading, CommunityMetrics.u(47))
-                        .padding(.vertical, CommunityMetrics.u(5))
+                        .padding(.top, CommunityMetrics.u(18))
+                        .padding(.bottom, CommunityMetrics.u(9))
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("community.ranking.followerPreparing")
                     }

@@ -63,9 +63,9 @@ struct CommunityLaurelBranch: Shape {
         let sy = rect.height / 100
         var path = Path()
         let center = CGPoint(x: 45, y: 60)
-        let rx: CGFloat = 35
-        let ry: CGFloat = 31
-        let count = 9
+        let rx: CGFloat = 37
+        let ry: CGFloat = 32.5
+        let count = 8
         // 下(φ=168°)から上(φ=22°)へ。φ は真上から時計回りの角度。
         for index in 0..<count {
             let fraction = CGFloat(index) / CGFloat(count - 1)
@@ -76,14 +76,14 @@ struct CommunityLaurelBranch: Shape {
             let tx = -rx * cos(phi)
             let ty = -ry * sin(phi)
             let tangent = atan2(ty, tx)
-            let size = 15 - 3 * (1 - fraction)
+            let size = 12.5 - 1.5 * (1 - fraction)
             for side in [-1.0, 1.0] {
                 let spread = CGFloat(side) * 0.62
                 let angle = tangent + spread
-                let nx = -sin(tangent) * CGFloat(side) * 4
-                let ny = cos(tangent) * CGFloat(side) * 4
+                let nx = -sin(tangent) * CGFloat(side) * 3.5
+                let ny = cos(tangent) * CGFloat(side) * 3.5
                 let leafCenter = CGPoint(x: px + nx + cos(angle) * size * 0.45, y: py + ny + sin(angle) * size * 0.45)
-                var leaf = Path(ellipseIn: CGRect(x: -size / 2, y: -size * 0.24, width: size, height: size * 0.48))
+                var leaf = Path(ellipseIn: CGRect(x: -size / 2, y: -size * 0.21, width: size, height: size * 0.42))
                 leaf = leaf.applying(CGAffineTransform(rotationAngle: angle))
                 leaf = leaf.applying(CGAffineTransform(translationX: leafCenter.x, y: leafCenter.y))
                 path.addPath(leaf.applying(CGAffineTransform(scaleX: sx, y: sy)))
@@ -133,12 +133,12 @@ struct CommunityRankBadge: View {
                         .fill(gradient)
                         .frame(width: u(28), height: u(22))
                         .offset(x: u(31), y: 0)
-                    NotoText.text("\(rank)", size: u(56))
+                    NotoText.text("\(rank)", size: u(58))
                         .foregroundStyle(gradient)
                         .frame(width: u(90), height: u(60))
                         .offset(y: u(23))
                 }
-                .shadow(color: medal.glow.opacity(0.45), radius: 2)
+                .shadow(color: medal.glow.opacity(0.35), radius: 1)
                 .frame(width: u(90), height: u(100), alignment: .topLeading)
             } else {
                 NotoText.text("\(rank)", size: u(54))
@@ -163,7 +163,7 @@ struct CommunityRankingCardBackground: View {
         let u = CommunityMetrics.u
         let radius = u(30)
         let top = rank <= 3
-        let border = top ? CommunityPalette.hex(0x0A7FE8) : CommunityPalette.hex(0x0A62B8)
+        let border = top ? CommunityPalette.hex(0x0A94F5) : CommunityPalette.hex(0x0A6CC4)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         shape
             .fill(LinearGradient(
@@ -171,7 +171,7 @@ struct CommunityRankingCardBackground: View {
                 startPoint: .top, endPoint: .bottom))
             .overlay(
                 shape
-                    .stroke(border.opacity(top ? 0.55 : 0.4), lineWidth: u(22))
+                    .stroke(border.opacity(top ? 0.85 : 0.6), lineWidth: u(22))
                     .blur(radius: u(8))
                     .clipShape(shape)
             )
@@ -206,17 +206,17 @@ struct CommunityRankingTypePills: View {
                             Capsule().fill(
                                 isSelected
                                     ? AnyShapeStyle(LinearGradient(
-                                        colors: [CommunityPalette.hex(0x12A6FF), CommunityPalette.hex(0x0988FD)],
+                                        colors: [CommunityPalette.hex(0x0CA6FC), CommunityPalette.hex(0x098FFE)],
                                         startPoint: .top, endPoint: .bottom))
                                     : AnyShapeStyle(CommunityPalette.hex(0x012A5F, opacity: 0.8))
                             )
                         )
                         .overlay(
                             Capsule().stroke(
-                                isSelected ? CommunityPalette.hex(0x2DB8FF) : CommunityPalette.hex(0x0A5CB4),
+                                isSelected ? CommunityPalette.hex(0x16D0FE) : CommunityPalette.hex(0x0A5CB4),
                                 lineWidth: u(2))
                         )
-                        .shadow(color: isSelected ? CommunityPalette.hex(0x12A6FF).opacity(0.75) : .clear, radius: u(10))
+                        .shadow(color: isSelected ? CommunityPalette.hex(0x0AA0FF).opacity(0.9) : .clear, radius: u(12))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
