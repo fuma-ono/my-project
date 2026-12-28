@@ -93,10 +93,10 @@ struct CommunityRankingView: View {
                                 .font(.system(size: CommunityMetrics.u(30)))
                                 .foregroundStyle(CommunityRankingMedal.gold.top)
                                 .accessibilityHidden(true)
-                            NotoText.text(CommunityRankingText.followerPreparing.text, size: CommunityMetrics.u(28))
+                            NotoText.text(CommunityRankingText.followerPreparing.text, size: CommunityMetrics.u(25))
+                                .minimumScaleFactor(0.85)
                                 .foregroundStyle(CommunityPalette.textSecondary)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
+                                .lineLimit(1)
                         }
                         .frame(width: CommunityMetrics.u(782), alignment: .leading)
                         .padding(.bottom, CommunityMetrics.u(2))

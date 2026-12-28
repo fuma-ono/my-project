@@ -65,14 +65,14 @@ struct CommunityRankBadge: View {
             if let medal = CommunityRankingMedal.medal(for: rank) {
                 let gradient = LinearGradient(colors: [medal.top, medal.bottom], startPoint: .top, endPoint: .bottom)
                 ZStack {
-                    HStack(spacing: CommunityMetrics.u(-6)) {
+                    HStack(spacing: CommunityMetrics.u(14)) {
                         Image(systemName: "laurel.leading").resizable().scaledToFit()
                         Image(systemName: "laurel.trailing").resizable().scaledToFit()
                     }
                     .foregroundStyle(gradient)
-                    .frame(width: CommunityMetrics.u(96), height: CommunityMetrics.u(80))
+                    .frame(width: CommunityMetrics.u(120), height: CommunityMetrics.u(84))
                     .offset(y: CommunityMetrics.u(8))
-                    NotoText.text("\(rank)", size: CommunityMetrics.u(52))
+                    NotoText.text("\(rank)", size: CommunityMetrics.u(58))
                         .foregroundStyle(gradient)
                         .offset(y: CommunityMetrics.u(6))
                     Image(systemName: "crown.fill")
