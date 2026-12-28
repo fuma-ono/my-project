@@ -97,6 +97,48 @@ final class PriceBandRealTests: XCTestCase {
         XCTAssertNil(PriceBandContext.message(forMissingReason: "SOME_FUTURE_CODE"))
     }
 
+    // MARK: - 発表前後の値動き
+
+    func testDecodeEventReactionsKeepsMissingAsNil() throws {
+        let json = """
+        {"data":{"candles":[],"event_reactions":[
+          {"event_id":"e1","release_at":"2000-01-03T00:30:00Z","pre_price":100.0,"post_high":100.45,"post_low":99.7,
+           "range":0.75,"range_pips":75.0,"post_high_pips":45.0,"post_low_pips":-30.0,"post_bar_count":20,"missing_reasons":[]},
+          {"event_id":"e2","release_at":"2000-01-02T00:30:00Z","pre_price":null,"post_high":null,"post_low":null,
+           "range":null,"range_pips":null,"post_high_pips":null,"post_low_pips":null,"post_bar_count":0,
+           "missing_reasons":["NO_PRE_BARS","NO_POST_BARS","SOME_FUTURE_CODE"]}
+        ]}}
+        """
+        let response = try makeDecoder().decode(PriceBandsResponse.self, from: json.data(using: .utf8)!)
+        let reactions = response.context.eventReactions
+        XCTAssertEqual(reactions.count, 2)
+        XCTAssertEqual(reactions[0].prePrice, 100.0)
+        XCTAssertEqual(reactions[0].postHigh, 100.45)
+        XCTAssertEqual(reactions[0].postLow, 99.7)
+        XCTAssertEqual(reactions[0].rangePips, 75.0)
+        XCTAssertEqual(reactions[0].postLowPips, -30.0)
+        XCTAssertTrue(reactions[0].messages.isEmpty)
+        XCTAssertNil(reactions[1].prePrice)
+        XCTAssertNil(reactions[1].rangePips)
+        XCTAssertFalse(reactions[1].hasAnyValue)
+        XCTAssertEqual(reactions[1].messages.count, 2, "知らないコードは出さない")
+    }
+
+    func testResponseWithoutEventReactionsStillDecodes() throws {
+        let response = try decodeSample()
+        XCTAssertNil(response.data.eventReactions)
+        XCTAssertEqual(response.context.eventReactions, [])
+    }
+
+    func testSampleReactionIsConsistent() {
+        let r = PriceBandSampleData.eventReaction(symbol: "USDJPY", timeframe: .m15)
+        XCTAssertEqual(r.rangePips ?? 0, 52, accuracy: 0.001)
+        XCTAssertEqual(((r.postHigh ?? 0) - (r.postLow ?? 0)) / 0.01, 52, accuracy: 0.001)
+        XCTAssertEqual(r.prePrice ?? 0, 152.52 + 0.09, accuracy: 0.0001)
+        let source = SamplePriceBandDataSource(symbol: "USDJPY")
+        XCTAssertNil(source.latestContext)
+    }
+
     // MARK: - データ源
 
     func testEndpointQuery() {

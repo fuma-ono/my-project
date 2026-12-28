@@ -13,6 +13,79 @@ struct PriceBandEventMark: Equatable {
     let name: String?
 }
 
+/// 発表前後の値動き(発表の 5 時間前から 5 時間後)。欠けた値は nil のまま(0 で埋めない)。
+struct PriceBandEventReaction: Decodable, Equatable {
+    let eventId: String
+    let releaseAt: Date
+    let prePrice: Double?
+    let postHigh: Double?
+    let postLow: Double?
+    /// 発表後の高値と安値の差(pips)。
+    let rangePips: Double?
+    /// 発表前の価格から見た高値・安値(pips、安値は負)。
+    let postHighPips: Double?
+    let postLowPips: Double?
+    let missingReasons: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case eventId = "event_id"
+        case releaseAt = "release_at"
+        case prePrice = "pre_price"
+        case postHigh = "post_high"
+        case postLow = "post_low"
+        case rangePips = "range_pips"
+        case postHighPips = "post_high_pips"
+        case postLowPips = "post_low_pips"
+        case missingReasons = "missing_reasons"
+    }
+
+    init(
+        eventId: String, releaseAt: Date, prePrice: Double?, postHigh: Double?, postLow: Double?,
+        rangePips: Double?, postHighPips: Double?, postLowPips: Double?, missingReasons: [String] = []
+    ) {
+        self.eventId = eventId
+        self.releaseAt = releaseAt
+        self.prePrice = prePrice
+        self.postHigh = postHigh
+        self.postLow = postLow
+        self.rangePips = rangePips
+        self.postHighPips = postHighPips
+        self.postLowPips = postLowPips
+        self.missingReasons = missingReasons
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        eventId = try c.decode(String.self, forKey: .eventId)
+        releaseAt = try c.decode(Date.self, forKey: .releaseAt)
+        prePrice = try c.decodeIfPresent(Double.self, forKey: .prePrice)
+        postHigh = try c.decodeIfPresent(Double.self, forKey: .postHigh)
+        postLow = try c.decodeIfPresent(Double.self, forKey: .postLow)
+        rangePips = try c.decodeIfPresent(Double.self, forKey: .rangePips)
+        postHighPips = try c.decodeIfPresent(Double.self, forKey: .postHighPips)
+        postLowPips = try c.decodeIfPresent(Double.self, forKey: .postLowPips)
+        missingReasons = try c.decodeIfPresent([String].self, forKey: .missingReasons) ?? []
+    }
+
+    /// 欠けている理由コード → 利用者向けの 1 行。知らないコードは出さない。
+    static func message(forMissingReason code: String) -> String? {
+        switch code {
+        case "NO_PRE_BARS": return "発表前の価格データがありません。"
+        case "NO_POST_BARS": return "発表後の価格データがまだありません。"
+        case "POST_WINDOW_INCOMPLETE": return "発表後 5 時間がまだ経っていません(途中までの値です)。"
+        case "HAS_GAPS": return "この期間の価格データに欠けている区間があります。"
+        default: return nil
+        }
+    }
+
+    var messages: [String] {
+        missingReasons.compactMap { Self.message(forMissingReason: $0) }
+    }
+
+    /// 発表前後の値動きとして表示できる値が 1 つでもあるか。
+    var hasAnyValue: Bool { prePrice != nil || postHigh != nil || postLow != nil }
+}
+
 /// 1 回分の取得に付く補足(出どころ・時点・欠けている理由)。価格帯・足の数値は持たない。
 struct PriceBandContext: Equatable {
     let asOf: Date?
@@ -21,6 +94,8 @@ struct PriceBandContext: Equatable {
     let missingReasons: [String]
     let events: [PriceBandEventMark]
     let lastBarTime: Date?
+    /// 発表前後の値動き(新しい発表が先頭)。
+    var eventReactions: [PriceBandEventReaction] = []
 
     /// 欠けている理由コード → 利用者向けの 1 行。知らないコードは出さない(コードのまま見せない)。
     static func message(forMissingReason code: String) -> String? {
@@ -61,6 +136,7 @@ struct PriceBandsData: Decodable, Equatable {
     let asOf: Date?
     let candles: [TechnicalCandle]
     let events: [PriceBandsEvent]?
+    let eventReactions: [PriceBandEventReaction]?
     let bands: [PriceBandsBand]?
     let meta: PriceBandsMeta?
 
@@ -71,6 +147,7 @@ struct PriceBandsData: Decodable, Equatable {
         case asOf = "as_of"
         case candles
         case events
+        case eventReactions = "event_reactions"
         case bands
         case meta
     }
@@ -183,7 +260,8 @@ extension PriceBandsResponse {
             events: (data.events ?? []).map {
                 PriceBandEventMark(eventId: $0.eventId, releaseAt: $0.releaseAt, importance: $0.importance, name: $0.name)
             },
-            lastBarTime: data.meta?.lastBarT
+            lastBarTime: data.meta?.lastBarT,
+            eventReactions: data.eventReactions ?? []
         )
     }
 }

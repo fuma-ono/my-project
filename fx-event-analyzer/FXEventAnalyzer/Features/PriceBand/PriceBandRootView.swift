@@ -259,6 +259,9 @@ struct PriceBandRootView: View {
                 height: Self.chartHeight
             )
             legendRow
+            if let reaction = viewModel.context?.eventReactions.first {
+                reactionCard(reaction)
+            }
             distanceCard(summary)
             basisCard(selectedLevel(in: levels) ?? summary.nearest)
             editCard()
@@ -279,6 +282,64 @@ struct PriceBandRootView: View {
         .padding(.vertical, 5)
         .frame(width: Self.innerWidth, alignment: .leading)
         .background(innerCardBackground)
+        .accessibilityIdentifier(id)
+    }
+
+    /// 発表前後の値動き(発表の 5 時間前〜5 時間後)。発表前の価格と、発表後の高値・安値・変動幅(pips)。
+    private func reactionCard(_ reaction: PriceBandEventReaction) -> some View {
+        card(PriceBandText.reactionTitle, id: "priceBandReaction") {
+            HStack(spacing: 4) {
+                NotoText.text(PriceBandText.reactionPreLabel, size: 7.5).foregroundStyle(SettingsCardStyle.subtitleColor)
+                NotoText.text(priceText(reaction.prePrice), size: 9).foregroundStyle(.white)
+                    .accessibilityIdentifier("priceBandReactionPre")
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 6) {
+                reactionCell(
+                    label: PriceBandText.reactionHighLabel, color: V5P.red, price: reaction.postHigh,
+                    pips: reaction.postHighPips, id: "priceBandReactionHigh"
+                )
+                reactionCell(
+                    label: PriceBandText.reactionLowLabel, color: V5P.green, price: reaction.postLow,
+                    pips: reaction.postLowPips, id: "priceBandReactionLow"
+                )
+                reactionCell(
+                    label: PriceBandText.reactionRangeLabel, color: V5P.cyan, price: nil,
+                    pips: reaction.rangePips, id: "priceBandReactionRange", signed: false
+                )
+            }
+            ForEach(reaction.messages, id: \.self) { message in
+                NotoText.text(message, size: 6).foregroundStyle(SettingsCardStyle.subtitleColor)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func priceText(_ price: Double?) -> String {
+        price.map { PriceBandMath.formatPrice($0, symbol: symbol) } ?? "—"
+    }
+
+    private func reactionCell(
+        label: String, color: Color, price: Double?, pips: Double?, id: String, signed: Bool = true
+    ) -> some View {
+        let pipsText: String = pips.map { signed ? PriceBandMath.formatPips($0) : String(format: "%.1f", $0) } ?? "—"
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 3) {
+                Circle().fill(color).frame(width: 5, height: 5)
+                NotoText.text(label, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
+            }
+            if price != nil {
+                NotoText.text(priceText(price), size: 8.5).foregroundStyle(.white)
+            }
+            HStack(spacing: 2) {
+                NotoText.text(pipsText, size: 8.5).foregroundStyle(color)
+                NotoText.text("pips", size: 6.5).foregroundStyle(SettingsCardStyle.subtitleColor)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier(id)
     }
 

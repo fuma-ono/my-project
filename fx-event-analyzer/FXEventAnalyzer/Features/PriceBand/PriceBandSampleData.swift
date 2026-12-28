@@ -64,6 +64,26 @@ enum PriceBandSampleData {
         ]
     }
 
+    /// 発表前後の値動きの見本(発表前 +9 pips、発表後の高値 +30 / 安値 -22 pips。架空)。
+    static let reactionPrePips: Double = 9
+    static let reactionHighPips: Double = 30
+    static let reactionLowPips: Double = -22
+
+    static func eventReaction(symbol: String, timeframe: TechnicalTimeframe) -> PriceBandEventReaction {
+        let anchor = anchorPrice(symbol: symbol)
+        let pip = PriceBandMath.pipSize(symbol: symbol)
+        return PriceBandEventReaction(
+            eventId: "sample-event",
+            releaseAt: releaseTime(timeframe: timeframe),
+            prePrice: anchor + reactionPrePips * pip,
+            postHigh: anchor + reactionHighPips * pip,
+            postLow: anchor + reactionLowPips * pip,
+            rangePips: reactionHighPips - reactionLowPips,
+            postHighPips: reactionHighPips - reactionPrePips,
+            postLowPips: reactionLowPips - reactionPrePips
+        )
+    }
+
     /// 発表の時刻(印)。
     static func releaseTime(timeframe: TechnicalTimeframe) -> Date {
         PriceBandMockData.baseTime.addingTimeInterval(PriceBandMockData.stepSeconds(for: timeframe) * Double(releaseIndex) + 60)
@@ -103,7 +123,8 @@ final class SamplePriceBandDataSource: PriceBandDataSource, PriceBandContextProv
                 eventId: "sample-event", releaseAt: PriceBandSampleData.releaseTime(timeframe: timeframe),
                 importance: nil, name: "見本の発表"
             )],
-            lastBarTime: nil
+            lastBarTime: nil,
+            eventReactions: [PriceBandSampleData.eventReaction(symbol: symbol, timeframe: timeframe)]
         )
         return PriceBandSampleData.response(symbol: symbol, timeframe: timeframe)
     }

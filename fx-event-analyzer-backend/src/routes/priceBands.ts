@@ -1,5 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { requirePriceBandReal, requirePriceBandRights, PRICE_BAND_FEATURES } from '../authorization/priceBand.js';
+import {
+  eventReactions,
+  REACTION_WINDOW_AFTER_MS,
+  REACTION_WINDOW_BEFORE_MS,
+} from '../domain/priceBand/eventReaction.js';
 import { DEFAULT_ESTIMATE_OPTIONS, estimateBands, HOUR_MS, METHOD_ID } from '../domain/priceBand/estimateBands.js';
 import { TWELVEDATA_FREE_INTERNAL_SOURCE_ID } from '../domain/technical/rightsRegistry.js';
 import { TIMEFRAME_MS } from '../domain/technical/resample.js';
@@ -55,6 +60,7 @@ export function registerPriceBandRoutes(app: FastifyInstance): void {
     }
     if (missingBars > 0) missing.push('HAS_GAPS');
 
+    const reactions = eventReactions(bars, events, pair.symbol, asOfMs);
     const candles = bars.slice(-query.limit);
     const entry = app.technicalRightsLedger.find((e) => e.sourceId === source.id)!;
     const iso = (ms: number) => new Date(ms).toISOString();
@@ -74,6 +80,21 @@ export function registerPriceBandRoutes(app: FastifyInstance): void {
           currency: e.currency,
           window_from: iso(e.t - DEFAULT_ESTIMATE_OPTIONS.windowBeforeMs),
           window_to: iso(e.t + DEFAULT_ESTIMATE_OPTIONS.windowAfterMs),
+        })),
+        event_reactions: reactions.map((r) => ({
+          event_id: r.eventId,
+          release_at: iso(r.releaseAt),
+          window_from: iso(r.windowFrom),
+          window_to: iso(r.windowTo),
+          pre_price: r.prePrice,
+          post_high: r.postHigh,
+          post_low: r.postLow,
+          range: r.range,
+          range_pips: r.rangePips,
+          post_high_pips: r.postHighPips,
+          post_low_pips: r.postLowPips,
+          post_bar_count: r.postBarCount,
+          missing_reasons: r.missing,
         })),
         bands: result.bands.map((b) => ({
           kind: b.kind,
@@ -117,6 +138,10 @@ export function registerPriceBandRoutes(app: FastifyInstance): void {
           swing_count: result.swingCount,
           event_swing_count: result.eventSwingCount,
           event_count: events.length,
+          event_reaction_window: {
+            before_hours: REACTION_WINDOW_BEFORE_MS / HOUR_MS,
+            after_hours: REACTION_WINDOW_AFTER_MS / HOUR_MS,
+          },
           event_windows: result.windows.map((w) => ({
             event_id: w.eventId,
             from: iso(w.from),
