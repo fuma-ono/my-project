@@ -21,6 +21,13 @@ enum CommunityCommentText {
     static let retry = CommunityDraftText(text: "再試行", gate: .ungated)
     static let loading = CommunityDraftText(text: "読み込み中...", gate: .ungated)
 
+    // MARK: 返信(1 階層)
+
+    static func showReplies(count: Int) -> String { "返信 \(count)件を表示" }
+    static let hideReplies = CommunityDraftText(text: "返信を閉じる", gate: .ungated)
+    static let loadMoreReplies = CommunityDraftText(text: "さらに返信を表示", gate: .ungated)
+    static let repliesLoadFailed = CommunityDraftText(text: "返信を読み込めませんでした", gate: .ungated)
+
     // MARK: 枠・確認中(s1_15 と同じ扱い。本文は出さない)
 
     static let frameNotice = CommunityDraftText(text: "このコメントは表示できません", gate: .c14)
@@ -47,6 +54,9 @@ enum CommunityCommentText {
     static let errorMessageRateLimited = CommunityDraftText(text: "短い時間に続けて操作されています。少し時間をおいてお試しください。", gate: .ungated)
     static let errorMessageFilterRejected = CommunityDraftText(text: "この内容は投稿できません。内容をご確認ください。", gate: .c14)
     static let errorMessageFilterUnavailable = CommunityDraftText(text: "現在、コメントを受け付けられません。時間をおいてお試しください。", gate: .ungated)
+    static let errorMessageInvalidParent = CommunityDraftText(text: "返信先のコメントが見つからないため、返信できません。", gate: .ungated)
+    static let errorMessageParentIsReply = CommunityDraftText(text: "返信には返信できません。元のコメントに返信してください。", gate: .ungated)
+    static let errorMessageLikesDisabled = CommunityDraftText(text: "現在、コメントへのいいねはできません。", gate: .ungated)
     static let errorMessageGeneric = CommunityDraftText(text: "うまくいきませんでした。もう一度お試しください。", gate: .ungated)
 
     /// 入力の検証の結果 → 画面に出す一文(有効なときは nil)。
@@ -85,7 +95,13 @@ enum CommunityCommentText {
             return errorMessageFilterRejected
         case .filterUnavailable:
             return errorMessageFilterUnavailable
-        case .invalid, .conflict, .server:
+        case .invalidParent:
+            return errorMessageInvalidParent
+        case .parentIsReply:
+            return errorMessageParentIsReply
+        case .commentLikesDisabled:
+            return errorMessageLikesDisabled
+        case .invalid, .conflict, .server, .sortDisabled:
             return errorMessageGeneric
         }
     }
@@ -99,6 +115,8 @@ enum CommunityCommentText {
         errorMessageNetwork, errorMessageLoginRequired, errorMessageForbidden, errorMessageTermsNotAccepted,
         errorMessageNotInvited, errorMessageWritesPaused, errorMessageNotFound, errorMessageCooldown,
         errorMessageDailyLimit, errorMessageRateLimited, errorMessageFilterRejected, errorMessageFilterUnavailable,
+        errorMessageInvalidParent, errorMessageParentIsReply, errorMessageLikesDisabled,
+        hideReplies, loadMoreReplies, repliesLoadFailed,
         errorMessageGeneric
     ]
 }

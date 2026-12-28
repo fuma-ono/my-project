@@ -137,6 +137,7 @@ struct CommunityPostDetailView: View {
                         display: CommunityPostCardDisplay.make(post: post, flags: flags),
                         attachments: post.attachments ?? [],
                         focusPriceBand: post.focusPriceBand,
+                        pairSymbol: post.fxPair?.symbol,
                         reaction: detail.reaction,
                         follow: follow,
                         onReport: reportAction(for: post),
@@ -236,6 +237,7 @@ struct CommunityPostDetailView: View {
                         commentId: item.id, authorName: item.author?.displayName ?? ""
                     )
                 },
+                likesEnabled: flags.commentLikesEnabled,
                 totalCount: detail.post?.commentCount
             )
         }

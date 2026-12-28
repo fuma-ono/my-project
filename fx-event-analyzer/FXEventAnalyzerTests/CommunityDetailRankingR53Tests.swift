@@ -72,12 +72,15 @@ final class CommunityDetailRankingR53Tests: XCTestCase {
 
     func testLikeAndUnlikeUsePutAndDelete() async throws {
         let apiClient = MockAPIClient()
-        apiClient.result = .success(EmptyResponse())
-        try await CommunityCommentService(apiClient: apiClient).like(commentId: "c1")
+        apiClient.result = .success(CommunityCommentLikeResult(liked: true, likeCount: 4))
+        let liked = try await CommunityCommentService(apiClient: apiClient).like(commentId: "c1")
         XCTAssertEqual(apiClient.lastEndpoint?.path, "community/comments/c1/like")
         XCTAssertEqual(apiClient.lastEndpoint?.method, .put)
-        try await CommunityCommentService(apiClient: apiClient).unlike(commentId: "c1")
+        XCTAssertEqual(liked.likeCount, 4)
+        apiClient.result = .success(CommunityCommentLikeResult(liked: false, likeCount: 3))
+        let unliked = try await CommunityCommentService(apiClient: apiClient).unlike(commentId: "c1")
         XCTAssertEqual(apiClient.lastEndpoint?.method, .delete)
+        XCTAssertFalse(unliked.liked)
     }
 
     func testReplySendsParentCommentId() async throws {
@@ -99,7 +102,7 @@ final class CommunityDetailRankingR53Tests: XCTestCase {
         item.likedByMe = false
         let apiClient = MockAPIClient()
         apiClient.results["community/posts/p1/comments"] = .success(CommunityCommentPage(items: [item], nextCursor: nil))
-        apiClient.results["community/comments/c1/like"] = .success(EmptyResponse())
+        apiClient.results["community/comments/c1/like"] = .success(CommunityCommentLikeResult(liked: true, likeCount: 4))
         let list = CommunityCommentListViewModel(service: CommunityCommentService(apiClient: apiClient), postId: "p1")
         await list.load()
         XCTAssertTrue(list.supportsExtras)
@@ -117,13 +120,13 @@ final class CommunityDetailRankingR53Tests: XCTestCase {
     }
 
     @MainActor
-    func testServerWithoutExtrasDoesNotSupportSortOrLike() async {
+    func testServerWithoutLikeFieldsDoesNotSupportLike() async {
         let apiClient = MockAPIClient()
         apiClient.results["community/posts/p1/comments"] = .success(CommunityCommentFixtures.page(["c1"], nextCursor: nil))
         let list = CommunityCommentListViewModel(service: CommunityCommentService(apiClient: apiClient), postId: "p1")
         await list.load()
-        XCTAssertFalse(list.supportsExtras)
-        XCTAssertNil(apiClient.lastEndpoint?.queryItems.first(where: { $0.name == "sort" }))
+        // 既定の並びは最新(sort=latest)。
+        XCTAssertEqual(apiClient.lastEndpoint?.queryItems.first(where: { $0.name == "sort" })?.value, "latest")
         await list.toggleLike(commentId: "c1")
         XCTAssertEqual(apiClient.lastEndpoint?.method, .get)
     }

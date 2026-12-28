@@ -35,13 +35,28 @@ struct CommunityCommentService {
         let _: EmptyResponse = try await apiClient.send(Endpoint(path: "community/comments/\(commentId)", method: .delete))
     }
 
-    /// コメントにいいねを付ける(PUT。冪等)。応答の中身は使わない(楽観的な値のまま)。
-    func like(commentId: String) async throws {
-        let _: EmptyResponse = try await apiClient.send(Endpoint(path: "community/comments/\(commentId)/like", method: .put))
+    /// 返信の 1 ページ(古い順。`GET /community/comments/:id/replies`)。`sort` は受け付けない(422)。
+    /// 親が見えない(親や投稿が見えない・ブロックなど)ときは 404。
+    func fetchReplies(commentId: String, cursor: String? = nil, limit: Int? = nil) async throws -> CommunityCommentPage {
+        var queryItems: [URLQueryItem] = []
+        if let cursor {
+            queryItems.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        if let limit {
+            queryItems.append(URLQueryItem(name: "limit", value: String(limit)))
+        }
+        return try await apiClient.send(Endpoint(path: "community/comments/\(commentId)/replies", queryItems: queryItems))
+    }
+
+    /// コメントにいいねを付ける(PUT。冪等)。応答の { liked, like_count } を返す(サーバーが数えた値を使う)。
+    @discardableResult
+    func like(commentId: String) async throws -> CommunityCommentLikeResult {
+        try await apiClient.send(Endpoint(path: "community/comments/\(commentId)/like", method: .put))
     }
 
     /// コメントのいいねを外す(DELETE。冪等)。
-    func unlike(commentId: String) async throws {
-        let _: EmptyResponse = try await apiClient.send(Endpoint(path: "community/comments/\(commentId)/like", method: .delete))
+    @discardableResult
+    func unlike(commentId: String) async throws -> CommunityCommentLikeResult {
+        try await apiClient.send(Endpoint(path: "community/comments/\(commentId)/like", method: .delete))
     }
 }

@@ -419,7 +419,24 @@ final class ScreenPreviewRenderTests: XCTestCase {
         let post = CommunityPreviewFixtures.decode(CommunityPost.self, CommunityPreviewFixtures.postCPI)
         try renderFullScreen(name: "community-detail", settle: 4.0) {
             CommunityPostDetailView(apiClient: client, post: post, access: access)
-                .environment(\.communityFeatureFlags, CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true, followEnabled: true, recommendedEnabled: true))
+                .environment(\.communityFeatureFlags, CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true, followEnabled: true, recommendedEnabled: true, commentLikesEnabled: true))
+        }
+    }
+
+    /// 返信を開いた状態のコメント一覧(「返信 N件を表示」を押したあと)。
+    func testRenderCommunityCommentReplies() throws {
+        let client = CommunityPreviewFixtures.client()
+        let list = CommunityCommentListViewModel(service: CommunityCommentService(apiClient: client), postId: CommunityPreviewFixtures.postIdCPI)
+        Task {
+            await list.load()
+            await list.toggleReplies(parentId: "c0000000-0000-4000-8000-000000000201")
+        }
+        try renderFullScreen(name: "community-comment-replies", settle: 3.0) {
+            ScrollView {
+                CommunityCommentsSectionView(list: list, onReport: { _ in }, onBlock: { _ in }, onDelete: { _ in }, onReply: { _ in }, likesEnabled: true, totalCount: 50)
+                    .padding(.horizontal, CommunityMetrics.cardMargin)
+                    .padding(.top, 60)
+            }
         }
     }
 

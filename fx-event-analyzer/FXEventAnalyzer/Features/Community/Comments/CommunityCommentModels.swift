@@ -31,11 +31,14 @@ struct CommunityCommentAuthor: Decodable, Equatable {
     let id: String
     let handle: String?
     let displayName: String
+    /// ひとこと(作者の自己紹介。api-design 32.6。無ければ nil)。
+    var bio: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
         case handle
         case displayName = "display_name"
+        case bio
     }
 }
 
@@ -86,6 +89,17 @@ struct CommunityCommentPage: Decodable, Equatable {
     }
 }
 
+/// PUT / DELETE /community/comments/:id/like の応答: { liked, like_count }(サーバーが数えた値)。
+struct CommunityCommentLikeResult: Decodable, Equatable {
+    let liked: Bool
+    let likeCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case liked
+        case likeCount = "like_count"
+    }
+}
+
 /// POST /community/posts/:id/comments の body: { body }。backend は .strict() のため、他のキーは送らない。
 struct CommunityCommentCreateRequest: Encodable, Equatable {
     let body: String
@@ -98,7 +112,8 @@ struct CommunityCommentCreateRequest: Encodable, Equatable {
     }
 }
 
-/// コメント一覧の並び(`?sort=latest|popular`)。
+/// コメント一覧の並び(`?sort=latest|popular`)。sort を送らないと古い順(サーバーの従来の並び)。
+/// カーソルは並びごとに別物(並びを変えたらカーソルは捨てる)。
 enum CommunityCommentSort: String, CaseIterable, Equatable {
     case latest
     case popular

@@ -11,6 +11,9 @@ struct CommunityCommentRowView: View {
     var onBlock: (() -> Void)?
     /// コメントのいいね・返信(サーバーが項目を送らないときは nil のまま = ボタンを出さない)。
     var onToggleLike: (() -> Void)?
+    /// いいねのボタンを出すか(サーバーがいいねの項目を送り、フラグが ON のときだけ)。
+    var showsLike = false
+    /// 返信のボタン(最上位の公開中のコメントだけ。返信には返信できないので、返信の行では nil)。
     var onReply: (() -> Void)?
 
     var body: some View {
@@ -46,7 +49,7 @@ struct CommunityCommentRowView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    if display.supportsLike {
+                    if showsLike || onReply != nil {
                         actionLine
                             .padding(.top, CommunityMetrics.u(4))
                     }
@@ -68,6 +71,7 @@ struct CommunityCommentRowView: View {
     /// 👍 の件数(押すと切り替え)と「返信」(サーバーがいいねの項目を送るときだけ)。
     private var actionLine: some View {
         HStack(spacing: CommunityMetrics.u(34)) {
+            if showsLike {
             Button {
                 onToggleLike?()
             } label: {
@@ -86,15 +90,12 @@ struct CommunityCommentRowView: View {
             .accessibilityLabel(CommunityViewText.a11yLikeButton(liked: display.likedByMe))
             .accessibilityAddTraits(display.likedByMe ? .isSelected : [])
             .accessibilityIdentifier("community.comment.like.\(display.id)")
+            }
             if let onReply {
                 Button(action: onReply) {
                     HStack(spacing: CommunityMetrics.u(8)) {
                         CommunityFont.text(CommunityViewText.commentReply.text, px: 23)
                             .foregroundStyle(CommunityPalette.textCount)
-                        if let replies = display.replyCount, replies > 0 {
-                            CommunityFont.text("\(replies)", px: 21)
-                                .foregroundStyle(CommunityPalette.textSecondary)
-                        }
                     }
                     .frame(minHeight: CommunityMetrics.u(50))
                     .contentShape(Rectangle())
@@ -138,6 +139,8 @@ struct CommunityCommentsSectionView: View {
     var onDelete: (CommunityCommentItem) -> Void
     /// 「返信」を押したとき(nil なら返信は出さない)。
     var onReply: ((CommunityCommentItem) -> Void)?
+    /// コメントのいいね・人気順を出すか(`features.comment_likes_enabled`。既定 OFF = 古いサーバーでは何も出さない)。
+    var likesEnabled = false
     /// 投稿のコメント数(見出しの「コメント (48)」。分からなければ数は出さない)。
     var totalCount: Int?
 
@@ -152,11 +155,18 @@ struct CommunityCommentsSectionView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("community.comments.heading")
                 Spacer(minLength: 0)
-                if list.supportsExtras {
+                // 「最新」「人気」の切り替え。人気はいいねが ON のときだけなので、選べるものが 1 つしか無ければ出さない。
+                if list.supportsExtras && likesEnabled && !list.popularDisabled {
                     sortMenu
                 }
             }
             .padding(.horizontal, CommunityMetrics.u(15))
+            if let likeFailure = list.likeFailure {
+                CommunityFont.text(CommunityCommentText.message(for: likeFailure).text, px: 20)
+                    .foregroundStyle(CommunityPalette.hex(0xF25577))
+                    .padding(.horizontal, CommunityMetrics.u(15))
+                    .accessibilityIdentifier("community.comments.likeFailure")
+            }
             content
         }
         .accessibilityIdentifier("community.comments")
@@ -165,7 +175,7 @@ struct CommunityCommentsSectionView: View {
     /// 「最新のコメント ▼」(最新 / 人気)。サーバーが並びに対応しているときだけ。
     private var sortMenu: some View {
         Menu {
-            ForEach(CommunityCommentSort.allCases, id: \.self) { sort in
+            ForEach(CommunityCommentSort.allCases.filter { $0 != .popular || (likesEnabled && !list.popularDisabled) }, id: \.self) { sort in
                 Button {
                     Task { await list.select(sort: sort) }
                 } label: {
@@ -241,6 +251,7 @@ struct CommunityCommentsSectionView: View {
             LazyVStack(alignment: .leading, spacing: CommunityMetrics.u(30)) {
                 ForEach(items) { item in
                     row(item)
+                    repliesBlock(parent: item)
                 }
             }
             if list.hasMore {
@@ -258,16 +269,92 @@ struct CommunityCommentsSectionView: View {
 
     private func row(_ item: CommunityCommentItem) -> some View {
         let display = CommunityCommentDisplay.make(item: item)
-        let replyAction: (() -> Void)? = (display.supportsLike && onReply != nil) ? { onReply?(item) } : nil
+        let showsLike = likesEnabled && !list.likesDisabledByServer && display.supportsLike
+        // 返信できるのは公開中の最上位のコメントだけ(返信への返信は 422 PARENT_IS_REPLY)。
+        let canReply = onReply != nil && !display.isReply && item.state == .published
         return CommunityCommentRowView(
             display: display,
             isDeleting: list.deletingIds.contains(item.id),
             onDelete: display.isOwn && display.frame == nil ? { onDelete(item) } : nil,
             onReport: display.blockableAuthorId != nil ? { onReport(item) } : nil,
             onBlock: display.blockableAuthorId != nil ? { onBlock(item) } : nil,
-            onToggleLike: display.supportsLike ? { Task { await list.toggleLike(commentId: item.id) } } : nil,
-            onReply: replyAction
+            onToggleLike: showsLike ? { Task { await list.toggleLike(commentId: item.id) } } : nil,
+            showsLike: showsLike,
+            onReply: canReply ? { onReply?(item) } : nil
         )
+    }
+
+    /// 親のコメントの下の返信(「返信 N件を表示」→ 返信の行 → さらに表示 / 閉じる)。親の `reply_count` が 0 で、まだ何も開いていなければ何も出さない。
+    @ViewBuilder
+    private func repliesBlock(parent: CommunityCommentItem) -> some View {
+        let thread = list.threads[parent.id] ?? CommunityReplyThread()
+        let count = max(0, parent.replyCount ?? 0)
+        if thread.isExpanded {
+            VStack(alignment: .leading, spacing: CommunityMetrics.u(20)) {
+                ForEach(thread.items) { reply in
+                    row(reply)
+                }
+                if thread.isLoading {
+                    ProgressView()
+                        .tint(.white)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(CommunityViewText.a11yLoading.text)
+                        .accessibilityIdentifier("community.comment.replies.loading.\(parent.id)")
+                } else if thread.loadFailed {
+                    VStack(spacing: CommunityMetrics.u(10)) {
+                        CommunityFont.text(CommunityCommentText.repliesLoadFailed.text, px: 20)
+                            .foregroundStyle(CommunityPalette.hex(0xF25577))
+                        replyLinkButton(
+                            title: CommunityCommentText.retry.text,
+                            id: "community.comment.replies.retry.\(parent.id)"
+                        ) {
+                            Task {
+                                if thread.hasLoaded {
+                                    await list.loadMoreReplies(parentId: parent.id)
+                                } else {
+                                    await list.loadReplies(parentId: parent.id)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                } else if thread.hasMore {
+                    replyLinkButton(
+                        title: CommunityCommentText.loadMoreReplies.text,
+                        id: "community.comment.replies.more.\(parent.id)"
+                    ) {
+                        Task { await list.loadMoreReplies(parentId: parent.id) }
+                    }
+                }
+                replyLinkButton(
+                    title: CommunityCommentText.hideReplies.text,
+                    id: "community.comment.replies.hide.\(parent.id)"
+                ) {
+                    Task { await list.toggleReplies(parentId: parent.id) }
+                }
+            }
+            .accessibilityIdentifier("community.comment.replies.\(parent.id)")
+        } else if count > 0 {
+            replyLinkButton(
+                title: CommunityCommentText.showReplies(count: count),
+                id: "community.comment.replies.show.\(parent.id)"
+            ) {
+                Task { await list.toggleReplies(parentId: parent.id) }
+            }
+        }
+    }
+
+    private func replyLinkButton(title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            CommunityFont.text(title, px: 22)
+                .foregroundStyle(CommunityPalette.linkLight)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minHeight: CommunityMetrics.u(56))
+                .padding(.leading, CommunityMetrics.u(80))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     private var loadMoreButton: some View {

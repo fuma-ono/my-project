@@ -233,7 +233,11 @@ final class CommunityCommentFailureTests: XCTestCase {
             (.validationError, 422, "FILTER_DUPLICATE", .filterRejected),
             (.validationError, 422, "FILTER_NG_WORD", .filterRejected),
             (.validationError, 422, "FILTER_REJECTED", .filterRejected),
-            (.serviceUnavailable, 503, "FILTER_UNAVAILABLE", .filterUnavailable)
+            (.serviceUnavailable, 503, "FILTER_UNAVAILABLE", .filterUnavailable),
+            (.validationError, 422, "INVALID_PARENT_COMMENT", .invalidParent),
+            (.validationError, 422, "PARENT_IS_REPLY", .parentIsReply),
+            (.validationError, 422, "SORT_DISABLED", .sortDisabled),
+            (.forbidden, 403, "COMMENT_LIKES_DISABLED", .commentLikesDisabled)
         ]
         for (code, status, reason, expected) in cases {
             let wrapped = CommunityCommentFixtures.wrapped(code, status: status, reason: reason)
@@ -462,7 +466,7 @@ final class CommunityCommentListViewModelTests: XCTestCase {
         XCTAssertEqual(viewModel.state, .loaded([CommunityCommentFixtures.comment("a"), CommunityCommentFixtures.comment("b")]))
     }
 
-    func testAppendCreatedAddsToTheEndAndIgnoresDuplicates() async {
+    func testAppendCreatedAddsToTheTopOfTheLatestSortAndIgnoresDuplicates() async {
         let apiClient = MockAPIClient()
         apiClient.result = .success(CommunityCommentFixtures.page(["a"], nextCursor: nil))
         let viewModel = makeViewModel(apiClient)
@@ -472,7 +476,8 @@ final class CommunityCommentListViewModelTests: XCTestCase {
         viewModel.appendCreated(mine)
         viewModel.appendCreated(mine)
 
-        XCTAssertEqual(viewModel.state, .loaded([CommunityCommentFixtures.comment("a"), mine]))
+        // 既定の並びは「最新」(sort=latest)。自分のコメントは先頭に出る。
+        XCTAssertEqual(viewModel.state, .loaded([mine, CommunityCommentFixtures.comment("a")]))
     }
 
     func testAppendCreatedTurnsEmptyIntoLoadedButIsIgnoredWhileLoading() async {
@@ -732,7 +737,8 @@ final class CommunityCommentTextTests: XCTestCase {
         let failures: [CommunityCommentFailure] = [
             .notConfigured, .loginRequired, .accountRestricted, .notInvited, .termsNotAccepted, .forbidden,
             .writesPaused, .writeModeUnavailable, .notFound, .cooldown, .dailyLimit, .minuteLimit, .rateLimited,
-            .filterRejected, .filterUnavailable, .invalid, .conflict, .network, .server
+            .filterRejected, .filterUnavailable, .invalid, .invalidParent, .parentIsReply, .sortDisabled, .commentLikesDisabled,
+            .conflict, .network, .server
         ]
         for failure in failures {
             XCTAssertFalse(CommunityCommentText.message(for: failure).text.isEmpty)

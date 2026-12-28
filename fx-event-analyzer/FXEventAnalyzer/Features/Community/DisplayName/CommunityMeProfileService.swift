@@ -11,7 +11,12 @@ struct CommunityMeProfileService {
     }
 
     func updateDisplayName(_ displayName: String) async throws -> CommunityMeProfileResponse {
-        let body = try JSONEncoder().encode(CommunityMeProfileUpdate(displayName: displayName))
+        try await update(CommunityMeProfileUpdate(displayName: displayName))
+    }
+
+    /// 表示名・ひとことのうち、変えるものだけを送る(`bio` は空文字で削除)。
+    func update(_ update: CommunityMeProfileUpdate) async throws -> CommunityMeProfileResponse {
+        let body = try JSONEncoder().encode(update)
         return try await apiClient.send(Endpoint(path: "community/me", method: .put, body: body))
     }
 }

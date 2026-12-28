@@ -35,3 +35,24 @@ enum CommunityMeProfileValidation: Equatable {
         return false
     }
 }
+
+/// ひとこと(自己紹介)の入力チェック。backend の `bio` と同じ規則(api-design 32.6): 前後の空白を除き、80 文字(コードポイント)以内。
+/// 空は「ひとことなし」(保存すると削除)。NG ワード・URL などはサーバーが 422 で拒否する。
+enum CommunityMeProfileBioValidation: Equatable {
+    /// 保存できるひとこと(前後の空白を除いたもの。空文字もよい)。
+    case valid(String)
+    case tooLong(count: Int)
+
+    static let maxLength = 80
+
+    static func validate(_ raw: String) -> CommunityMeProfileBioValidation {
+        let bio = CommunityMeProfileValidation.trimmed(raw)
+        let length = CommunityMeProfileValidation.count(of: bio)
+        return length > maxLength ? .tooLong(count: length) : .valid(bio)
+    }
+
+    var isValid: Bool {
+        if case .valid = self { return true }
+        return false
+    }
+}

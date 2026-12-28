@@ -33,7 +33,7 @@ enum CommunityPreviewFixtures {
       "liked_by_me": false, "saved_by_me": false,
       "created_at": "\(iso(hoursFromNow: -2))", "edited_at": null,
       "attachments": [ { "thumbnail_url": "" } ],
-      "focus_price_band": { "low": "149.50", "high": "150.00" }
+      "focus_price_band": { "low": "149.5", "high": "150" }
     }
     """ }
 
@@ -129,6 +129,26 @@ enum CommunityPreviewFixtures {
     ], "next_cursor": null }
     """ }
 
+    /// 返信(古い順)。親は commentPage の 1 件目(reply_count 2)。
+    static var replyPage: String { """
+    { "items": [
+      {
+        "id": "c0000000-0000-4000-8000-000000000211", "post_id": "\(postIdCPI)", "state": "PUBLISHED",
+        "body": "発表直後は値が飛ぶので、私も少し待ちます。",
+        "author": { "id": "aaaaaaaa-0000-4000-8000-000000000518", "handle": null, "display_name": "ポンド太郎", "bio": "雇用統計が得意" },
+        "is_mine": false, "created_at": "\(iso(hoursFromNow: -0.8))",
+        "parent_comment_id": "c0000000-0000-4000-8000-000000000201", "like_count": 3, "liked_by_me": false
+      },
+      {
+        "id": "c0000000-0000-4000-8000-000000000212", "post_id": "\(postIdCPI)", "state": "PUBLISHED",
+        "body": "なるほど、参考になります。",
+        "author": { "id": "aaaaaaaa-0000-4000-8000-000000000233", "handle": null, "display_name": "ユキ" },
+        "is_mine": false, "created_at": "\(iso(hoursFromNow: -0.5))",
+        "parent_comment_id": "c0000000-0000-4000-8000-000000000201", "like_count": 0, "liked_by_me": false
+      }
+    ], "next_cursor": null }
+    """ }
+
     static let pairs = """
     { "items": [
       { "fx_pair_id": "20000000-0000-0000-0000-000000000001", "symbol": "USDJPY", "base_currency": "USD", "quote_currency": "JPY" },
@@ -163,6 +183,7 @@ enum CommunityPreviewFixtures {
         client.script(.get, "community/filters/events", value: decode(CommunityEventFilterResponse.self, filterEvents))
         client.script(.get, "community/posts/\(postIdCPI)", value: decode(CommunityPost.self, postCPI))
         client.script(.get, "community/posts/\(postIdCPI)/comments", value: decode(CommunityCommentPage.self, commentPage))
+        client.script(.get, "community/comments/c0000000-0000-4000-8000-000000000201/replies", value: decode(CommunityCommentPage.self, replyPage))
         return client
     }
 
