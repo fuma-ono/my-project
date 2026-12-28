@@ -27,7 +27,7 @@ struct PriceBandRootView: View {
 
     static let innerWidth: CGFloat = 198
     /// 分析ハブの中身は高さ 398(上余白 8、4 区分 約 43、間隔 7)。1 画面に収めるためチャートは低くする。
-    static let chartHeight: CGFloat = 108
+    static let chartHeight: CGFloat = 120
 
     @StateObject private var viewModel: PriceBandViewModel
     @ObservedObject private var wake = ServerWakeStatus.shared
@@ -88,10 +88,11 @@ struct PriceBandRootView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if !isSample { realBanner }
+            timeframeChips
             HStack(spacing: 4) {
                 pairHeader
                 Spacer(minLength: 0)
-                timeframeChips
+                releaseTimeLabel
             }
             .frame(width: Self.innerWidth, alignment: .leading)
             content
@@ -163,6 +164,11 @@ struct PriceBandRootView: View {
                 }
             } label: {
                 HStack(spacing: 5) {
+                    // ホーム(HomeView.pairRow)と同じ丸い国旗 2 つ(間隔 2)。
+                    HStack(spacing: 2) {
+                        CountryFlagView(currencyCode: String(PriceBandMath.normalizedSymbol(symbol).prefix(3)), diameter: 13)
+                        CountryFlagView(currencyCode: String(PriceBandMath.normalizedSymbol(symbol).suffix(3)), diameter: 13)
+                    }
                     NotoText.text(FXPairSymbol.displayName(symbol), size: 11.5).foregroundStyle(.white)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
@@ -173,13 +179,35 @@ struct PriceBandRootView: View {
         }
     }
 
+    /// 発表時刻(最新の発表。表示タイムゾーンの設定どおり。無ければ出さない)。
+    @ViewBuilder
+    private var releaseTimeLabel: some View {
+        if let text = releaseTimeText {
+            HStack(spacing: 3) {
+                Image(systemName: "clock").font(.system(size: 7)).foregroundStyle(V5P.cyan)
+                NotoText.text(PriceBandText.releaseTimeLabel, size: 6.5).foregroundStyle(SettingsCardStyle.subtitleColor)
+                NotoText.text(text, size: 7.5).foregroundStyle(.white)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("priceBandReleaseTime")
+        }
+    }
+
+    private var releaseTimeText: String? {
+        guard let release = (viewModel.context?.events ?? []).map({ $0.releaseAt }).max() else { return nil }
+        let prefs = AppPreferences.shared
+        return "\(prefs.shortDateString(release)) \(prefs.timeString(release)) (\(PriceBandText.timeZoneAbbreviation(prefs.timeZone)))"
+    }
+
     private var timeframeChips: some View {
         HStack(spacing: 3) {
             ForEach(viewModel.timeframeOptions, id: \.self) { timeframe in
                 let selected = timeframe == viewModel.selectedTimeframe
                 NotoText.text(timeframe.label, size: 7.5)
                     .foregroundStyle(selected ? Color.white : SettingsCardStyle.subtitleColor)
-                    .frame(width: 40)
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 3)
                     .background(
                         RoundedRectangle(cornerRadius: 7)
@@ -198,6 +226,7 @@ struct PriceBandRootView: View {
                     .accessibilityIdentifier("priceBandTimeframe_\(timeframe.rawValue)")
             }
         }
+        .frame(width: Self.innerWidth)
     }
 
     // MARK: - 中身
@@ -259,13 +288,13 @@ struct PriceBandRootView: View {
                 height: Self.chartHeight
             )
             legendRow
+            overviewCard(summary, currentPrice: current)
             if let reaction = viewModel.context?.eventReactions.first {
                 reactionCard(reaction)
             }
-            distanceCard(summary)
             basisCard(selectedLevel(in: levels) ?? summary.nearest)
+            historyCard()
             editCard()
-            pointCard(summary: summary, currentPrice: current)
         }
     }
 
@@ -343,32 +372,55 @@ struct PriceBandRootView: View {
         .accessibilityIdentifier(id)
     }
 
-    private func distanceCard(_ summary: PriceBandSummary) -> some View {
-        card(PriceBandText.distanceTitle, id: "priceBandDistance") {
-            HStack(spacing: 6) {
-                distanceCell(
+    /// 価格帯の概要(抵抗帯まで・支持帯まで・現在価格の 3 列)。
+    private func overviewCard(_ summary: PriceBandSummary, currentPrice: Double) -> some View {
+        card(PriceBandText.overviewTitle, id: "priceBandDistance") {
+            HStack(alignment: .top, spacing: 4) {
+                overviewCell(
                     label: PriceBandText.resistanceDistanceLabel, color: V5P.red, pips: summary.resistancePips,
+                    price: summary.resistance.map { PriceBandText.nearEdgePrice(level: $0, currentPrice: currentPrice) },
                     id: "priceBandDistanceResistance"
                 )
-                distanceCell(
+                overviewCell(
                     label: PriceBandText.supportDistanceLabel, color: V5P.green, pips: summary.supportPips,
+                    price: summary.support.map { PriceBandText.nearEdgePrice(level: $0, currentPrice: currentPrice) },
                     id: "priceBandDistanceSupport"
                 )
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 3) {
+                        Circle().fill(V5P.blue).frame(width: 5, height: 5)
+                        NotoText.text(PriceBandText.currentPriceLabel, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
+                    }
+                    NotoText.text(priceText(currentPrice), size: 11).foregroundStyle(.white)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("priceBandOverviewCurrent")
             }
         }
     }
 
-    private func distanceCell(label: String, color: Color, pips: Double?, id: String) -> some View {
+    private func overviewCell(label: String, color: Color, pips: Double?, price: Double?, id: String) -> some View {
         let valueText: String = pips.map { PriceBandMath.formatPips($0) } ?? "—"
-        return HStack(spacing: 3) {
-            Circle().fill(color).frame(width: 5, height: 5)
-            NotoText.text(label, size: 7.5).foregroundStyle(.white)
-            NotoText.text(valueText, size: 9).foregroundStyle(color)
-            NotoText.text("pips", size: 7.5).foregroundStyle(SettingsCardStyle.subtitleColor)
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 3) {
+                Circle().fill(color).frame(width: 5, height: 5)
+                NotoText.text(label, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
+            }
+            HStack(spacing: 2) {
+                NotoText.text(valueText, size: 11).foregroundStyle(color)
+                NotoText.text("pips", size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
+            }
+            if let price {
+                NotoText.text("(\(priceText(price)))", size: 7).foregroundStyle(.white)
+            }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier(id)
     }
 
@@ -418,48 +470,63 @@ struct PriceBandRootView: View {
             let name = level.isUser ? PriceBandText.userBandName : PriceBandText.kindName(level.kind)
             return "\(PriceBandText.basisTitle)・\(name)"
         }()
-        return card(title, id: "priceBandBasis") {
-            ForEach(lines, id: \.self) { line in
-                HStack(alignment: .top, spacing: 4) {
-                    Circle().fill(V5P.blue).frame(width: 4, height: 4).padding(.top, 3.5)
-                    NotoText.text(line, size: 7.5)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                    Spacer(minLength: 0)
-                }
-            }
-            NotoText.text(PriceBandText.estimateLimitNote, size: 6)
-                .foregroundStyle(SettingsCardStyle.subtitleColor)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("priceBandEstimateLimit")
-        }
-    }
-
-    private func pointCard(summary: PriceBandSummary, currentPrice: Double) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            // 2026-12-22 オーナー指示: 「ポイント」の見出しの下に本文(152.30〜…)を置く。
-            HStack(alignment: .center, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
                 Image(systemName: "lightbulb.fill")
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(V5P.yellow)
-                NotoText.text(PriceBandText.pointTitle, size: 8).foregroundStyle(V5P.yellow)
+                NotoText.text(title, size: 8).foregroundStyle(.white)
             }
-            NotoText.text(
-                PriceBandText.pointText(summary: summary, currentPrice: currentPrice, symbol: symbol), size: 7.5
-            )
-            .foregroundStyle(.white)
-            .lineLimit(3)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("priceBandPointText")
-            // 2026-12-22 オーナー指示: 「これは過去の値動きの傾向であり…」の注記は画面に出さない(文言 PriceBandText.disclaimer は残す)。
+            // 左の青い線は本文の高さに合わせる(overlay なので高さが広がらない)。
+            VStack(alignment: .leading, spacing: 2) {
+                    ForEach(lines, id: \.self) { line in
+                        NotoText.text(line, size: 7.5)
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    NotoText.text(PriceBandText.estimateLimitNote, size: 6)
+                        .foregroundStyle(SettingsCardStyle.subtitleColor)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("priceBandEstimateLimit")
+            }
+            .padding(.leading, 6)
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 1).fill(V5P.blue).frame(width: 2)
+            }
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
         .frame(width: Self.innerWidth, alignment: .leading)
         .background(innerCardBackground)
-        .accessibilityIdentifier("priceBandPoint")
+        .accessibilityIdentifier("priceBandBasis")
+    }
+
+    /// 過去の反応履歴(サーバーが返したときだけ。日付・アイコン・「支持帯付近で反発 (+42 pips)」)。
+    @ViewBuilder
+    private func historyCard() -> some View {
+        let items = (viewModel.context?.reactionHistory ?? []).filter { $0.kind != nil }.prefix(3)
+        if !items.isEmpty {
+            card(PriceBandText.historyTitle, id: "priceBandHistory") {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    if let text = PriceBandText.historyText(item) {
+                        let bounce = item.kind == .supportBounce
+                        HStack(spacing: 4) {
+                            NotoText.text(AppPreferences.shared.dateString(item.date), size: 7)
+                                .foregroundStyle(SettingsCardStyle.subtitleColor)
+                                .frame(width: 44, alignment: .leading)
+                            Image(systemName: bounce ? "checkmark.circle.fill" : "arrow.down.right.circle.fill")
+                                .font(.system(size: 8))
+                                .foregroundStyle(bounce ? V5P.green : V5P.red)
+                            NotoText.text(text, size: 7.5).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8)
+                            Spacer(minLength: 0)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - 価格帯の編集

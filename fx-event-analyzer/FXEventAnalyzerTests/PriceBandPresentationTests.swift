@@ -298,4 +298,26 @@ final class PriceBandPresentationTests: XCTestCase {
         XCTAssertEqual(geo.y(105), 60, accuracy: 0.001)
         XCTAssertEqual(geo.y(500), 10, accuracy: 0.001)
     }
+
+    func testNearEdgePrice() {
+        let res = level(.resistance, 152.70, 152.80)
+        let sup = level(.support, 152.30, 152.40)
+        let at = level(.atPrice, 152.50, 152.60)
+        XCTAssertEqual(PriceBandText.nearEdgePrice(level: res, currentPrice: 152.52), 152.70, accuracy: 0.0001)
+        XCTAssertEqual(PriceBandText.nearEdgePrice(level: sup, currentPrice: 152.52), 152.40, accuracy: 0.0001)
+        XCTAssertEqual(PriceBandText.nearEdgePrice(level: at, currentPrice: 152.52), 152.52, accuracy: 0.0001)
+    }
+
+    func testTimeAxisLabelsAndZoneAbbreviation() throws {
+        let tokyo = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let base = Date(timeIntervalSince1970: 946_857_600) // 2000-01-03 00:00 UTC = 09:00 JST
+        let times = (0..<10).map { base.addingTimeInterval(Double($0) * 900) }
+        let labels = PriceBandChartView.timeAxisLabels(times: times, intraday: true, timeZone: tokyo)
+        XCTAssertEqual(labels.count, 4)
+        XCTAssertEqual(labels.first?.text, "09:00")
+        XCTAssertEqual(labels.last?.index, 9)
+        XCTAssertEqual(PriceBandChartView.timeAxisLabels(times: times, intraday: false, timeZone: tokyo).first?.text, "1/3")
+        XCTAssertTrue(PriceBandChartView.timeAxisLabels(times: [base], intraday: true, timeZone: tokyo).isEmpty)
+        XCTAssertEqual(PriceBandText.timeZoneAbbreviation(tokyo), "JST")
+    }
 }

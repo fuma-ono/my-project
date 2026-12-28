@@ -86,6 +86,35 @@ struct PriceBandEventReaction: Decodable, Equatable {
     var hasAnyValue: Bool { prePrice != nil || postHigh != nil || postLow != nil }
 }
 
+/// 過去の反応履歴 1 件(支持帯付近で反発・抵抗帯付近で反落)。サーバーが `reaction_history` を返したときだけ表示する
+/// (2026-12 時点でバックエンドは未対応。additive な任意項目)。
+struct PriceBandReactionHistoryItem: Decodable, Equatable {
+    enum Kind: String, Equatable {
+        case supportBounce = "SUPPORT_BOUNCE"
+        case resistanceReject = "RESISTANCE_REJECT"
+    }
+
+    let date: Date
+    /// 知らない種類は nil(表示しない)。
+    let kind: Kind?
+    let pips: Double
+
+    enum CodingKeys: String, CodingKey { case date, kind, pips }
+
+    init(date: Date, kind: Kind?, pips: Double) {
+        self.date = date
+        self.kind = kind
+        self.pips = pips
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = try c.decode(Date.self, forKey: .date)
+        kind = (try c.decodeIfPresent(String.self, forKey: .kind)).flatMap { Kind(rawValue: $0) }
+        pips = try c.decode(Double.self, forKey: .pips)
+    }
+}
+
 /// 1 回分の取得に付く補足(出どころ・時点・欠けている理由)。価格帯・足の数値は持たない。
 struct PriceBandContext: Equatable {
     let asOf: Date?
@@ -96,6 +125,8 @@ struct PriceBandContext: Equatable {
     let lastBarTime: Date?
     /// 発表前後の値動き(新しい発表が先頭)。
     var eventReactions: [PriceBandEventReaction] = []
+    /// 過去の反応履歴(任意。無ければ空で、カードを出さない)。
+    var reactionHistory: [PriceBandReactionHistoryItem] = []
 
     /// 欠けている理由コード → 利用者向けの 1 行。知らないコードは出さない(コードのまま見せない)。
     static func message(forMissingReason code: String) -> String? {
@@ -137,6 +168,7 @@ struct PriceBandsData: Decodable, Equatable {
     let candles: [TechnicalCandle]
     let events: [PriceBandsEvent]?
     let eventReactions: [PriceBandEventReaction]?
+    let reactionHistory: [PriceBandReactionHistoryItem]?
     let bands: [PriceBandsBand]?
     let meta: PriceBandsMeta?
 
@@ -148,6 +180,7 @@ struct PriceBandsData: Decodable, Equatable {
         case candles
         case events
         case eventReactions = "event_reactions"
+        case reactionHistory = "reaction_history"
         case bands
         case meta
     }
@@ -261,7 +294,8 @@ extension PriceBandsResponse {
                 PriceBandEventMark(eventId: $0.eventId, releaseAt: $0.releaseAt, importance: $0.importance, name: $0.name)
             },
             lastBarTime: data.meta?.lastBarT,
-            eventReactions: data.eventReactions ?? []
+            eventReactions: data.eventReactions ?? [],
+            reactionHistory: (data.reactionHistory ?? []).filter { $0.kind != nil }
         )
     }
 }
