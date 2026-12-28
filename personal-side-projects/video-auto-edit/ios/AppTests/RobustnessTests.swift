@@ -25,7 +25,7 @@ final class RobustnessTests: XCTestCase {
     // MARK: - 道具
 
     @MainActor
-    func waitFor(timeout: Double = 30, _ what: String = "", _ cond: () -> Bool) async throws {
+    func waitFor(timeout: Double = 30, _ what: String = "", _ cond: @escaping () -> Bool) async throws {
         let t0 = Date()
         while !cond() {
             if Date().timeIntervalSince(t0) > timeout {
