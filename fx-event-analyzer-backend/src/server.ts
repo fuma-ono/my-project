@@ -3,6 +3,7 @@ import { buildApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createSupabaseClient } from './db/supabaseClient.js';
 import { startInProcessSchedulerSafely, type InProcessScheduler } from './ingestion/inProcessScheduler.js';
+import { startSettlementScheduler, type SettlementScheduler } from './services/communitySettlementScheduler.js';
 import { createDataQualityReader } from './repositories/dataQualityRepository.js';
 import { createPolicyRateStore } from './repositories/policyRatesRepository.js';
 import { createIngestionLogReader, createIngestionRepository } from './repositories/ingestionRepository.js';
@@ -12,6 +13,7 @@ const supabase = createSupabaseClient(env);
 const app = buildApp({ env, supabase });
 
 let scheduler: InProcessScheduler | null = null;
+let settlementScheduler: SettlementScheduler | null = null;
 
 async function start(): Promise<void> {
   try {
@@ -37,6 +39,28 @@ async function start(): Promise<void> {
       }),
       app.log,
     );
+    // 予想の答え合わせ(COMMUNITY_SETTLEMENT_SCHEDULER_ENABLED=true かつ DEV のデータベースのときだけ。既定 off)。失敗しても API は止めない。
+    try {
+      settlementScheduler = startSettlementScheduler({
+        env: {
+          ...process.env,
+          SUPABASE_URL: env.SUPABASE_URL,
+          SUPABASE_SERVICE_ROLE_KEY: env.SUPABASE_SERVICE_ROLE_KEY,
+        },
+        supabase,
+        switches: {
+          predictionsEnabled: env.COMMUNITY_PREDICTIONS_ENABLED,
+          gradingEnabled: env.COMMUNITY_GRADING_ENABLED,
+          priceFeaturesEnabled: env.PRICE_FEATURES_ENABLED,
+        },
+        logger: app.log,
+      });
+    } catch (error) {
+      app.log.error(
+        { event: 'community_settlement_start_failed', error: String(error) },
+        'settlement scheduler not started',
+      );
+    }
   } catch (error) {
     app.log.error(error);
     process.exit(1);
@@ -47,6 +71,7 @@ async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'Shutting down');
   try {
     scheduler?.stop();
+    settlementScheduler?.stop();
     await app.close();
     process.exit(0);
   } catch (error) {

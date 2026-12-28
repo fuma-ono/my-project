@@ -123,11 +123,11 @@ final class CommunityHeaderLogicTests: XCTestCase {
     func testMyMenuRowsHideWithdrawalByDefault() {
         XCTAssertEqual(
             CommunityMyMenuRow.rows(flags: .default),
-            [.savedPosts, .blockedUsers, .displayName]
+            [.savedPosts, .ranking, .history, .blockedUsers, .displayName]
         )
         XCTAssertEqual(
             CommunityMyMenuRow.rows(flags: CommunityFeatureFlags(showsWithdrawalEntry: true)),
-            [.savedPosts, .blockedUsers, .displayName, .withdrawal]
+            [.savedPosts, .ranking, .history, .blockedUsers, .displayName, .withdrawal]
         )
     }
 

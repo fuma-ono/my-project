@@ -24,6 +24,7 @@ import { registerCommunityPostRoutes } from './communityPosts.js';
 import { registerCommunityAccessRoutes } from './communityAccess.js';
 import { registerCommunityNoticeRoutes } from './communityNotices.js';
 import { registerCommunityPollRoutes } from './communityPolls.js';
+import { registerCommunityRankingRoutes } from './communityRankings.js';
 import { registerCommunityFilterRoutes } from './communityFilters.js';
 import { registerCommunityModerationRoutes } from './communityModeration.js';
 
@@ -60,6 +61,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   await app.register(registerCommunityPostRoutes);
   await app.register(registerCommunityNoticeRoutes);
   await app.register(registerCommunityPollRoutes);
+  await app.register(registerCommunityRankingRoutes);
   await app.register(registerCommunityFilterRoutes);
   // WRITE-GUARD COMPOSITION POINT. The hooks run in registration order, so the order of these two lines is the contract:
   // the kill switch (B5, registered by registerCommunityModerationRoutes) FIRST, the beta allow-list (B10b, registered by

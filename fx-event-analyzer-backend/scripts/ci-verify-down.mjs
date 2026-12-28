@@ -87,7 +87,7 @@ const ST = String.raw`with n as (
 )
 select 1 as no, 'community 表の数(20 名のうち存在)' as item,
        (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname in (select name from n))::text as actual
-union all select 2, 'public の表の総数(community 外の後続の表 policy_rates は数えない)', (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname <> 'policy_rates')::text
+union all select 2, 'public の表の総数(community 外の後続の表 policy_rates・prediction_gradings は数えない)', (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in ('policy_rates', 'prediction_gradings'))::text
 union all select 3, 'RLS 有効の community 表', (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relrowsecurity and c.relname in (select name from n))::text
 union all select 4, 'community 表の policy 数', (select count(*) from pg_policies where schemaname = 'public' and tablename in (select name from n))::text
 union all select 5, 'community_ の関数の数', (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'community\_%')::text
@@ -124,17 +124,17 @@ const SNAP = String.raw`with n as (
 select 'tables+columns' as part, count(*) as n,
        md5(coalesce(string_agg(c.relname || '.' || a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':' || a.attnotnull::text, ',' order by c.relname, a.attnum), '')) as fp
   from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
-  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in (select name from n)
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in (select name from n) and c.relname <> 'prediction_gradings'
 union all
 select 'constraints', count(*),
        md5(coalesce(string_agg(c.relname || '.' || k.conname || ':' || pg_get_constraintdef(k.oid), ',' order by c.relname, k.conname), ''))
   from pg_constraint k join pg_class c on c.oid = k.conrelid
-  where c.relnamespace = 'public'::regnamespace and c.relname not in (select name from n)
+  where c.relnamespace = 'public'::regnamespace and c.relname not in (select name from n) and c.relname <> 'prediction_gradings'
 union all
 select 'triggers', count(*),
        md5(coalesce(string_agg(c.relname || '.' || t.tgname, ',' order by c.relname, t.tgname), ''))
   from pg_trigger t join pg_class c on c.oid = t.tgrelid
-  where not t.tgisinternal and c.relnamespace = 'public'::regnamespace and c.relname not in (select name from n)
+  where not t.tgisinternal and c.relnamespace = 'public'::regnamespace and c.relname not in (select name from n) and c.relname <> 'prediction_gradings'
 union all
 select 'functions (non-community)', count(*),
        md5(coalesce(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid::regprocedure::text), ''))
