@@ -17,14 +17,14 @@ struct CommunityFollowButton: View {
         } label: {
             CommunityFont.text(
                 following ? CommunityFollowText.following.text : CommunityFollowText.follow.text,
-                px: outlined ? 26 : 20
+                px: outlined ? 24 : 20
             )
-            .foregroundStyle(outlined ? (following ? CommunityPalette.linkLight : CommunityPalette.accent)
+            .foregroundStyle(outlined ? CommunityPalette.hex(0x7FE6FF)
                                       : (following ? (cyanOutline ? CommunityPalette.accent : CommunityPalette.linkLight) : Color.white))
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, CommunityMetrics.u(outlined ? 22 : 18))
-            .frame(minHeight: CommunityMetrics.u(outlined ? 52 : 46))
+            .padding(.horizontal, CommunityMetrics.u(outlined ? 21 : 18))
+            .frame(minHeight: CommunityMetrics.u(outlined ? 51 : 46))
             .background(background(following: following))
             .contentShape(Capsule())
         }
@@ -38,11 +38,9 @@ struct CommunityFollowButton: View {
     @ViewBuilder private func background(following: Bool) -> some View {
         if outlined {
             Capsule()
-                .fill(CommunityPalette.hex(0x001E46, opacity: 0.55))
-                .overlay(Capsule().stroke(
-                    following ? CommunityPalette.outlineBorder : CommunityPalette.accent.opacity(0.85),
-                    lineWidth: CommunityMetrics.u(2.5)))
-                .shadow(color: CommunityPalette.accent.opacity(following ? 0 : 0.35), radius: 2)
+                .fill(CommunityPalette.hex(0x012A5F, opacity: 0.5))
+                .overlay(Capsule().stroke(CommunityPalette.hex(0x129BFF), lineWidth: CommunityMetrics.u(2.5)))
+                .shadow(color: CommunityPalette.hex(0x129BFF).opacity(following ? 0 : 0.4), radius: CommunityMetrics.u(6))
         } else if following {
             Capsule()
                 .fill(CommunityPalette.outlineFill)

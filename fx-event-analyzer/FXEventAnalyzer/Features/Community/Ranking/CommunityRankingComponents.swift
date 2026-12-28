@@ -36,13 +36,13 @@ struct CommunityRankingMedal {
     let glow: Color
 
     static let gold = CommunityRankingMedal(
-        top: CommunityPalette.hex(0xFFD86B), bottom: CommunityPalette.hex(0xC98F1E), glow: CommunityPalette.hex(0xFFC94D)
+        top: CommunityPalette.hex(0xFFE27A), bottom: CommunityPalette.hex(0xE4A21A), glow: CommunityPalette.hex(0xFFC94D)
     )
     static let silver = CommunityRankingMedal(
-        top: CommunityPalette.hex(0xE8F0FA), bottom: CommunityPalette.hex(0x8D9DB3), glow: CommunityPalette.hex(0xB8CCE6)
+        top: CommunityPalette.hex(0xEAF1FF), bottom: CommunityPalette.hex(0x9DB2D6), glow: CommunityPalette.hex(0xB8CCE6)
     )
     static let bronze = CommunityRankingMedal(
-        top: CommunityPalette.hex(0xF0B27A), bottom: CommunityPalette.hex(0x9C5A2B), glow: CommunityPalette.hex(0xD98A4E)
+        top: CommunityPalette.hex(0xFFB584), bottom: CommunityPalette.hex(0xD8663A), glow: CommunityPalette.hex(0xD98A4E)
     )
 
     /// 4 位以降は nil(数字だけ)。
@@ -56,36 +56,96 @@ struct CommunityRankingMedal {
     }
 }
 
-/// 順位の表示。1〜3 位は王冠つきの月桂冠の金・銀・銅メダル、4 位以降は白い数字だけ。
+/// 月桂冠の枝 1 本(葉を弧に沿って並べる)。座標は 90x100(見本のピクセル)の枠。右の枝。左は左右反転して使う。
+struct CommunityLaurelBranch: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 90
+        let sy = rect.height / 100
+        var path = Path()
+        let center = CGPoint(x: 45, y: 60)
+        let rx: CGFloat = 35
+        let ry: CGFloat = 31
+        let count = 9
+        // 下(φ=168°)から上(φ=22°)へ。φ は真上から時計回りの角度。
+        for index in 0..<count {
+            let fraction = CGFloat(index) / CGFloat(count - 1)
+            let phi = (168 - 146 * fraction) * .pi / 180
+            let px = center.x + rx * sin(phi)
+            let py = center.y - ry * cos(phi)
+            // 進行方向(下から上へ)の接線。
+            let tx = -rx * cos(phi)
+            let ty = -ry * sin(phi)
+            let tangent = atan2(ty, tx)
+            let size = 15 - 3 * (1 - fraction)
+            for side in [-1.0, 1.0] {
+                let spread = CGFloat(side) * 0.62
+                let angle = tangent + spread
+                let nx = -sin(tangent) * CGFloat(side) * 4
+                let ny = cos(tangent) * CGFloat(side) * 4
+                let leafCenter = CGPoint(x: px + nx + cos(angle) * size * 0.45, y: py + ny + sin(angle) * size * 0.45)
+                var leaf = Path(ellipseIn: CGRect(x: -size / 2, y: -size * 0.24, width: size, height: size * 0.48))
+                leaf = leaf.applying(CGAffineTransform(rotationAngle: angle))
+                leaf = leaf.applying(CGAffineTransform(translationX: leafCenter.x, y: leafCenter.y))
+                path.addPath(leaf.applying(CGAffineTransform(scaleX: sx, y: sy)))
+            }
+        }
+        return path
+    }
+}
+
+/// 王冠(見本のとおり 3 つの山)。28x22 の枠。
+struct CommunityCrownShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: h * 0.92))
+        path.addLine(to: CGPoint(x: w * 0.04, y: h * 0.22))
+        path.addLine(to: CGPoint(x: w * 0.28, y: h * 0.52))
+        path.addLine(to: CGPoint(x: w * 0.5, y: 0))
+        path.addLine(to: CGPoint(x: w * 0.72, y: h * 0.52))
+        path.addLine(to: CGPoint(x: w * 0.96, y: h * 0.22))
+        path.addLine(to: CGPoint(x: w, y: h * 0.92))
+        path.closeSubpath()
+        path.addRoundedRect(in: CGRect(x: 0, y: h * 0.84, width: w, height: h * 0.16), cornerSize: CGSize(width: 1, height: 1))
+        return path
+    }
+}
+
+/// 順位の表示。1〜3 位は王冠つきの月桂冠メダル(自前で描画)、4 位以降は白い大きな数字だけ。
+/// 見本(852px 幅)の寸法: メダルは幅 90・高さ 98(王冠の上端〜月桂冠の下端)、数字の中心は枠の上から 53。
 struct CommunityRankBadge: View {
     let rank: Int
 
     var body: some View {
+        let u = CommunityMetrics.u
         Group {
             if let medal = CommunityRankingMedal.medal(for: rank) {
                 let gradient = LinearGradient(colors: [medal.top, medal.bottom], startPoint: .top, endPoint: .bottom)
-                ZStack {
-                    HStack(spacing: CommunityMetrics.u(14)) {
-                        Image(systemName: "laurel.leading").resizable().scaledToFit()
-                        Image(systemName: "laurel.trailing").resizable().scaledToFit()
-                    }
-                    .foregroundStyle(gradient)
-                    .frame(width: CommunityMetrics.u(120), height: CommunityMetrics.u(84))
-                    .offset(y: CommunityMetrics.u(8))
-                    NotoText.text("\(rank)", size: CommunityMetrics.u(58))
+                ZStack(alignment: .topLeading) {
+                    CommunityLaurelBranch()
+                        .fill(gradient)
+                        .frame(width: u(90), height: u(100))
+                    CommunityLaurelBranch()
+                        .fill(gradient)
+                        .frame(width: u(90), height: u(100))
+                        .scaleEffect(x: -1, y: 1)
+                    CommunityCrownShape()
+                        .fill(gradient)
+                        .frame(width: u(28), height: u(22))
+                        .offset(x: u(31), y: 0)
+                    NotoText.text("\(rank)", size: u(56))
                         .foregroundStyle(gradient)
-                        .offset(y: CommunityMetrics.u(6))
-                    Image(systemName: "crown.fill")
-                        .font(.system(size: CommunityMetrics.u(26)))
-                        .foregroundStyle(gradient)
-                        .offset(y: CommunityMetrics.u(-40))
+                        .frame(width: u(90), height: u(60))
+                        .offset(y: u(23))
                 }
-                .shadow(color: medal.glow.opacity(0.55), radius: 2.5)
-                .frame(width: CommunityMetrics.u(110), height: CommunityMetrics.u(110))
+                .shadow(color: medal.glow.opacity(0.45), radius: 2)
+                .frame(width: u(90), height: u(100), alignment: .topLeading)
             } else {
-                NotoText.text("\(rank)", size: CommunityMetrics.u(52))
+                NotoText.text("\(rank)", size: u(54))
                     .foregroundStyle(Color.white)
-                    .frame(width: CommunityMetrics.u(110), height: CommunityMetrics.u(110))
+                    .frame(width: u(90), height: u(60))
+                    .offset(y: u(23))
+                    .frame(width: u(90), height: u(100), alignment: .topLeading)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -94,54 +154,69 @@ struct CommunityRankBadge: View {
     }
 }
 
-/// ランキングの行の背景(角丸・紺のグラデーション・水色の枠と光。1〜3 位は光が強い)。
+/// ランキングの行の背景。見本の計測値: 角丸 30、枠 1.7(1〜3 位は明るい青、4 位以降は少し暗い)、
+/// 内側は上 (1,42,95) から下 (1,29,68) の紺、枠の内側に幅 15 ほどの青い光、外側に弱い青い光。
 struct CommunityRankingCardBackground: View {
     let rank: Int
 
     var body: some View {
+        let u = CommunityMetrics.u
+        let radius = u(30)
         let top = rank <= 3
-        let glow = CommunityPalette.accent
-        RoundedRectangle(cornerRadius: CommunityMetrics.u(34), style: .continuous)
-            .fill(CommunityPalette.postCardGradient)
+        let border = top ? CommunityPalette.hex(0x0A7FE8) : CommunityPalette.hex(0x0A62B8)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape
+            .fill(LinearGradient(
+                colors: [CommunityPalette.hex(0x012A5F), CommunityPalette.hex(0x011D44)],
+                startPoint: .top, endPoint: .bottom))
             .overlay(
-                RoundedRectangle(cornerRadius: CommunityMetrics.u(34), style: .continuous)
-                    .stroke(glow.opacity(top ? (rank == 1 ? 0.95 : 0.75) : 0.5), lineWidth: top ? 1 : 0.8)
+                shape
+                    .stroke(border.opacity(top ? 0.55 : 0.4), lineWidth: u(22))
+                    .blur(radius: u(8))
+                    .clipShape(shape)
             )
-            .shadow(color: glow.opacity(top ? (rank == 1 ? 0.6 : 0.4) : 0.22), radius: top ? 5 : 3)
+            .overlay(shape.stroke(border, lineWidth: u(1.8)))
+            .shadow(color: CommunityPalette.hex(0x0A7FE8).opacity(top ? 0.5 : 0.28), radius: u(14))
     }
 }
 
-/// 人気・継続投稿・分析精度の切り替え(3 つ。選択中は水色〜青の光るカプセル、他は枠だけ)。
+/// 人気・継続投稿・分析精度の切り替え。見本の計測値(852px 幅): 左端 35、幅 255 / 242 / 255、間隔 16 / 15、高さ 71、文字 28.5。
 struct CommunityRankingTypePills: View {
     let selected: CommunityRankingType
     let onSelect: (CommunityRankingType) -> Void
 
+    private func width(_ type: CommunityRankingType) -> CGFloat {
+        CommunityMetrics.u(type == .streak ? 242 : 255)
+    }
+
     var body: some View {
-        HStack(spacing: CommunityMetrics.u(16)) {
+        let u = CommunityMetrics.u
+        HStack(spacing: u(15.5)) {
             ForEach(CommunityRankingType.allCases, id: \.self) { type in
                 let isSelected = type == selected
                 Button {
                     onSelect(type)
                 } label: {
-                    NotoText.text(CommunityRankingText.typeTitle(type).text, size: CommunityMetrics.u(32))
-                        .foregroundStyle(isSelected ? Color.white : CommunityPalette.textSecondary)
+                    NotoText.text(CommunityRankingText.typeTitle(type).text, size: u(28.5))
+                        .foregroundStyle(isSelected ? Color.white : CommunityPalette.hex(0xC7DBF5))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: CommunityMetrics.u(70))
+                        .frame(width: width(type), height: u(71))
                         .background(
                             Capsule().fill(
                                 isSelected
                                     ? AnyShapeStyle(LinearGradient(
-                                        colors: [CommunityPalette.accent.opacity(0.9), CommunityPalette.pillSelectedBottom],
+                                        colors: [CommunityPalette.hex(0x12A6FF), CommunityPalette.hex(0x0988FD)],
                                         startPoint: .top, endPoint: .bottom))
-                                    : AnyShapeStyle(CommunityPalette.pillFill)
+                                    : AnyShapeStyle(CommunityPalette.hex(0x012A5F, opacity: 0.8))
                             )
                         )
                         .overlay(
-                            Capsule().stroke(isSelected ? CommunityPalette.accent : CommunityPalette.outlineBorder, lineWidth: 0.8)
+                            Capsule().stroke(
+                                isSelected ? CommunityPalette.hex(0x2DB8FF) : CommunityPalette.hex(0x0A5CB4),
+                                lineWidth: u(2))
                         )
-                        .shadow(color: isSelected ? CommunityPalette.accent.opacity(0.7) : .clear, radius: 4)
+                        .shadow(color: isSelected ? CommunityPalette.hex(0x12A6FF).opacity(0.75) : .clear, radius: u(10))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -149,7 +224,6 @@ struct CommunityRankingTypePills: View {
                 .accessibilityIdentifier("community.ranking.type.\(type.rawValue)")
             }
         }
-        .frame(width: CommunityMetrics.u(782))
     }
 }
 

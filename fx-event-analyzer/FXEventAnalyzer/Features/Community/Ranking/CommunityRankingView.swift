@@ -33,11 +33,12 @@ struct CommunityRankingView: View {
     var body: some View {
         V5Viewport {
             V5Header(title: CommunityRankingText.rankingTitle.text, back: true, onBack: { dismiss() })
-            VStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 0) {
                 CommunityRankingTypePills(selected: viewModel.selected) { type in
                     Task { await viewModel.select(type) }
                 }
-                .padding(.top, 6)
+                .padding(.leading, CommunityMetrics.u(35))
+                .padding(.top, 2)
                 content
             }
             .frame(width: V5P.W, height: 398, alignment: .top)
@@ -86,20 +87,21 @@ struct CommunityRankingView: View {
             )
         case .ready, .unknown:
             ScrollView(showsIndicators: false) {
-                VStack(spacing: CommunityMetrics.u(24)) {
+                VStack(alignment: .leading, spacing: CommunityMetrics.u(24)) {
                     if response.followerData == "PREPARING" && viewModel.selected == .popularity {
-                        HStack(spacing: 4) {
+                        HStack(spacing: CommunityMetrics.u(11)) {
                             Image(systemName: "trophy.fill")
-                                .font(.system(size: CommunityMetrics.u(30)))
+                                .font(.system(size: CommunityMetrics.u(27)))
                                 .foregroundStyle(CommunityRankingMedal.gold.top)
                                 .accessibilityHidden(true)
-                            NotoText.text(CommunityRankingText.followerPreparing.text, size: CommunityMetrics.u(25))
-                                .minimumScaleFactor(0.85)
-                                .foregroundStyle(CommunityPalette.textSecondary)
+                            NotoText.text(CommunityRankingText.followerPreparing.text, size: CommunityMetrics.u(24.5))
+                                .foregroundStyle(CommunityPalette.hex(0xE2F1FF))
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.5)
                         }
-                        .frame(width: CommunityMetrics.u(782), alignment: .leading)
-                        .padding(.bottom, CommunityMetrics.u(2))
+                        .frame(width: CommunityMetrics.u(770), height: CommunityMetrics.u(34), alignment: .leading)
+                        .padding(.leading, CommunityMetrics.u(47))
+                        .padding(.vertical, CommunityMetrics.u(5))
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("community.ranking.followerPreparing")
                     }
@@ -107,8 +109,9 @@ struct CommunityRankingView: View {
                         row(item)
                     }
                 }
+                .padding(.leading, CommunityMetrics.u(20))
                 .padding(.vertical, 4)
-                .frame(width: V5P.W)
+                .frame(width: V5P.W, alignment: .leading)
             }
             .accessibilityIdentifier("community.ranking.list")
         }
@@ -132,60 +135,66 @@ struct CommunityRankingView: View {
                     tabSelection: $tabSelection
                 )
             } label: {
-                HStack(alignment: .center, spacing: 0) {
+                ZStack(alignment: .topLeading) {
+                    Color.clear
                     CommunityRankBadge(rank: item.rank)
-                        .frame(width: u(130))
+                        .padding(.leading, u(15))
+                        .padding(.top, u(32))
                     CommunityAvatar(
                         initial: CommunityPostCardDisplay.initial(of: item.author.displayName),
                         name: item.author.displayName,
                         diameterPx: 108
                     )
-                    VStack(alignment: .leading, spacing: u(8)) {
+                    .padding(.leading, u(130))
+                    .padding(.top, u(24))
+                    VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: u(10)) {
-                            NotoText.text(item.author.displayName, size: u(32))
+                            NotoText.text(item.author.displayName, size: u(29))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                             if item.rank == 1 {
                                 Image(systemName: "crown.fill")
                                     .font(.system(size: u(22)))
-                                    .foregroundStyle(CommunityRankingMedal.gold.top)
-                                    .padding(u(8))
-                                    .background(Circle().fill(CommunityRankingMedal.gold.glow.opacity(0.25)))
+                                    .foregroundStyle(CommunityPalette.hex(0xFBD14A))
+                                    .frame(width: u(42), height: u(42))
+                                    .background(Circle().fill(CommunityPalette.hex(0x3C4038)))
                                     .accessibilityHidden(true)
                             }
                             if item.isMe {
-                                NotoText.text(CommunityRankingText.me.text, size: u(24))
+                                NotoText.text(CommunityRankingText.me.text, size: u(22))
                                     .foregroundStyle(V5P.cyan)
                             }
                         }
-                        .padding(.trailing, follow == nil ? 0 : u(150))
-                        NotoText.text(metricText(item), size: u(25))
-                            .foregroundStyle(CommunityPalette.accent)
+                        .frame(width: u(follow == nil ? 540 : 385), height: u(48), alignment: .leading)
+                        .padding(.top, u(26))
+                        NotoText.text(metricText(item), size: u(22.5))
+                            .foregroundStyle(CommunityPalette.hex(0x5CD8FF))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
+                            .frame(height: u(44), alignment: .leading)
                         if let bio = item.author.bio, !bio.isEmpty {
-                            NotoText.text(String(bio.prefix(80)), size: u(23))
-                                .foregroundStyle(CommunityPalette.textBody)
+                            NotoText.text(String(bio.prefix(80)), size: u(20.6))
+                                .foregroundStyle(CommunityPalette.hex(0xD8EAFA))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
+                                .frame(width: u(460), alignment: .leading)
+                                .padding(.top, u(7))
                                 .accessibilityIdentifier("community.ranking.bio.\(item.author.id)")
                         }
                     }
-                    .padding(.leading, u(22))
-                    .padding(.trailing, u(24))
-                    Spacer(minLength: 0)
+                    .padding(.leading, u(260))
+                    .padding(.bottom, u(26))
                 }
-                .padding(.leading, u(16))
-                .padding(.vertical, u(24))
-                .frame(minHeight: u(190))
+                .frame(width: u(812), alignment: .topLeading)
+                .frame(minHeight: u(156), alignment: .topLeading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("community.ranking.row.\(item.author.id)")
             if let follow {
                 CommunityFollowButton(viewModel: follow, authorName: item.author.displayName, outlined: true)
-                    .padding(.top, u(26))
+                    .padding(.top, u(27))
                     .padding(.trailing, u(24))
             }
         }
