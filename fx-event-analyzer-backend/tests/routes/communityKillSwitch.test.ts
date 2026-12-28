@@ -201,6 +201,7 @@ describe('K-1 open: everything works', () => {
         withdrawal_entry_enabled: false,
         follow_enabled: true,
         recommended_enabled: true,
+        comment_likes_enabled: true,
       },
     });
   });
@@ -273,6 +274,7 @@ describe('GET /community/me/access', () => {
         withdrawal_entry_enabled: false,
         follow_enabled: true,
         recommended_enabled: true,
+        comment_likes_enabled: true,
       },
     });
   });

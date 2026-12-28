@@ -193,6 +193,7 @@ describe('follow fields on post items', () => {
       id: OTHER_AUTHOR_ID,
       handle: null,
       display_name: 'ユーザー0002',
+      bio: null,
       follower_count: 3,
       following_count: 1,
       followed_by_me: true,

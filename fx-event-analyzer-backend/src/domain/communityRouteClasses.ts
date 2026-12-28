@@ -54,6 +54,16 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
   'DELETE /community/posts/:id/like': { class: 'NOT_STOPPED', reason: 'Idempotent; creates no new content.' },
   'PUT /community/posts/:id/save': { class: 'NOT_STOPPED', reason: 'Idempotent; creates no new content.' },
   'DELETE /community/posts/:id/save': { class: 'NOT_STOPPED', reason: 'Idempotent; creates no new content.' },
+  'PUT /community/comments/:id/like': {
+    class: 'NOT_STOPPED',
+    reason:
+      'Idempotent like on a comment; creates no new content (same class as the post likes). Switched off by COMMUNITY_COMMENT_LIKES_ENABLED (403).',
+  },
+  'DELETE /community/comments/:id/like': {
+    class: 'NOT_STOPPED',
+    reason:
+      'Idempotent unlike; creates no new content. Switched off together with the like (COMMUNITY_COMMENT_LIKES_ENABLED, 403).',
+  },
   'PUT /community/follows/:author_id': {
     class: 'NOT_STOPPED',
     reason:

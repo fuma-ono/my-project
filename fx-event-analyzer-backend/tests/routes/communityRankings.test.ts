@@ -194,6 +194,28 @@ describe('GET /community/rankings', () => {
     expect(rank.listPopularityCandidates).not.toHaveBeenCalled();
   });
 
+  it('every ranking row carries the author bio (null when the author has none); the profile reads it from the author row', async () => {
+    rank.listPopularityCandidates.mockResolvedValue([
+      { ...a(COMMUNITY_AUTHOR_ID, '自分'), post_count: 2, like_total: 7 },
+      { ...a(OTHER_AUTHOR_ID, '他人'), post_count: 1, like_total: 3 },
+    ]);
+    posts.getAuthorBios.mockResolvedValue(new Map([[COMMUNITY_AUTHOR_ID, '雇用統計が得意']]));
+    const body = (await get('/community/rankings?type=popularity')).json();
+    expect(body.items[0].author).toEqual({
+      id: COMMUNITY_AUTHOR_ID,
+      handle: null,
+      display_name: '自分',
+      bio: '雇用統計が得意',
+    });
+    expect(body.items[1].author.bio).toBeNull();
+    expect(posts.getAuthorBios).toHaveBeenCalledWith(expect.anything(), [COMMUNITY_AUTHOR_ID, OTHER_AUTHOR_ID]);
+
+    rank.listActiveWeeks.mockResolvedValue([]);
+    posts.getAuthorBios.mockClear();
+    expect((await get('/community/rankings?type=streak')).statusCode).toBe(200);
+    expect(posts.getAuthorBios).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects unknown query values with 422', async () => {
     expect((await get('/community/rankings?type=nope')).statusCode).toBe(422);
     expect((await get('/community/rankings?limit=500')).statusCode).toBe(422);

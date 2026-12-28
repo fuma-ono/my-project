@@ -177,6 +177,6 @@ describe('GET /community/me/saves', () => {
     m.getViewerPostFlags.mockResolvedValue({ likedPostIds: new Set([POST_ID]), savedPostIds: new Set([POST_ID]) });
     const response = await call('GET', '/community/me/saves');
     expect(response.json().items[0]).toMatchObject({ liked_by_me: true, saved_by_me: true, attachments: [] });
-    expect(JSON.stringify(response.json())).not.toMatch(/price|pips|chart/i);
+    expect(JSON.stringify(response.json()).replace(/"focus_price_band":null/g, '')).not.toMatch(/price|pips|chart/i);
   });
 });

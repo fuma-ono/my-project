@@ -92,6 +92,8 @@ const envSchema = z.object({
   // フォロー・おすすめ(config/communityFeatures.ts)。どちらも既定 ON で、'false' のときだけ OFF。サーバー側でも強制する(フォロー 403 / 該当フィード 422)。
   COMMUNITY_FOLLOW_ENABLED: z.string().optional().transform(parseCommunityDefaultOnFlag),
   COMMUNITY_RECOMMENDED_ENABLED: z.string().optional().transform(parseCommunityDefaultOnFlag),
+  // コメントのいいね(既定 ON、'false' で OFF)。OFF = いいね API は 403 COMMENT_LIKES_DISABLED・人気順は 422・コメントに like_count / liked_by_me を含めない。
+  COMMUNITY_COMMENT_LIKES_ENABLED: z.string().optional().transform(parseCommunityDefaultOnFlag),
   // コミュニティの招待制ベータ(許可リスト = 方式 c。投稿・コメントの書き込みだけを許可リストの利用者に限る)。'true' のときだけ有効、既定 false(config/communityAccess.ts)。
   COMMUNITY_BETA_ALLOWLIST_ENABLED: z.string().optional().transform(parseCommunityBetaAllowlistEnabled),
   // 『みんなの分析』運営用の API(/admin/community/*)の秘密。未設定または 32 文字未満のときは admin は無効(常に 401)。

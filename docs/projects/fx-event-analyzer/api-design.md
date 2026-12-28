@@ -1,4 +1,4 @@
-# FX Event Analyzer: API詳細設計書 v1.58
+# FX Event Analyzer: API詳細設計書 v1.59
 
 **出典**: HQより2026-09-16共有(v1.0、本文)。同日、APIレビュー(Claude Code実施)でのAランク8件・Bランク7件の指摘に対するHQ方針確定を受けv1.1を作成。続けて同日、残課題6件(B-1/B-6/B-7/A-1/B-5/A-6/timezone)への最終回答を受け、v1.2として更新した。
 
@@ -7,6 +7,7 @@
 ## 変更履歴
 
 - **v1.0**: HQ作成・共有(本書のベース)
+- **v1.59**(2026-12-31、オーナー指示「投稿詳細の新デザイン」。`claude/fx-be-r54`。migration 20261231000001): 『みんなの分析』の投稿詳細用に、(a)コメントへのいいね(`PUT/DELETE /community/comments/{id}/like`、コメントに `like_count` / `liked_by_me`)、(b)返信 1 階層(`parent_comment_id`、`reply_count`、`GET /community/comments/{id}/replies`)、(c)コメントの並び替え(`?sort=latest|popular`)、(d)投稿の「注目価格帯」(`focus_price_band: {low, high} | null`)、(e)作者の自己紹介(`bio`、`PUT /community/me` に追加)を追加(新しい 32.6 節)。応答は追加のみ(既存のキーは変えない)。フラグ `COMMUNITY_COMMENT_LIKES_ENABLED`(既定 ON)。
 - **v1.58**(2026-12-28、オーナー指示「みんなの分析 仕様 4・6・7 を実装」。`claude/fx-rank-r52`。migration 20261230000001): 『みんなの分析』にランキング・アプリの分析との比較・予想の答え合わせを追加(新しい 44 章)。`GET /community/rankings` / `GET /community/authors/{id}/profile` / `GET /community/posts/{id}/comparison` / `GET /community/me/history`(すべて GET。応答は追加のみ。既存の応答は変更なし)。フラグは 3 つ(`COMMUNITY_RANKINGS_ENABLED` 既定 ON、`COMMUNITY_COMPARISON_ENABLED` 既定 ON、`COMMUNITY_GRADING_ENABLED` 既定 OFF)。答え合わせの精算ジョブは既定で動かない。
 - **v1.57**(2026-11-27、HQ指示「値動き分析の価格点の権利ゲート」。`claude/fx-reaction-analysis-price-gate`。**DB 変更なし・新しいエラーコードなし**): `GET /events/{event_id}/reaction-analysis` の応答のうち、**絶対的な価格水準(価格情報そのもの)= 各窓の `close_price` と `reference.pre_release_price`** を、台帳(`twelvedata_free_internal`)が **`externalDisplay` を `confirmed`(証跡 URL と確認日つき)で確認済みのときだけ**返す。未確認・否認・証跡なし・確認日なしのときは **キーごと省略**(null は返さない。1・5 分の参考窓を含む全窓。`reference` は `pre_release_bar_closed_at` だけになる)。pips・高値/安値の pips・range・比率・ラベル・evidence・過去比較などの分析結果は変わらず返す。**このルートの権利ゲートは変えない**(`commercialUse` + `derivedDisplay` + `storage`。`externalDisplay` が未確認でも 200 で分析結果を返し、`externalDisplay` だけでは開かない)。価格点の有無を端末が知るため `meta` に **`price_points_included`**(bool)を追加(項目の追加だけ。`no usable pair` の 200 でも付く)。判定は静的な台帳だけで、環境変数・クエリ・ヘッダでは切り替えられない(迂回フラグなし)。台帳の既定(全項目 `unconfirmed`)は 403 のまま(DB を読まない)。テクニカル分析・strategy-analysis・planLimits・他機能の必要権利は変更なし。
 - **v1.56**(2026-11-27、HQ指示「① イベント値動き分析 API」。`claude/fx-event-reaction-analysis` で追加。**フラグ OFF が既定・権利ゲートあり・DB 変更なし(migration なし)**): 新設 **`GET /events/{event_id}/reaction-analysis?fx_pair_id=<uuid>`**(`fx_pair_id` 省略時は strategy-analysis と同じ既定ペア。他のクエリ項目は無視)。発表後の 1 分足の終値の動きを、窓ごとに **記述的に** 分類して返す(価格の予測・売買の助言ではない)。読み取り時に fx_prices の 1 分足と event_price_reactions から計算し、ラベルは保存しない。**処理の順**(上で打ち切り): 認証(Bearer)→ `PRICE_FEATURES_ENABLED` が false なら 404 `NOT_FOUND`(DB を読まない)→ データ権利台帳が feature `eventReactionAnalysis` を確認済みでなければ 403 `DATA_RIGHTS_UNCONFIRMED`(`error.missing` に `sourceId:right` の一覧。静的な台帳で DB を読まない。技術チャート API と同じコード・同じ形。迂回フラグなし)→ `VIEW_BASIC_EVENT`(無ければ 403 `FEATURE_NOT_ENTITLED`)→ `VIEW_ADVANCED_STATS` が無ければ 200 `{available:false, required_entitlement:'VIEW_ADVANCED_STATS'}`(他のキーは null / 空。価格・イベントのテーブルは読まない)→ 入力検証(422 `VALIDATION_ERROR`)→ 404 `EVENT_NOT_FOUND` → 404 `FX_PAIR_NOT_FOUND`(使えるペアが 1 つも無い指標は 200 で `fx_pair:null`・`windows:[]`)。新しいエラーコードは追加しない。**応答**(`data` ラッパーなし。strategy-analysis と同じ): `event_id` / `available` / `required_entitlement` / `event` / `fx_pair` / `selectable_pairs` / `market_event`(同時発表の束ね。`label_shared`)/ `meta`(`param_set_id`='rx-v1'、`param_set_status`='PROVISIONAL'、`params_hash`、`params`、`classifier_version`、`data_source`、`bars_as_of`、`computed_at`、`time_basis`、`rights_ledger`、`history_limits`)/ `dst_mismatch_caution` / `reference`(P0)/ `baseline`(σ。`pre_window_overlaps`)/ `initial`(最初の 2 分)/ `windows`(minutes=1,5,15,30,60 の固定順 5 要素)/ `history`(過去比較。15・30・60 分窓だけ)。**窓**: `data_status`('AVAILABLE'|'UNAVAILABLE'|'DATA_PENDING')と `pips` / `close_price` / `high_pips` / `low_pips` / `range_pips`(= high_pips − low_pips)は既存の event_price_reactions と同じ値。`classification_status`('CLASSIFIED'|'UNDETERMINED'|'REFERENCE_ONLY'|'PENDING')、`label`('CONTINUATION'|'PULLBACK'|'FULL_RETRACE'|'REVERSAL'|'UNDETERMINED'|null)、`reason`、`evidence`(`initial_z` / `peak_offset_pips` / `worst_pullback_pips` / `worst_pullback_ratio` / `final_offset_pips` / `final_retracement_ratio` / `final_offset_in_noise_units` / `borderline`。CLASSIFIED のときだけ)、`overlap`(`has_overlap` と、窓 (T, T+n] に重なる他の予定・要人発言の一覧)。1 分窓は `REFERENCE_ONLY`/`WINDOW_TOO_SHORT`、5 分窓は `REFERENCE_ONLY`/`WINDOW_EXCLUDED_BY_PARAMS`(値は返す・label は null)。まだ閉じていない窓(終了 + 確定待ちの 2 分)は `PENDING`(label null)。UNDETERMINED の `reason`: `RELEASE_TIME_NOT_EXACT` / `NO_PRICE_DATA` / `MISSING_BARS` / `BASELINE_UNAVAILABLE` / `NO_INITIAL_MOVE` / `SMALL_INITIAL`。欠けた 1 分足は補間・推測しない(その窓だけ `MISSING_BARS`)。**頂点・谷の時刻は応答に含めない**。**過去比較**(`history.windows[]`): 同じ指標・同じペア・同じ窓の、この発表より前の RELEASED・EXACT の発表を新しい順に最大 10 件(1 分足が無いものも `NO_PRICE_DATA` の標本として数える)。判定できた標本が 3 件以上のときだけ `status:'OK'` で `shares` と `dominant_label`(同数なら null)を返し、3 件未満は `INSUFFICIENT_SAMPLE`(0 件は `NO_HISTORY`)で割合・最多ラベルは null。`sample_count` / `min_required` / `max_samples` / `determined_count` / `undetermined_count` / `undetermined_by_reason` / `overlap_count` / `class_counts` / `samples[]` は常に返す。件数の上限は planLimits の `history_events_max` を使わない(1.0 の FREE は null=上限なし、PRO は 20 で、プランで分析が変わり計算量が無制限になるため。strategy-analysis の固定 5 / 3 と同じ考え方で、分析パラメータの 10 / 3)。**時刻**: 保存・応答の時刻は UTC。基準変動 σ の「同じ時刻帯」は America/New_York の時計(夏時間は IANA で処理)。米国と欧州/英国で夏時間の切替日がずれる期間(2026: 03-08〜03-29、10-25〜11-01。from 含む・to 含まない)の発表には `dst_mismatch_caution:{active:true, reason:'US_EU_DST_TRANSITION_DATES_DIFFER', from_date, to_date}`(事実のフラグ。ラベルは返す。豪州・NZ は未対応)。**パラメータ**: レジストリのパラメータセット rx-v1(暫定: 窓 1/5/15/30/60、分類窓 15/30/60、w0=2、k_small=2.0、k_pb=2.0、r_push=0.5、r_full=0.85、ρ=1.0、φ=0.25、直近 3 本の中央値、欠け足の許容 0。実イベント 13 件・独立 3 件相当で統計的に検証できていない)。既存のセットは書き換えず、変更は新しい id(再分類レポート `scripts/reclass-report.ts` で遷移を確認してから採用)。**データ権利台帳**: 権利を **生データ**(`storage`・`redistribution`)と **分析結果**(`commercialUse`・`derivedDisplay`=派生値の商用の外部表示・提供)に分けて記録し、台帳の項目に `providerName` / `termsUrl` / 各権利の `confirmedAt` / `evidenceUrl` を持つ。`eventReactionAnalysis` が必要とするのは `commercialUse` + `derivedDisplay` + `storage`(確認日・提供元名・規約 URL の記録も必要)。生データの再配布(`redistribution`)は必須にしない。生の足(candles)を返す技術チャート(`chartHistory`)だけが `redistribution` を追加で必要とする。`twelvedata_free_internal` はすべて未確認のまま(どの環境でも 403)。**`GET /entitlements`**: トップレベルに任意の **`event_reaction_analysis_enabled`**(既定 false。`PRICE_FEATURES_ENABLED` が true で台帳が確認済みのときだけ true。`technical_analysis_enabled` と同じ作り。VIEW_ADVANCED_STATS の有無とは別)を追加(項目の追加だけ)。**既存 API は変更なし**(`GET /events/{id}/strategy-analysis` は応答のバイト一致をスナップショットテストで固定)。画面設計者向けの応答の定義は fx-dev-records の `reaction_analysis_api_schema_for_designers.txt`。
@@ -2283,6 +2284,99 @@ score      = engagement * 0.5 ^ (age_hours / 24)        # 半減期 24 時間
 ## 機能フラグ(`GET /community/me/access` の `features`)
 
 `follow_enabled`(`COMMUNITY_FOLLOW_ENABLED`)・`recommended_enabled`(`COMMUNITY_RECOMMENDED_ENABLED`)。どちらも既定 ON で、文字列 `false` のときだけ OFF。サーバーでも強制する(上記の 403 / 422)。アプリはこの値でボタンと選択肢を出し分ける。
+
+---
+
+# 32.6 みんなの分析: コメントのいいね・返信・並び替え・注目価格帯・自己紹介(2026-12-31)
+
+オーナーの新しい投稿詳細デザイン用。実装は `src/routes/communityComments.ts`、`src/routes/communityPosts.ts`、`src/domain/communityPosts.ts`、migration `20261231000001_community_comment_likes_replies.sql`。応答は追加のみ(既存のキーは変えない)。アプリは新しいキーを省略可能として読む。
+
+## コメントの形
+
+投稿のコメント一覧・返信一覧・作成の応答は同じ形。
+
+```json
+{
+  "id": "c1…", "post_id": "p1…", "state": "PUBLISHED", "body": "同意です",
+  "author": { "id": "a1…", "handle": null, "display_name": "ユーザーB", "bio": "雇用統計が得意" },
+  "is_mine": false,
+  "created_at": "2026-12-02T02:00:00Z",
+  "parent_comment_id": null,
+  "reply_count": 2,
+  "like_count": 5,
+  "liked_by_me": true
+}
+```
+
+- `parent_comment_id`: 最上位のコメントは `null`、返信は親(最上位のコメント)の id。
+- `reply_count`: **最上位のコメントだけ**(返信には付かない)。閲覧者から見える返信の数(他人の保留・ブロックした作者の返信は数えない。運営が非表示にしたもの・本人が削除したものは枠(frame)として一覧に出るので数える)。
+- `like_count` / `liked_by_me`: `COMMUNITY_COMMENT_LIKES_ENABLED` が ON のときだけ(OFF では両方とも出ない)。
+- 枠(frame。`MODERATED` / `UNDER_REVIEW` / `DELETED_BY_AUTHOR`)は従来どおり `{ id, state, created_at }` だけ。返信の枠には `parent_comment_id`、返信のある最上位の枠には `reply_count`(1 以上のとき)が付く。いいねのキーは付かない。親が削除・非表示でも返信は `GET /community/comments/{id}/replies` で辿れる。
+- 作成(201 / 保留 202)の応答も同じ形(`reply_count: 0` は最上位の作成のとき、`like_count: 0` / `liked_by_me: false`)。
+
+## 返信(1 階層)の形
+
+- **投稿のコメント一覧 `GET /community/posts/{id}/comments` は最上位のコメントだけ**を返す(返信は含まない)。各コメントの `reply_count` で返信の有無が分かる。
+- **返信は `GET /community/comments/{id}/replies?cursor=&limit=`**(`{id}` = 親の最上位コメント)。古い順。応答は `{ items: [コメント], next_cursor }`(`limit` 既定 10・最大 20、`sort` は受け付けない=422)。返信の `parent_comment_id` は `{id}`。ブロックした作者・他人の保留の返信は含めない。親が見えない(親や投稿が見えない・親の作者をブロックした・他人の保留)ときは 404。
+- **返信の作成**は `POST /community/posts/{id}/comments` に `parent_comment_id`(uuid)を付ける。親は「同じ投稿の公開中の最上位のコメント」。`community_insert_comment` をそのまま使うので、レート制限・`comment_count`(返信も 1 件に数える)・内容フィルタ・保留・キルスイッチ(`comment.create`)は通常のコメントと同じ。
+  - 親が無い・親の作者をブロックした・親の作者にブロックされた: `404`(ブロックは知らせない)。
+  - 別の投稿の親・公開中でない親: `422 VALIDATION_ERROR`、`error.reason = INVALID_PARENT_COMMENT`。親が返信: `422`、`error.reason = PARENT_IS_REPLY`。`parent_comment_id` が uuid でない: `422`。
+- 返信の作成と親の記録は 1 つの SQL 関数(`comment_insert_reply`)の中で行う(途中で最上位のコメントとして見えることはない)。
+
+## コメントの並び替え `GET /community/posts/{id}/comments?sort=`
+
+| `sort` | 並び |
+|---|---|
+| (なし) | 古い順(従来どおり。カーソルも従来のもの) |
+| `latest` | 新しい順(`created_at` 降順 → `id` 降順) |
+| `popular` | `like_count` 降順 → 新しい順 |
+
+- `limit`(既定 10・最大 20)と `cursor` は従来どおり。**カーソルは並び替えごとに別物**で、返ってきた `sort` でだけ有効。別の `sort`(または `sort` なし)で使う・壊れたカーソル・未知の `sort`(`oldest` を含む)は `422`。
+- `sort=popular` は `COMMUNITY_COMMENT_LIKES_ENABLED=false` のとき `422`(`reason = SORT_DISABLED`)。`latest` と指定なしは影響を受けない。
+
+## コメントのいいね
+
+| メソッド / パス | 内容 |
+|---|---|
+| `PUT /api/v1/community/comments/{id}/like` | いいねする。冪等。`200 { liked: true, like_count }` |
+| `DELETE /api/v1/community/comments/{id}/like` | 解除する。冪等。コメントがある限り常に可能。`200 { liked: false, like_count }` |
+
+- 投稿のいいねと同じ扱い: JWT 必須・規約への同意と作者行は不要(いいねは利用者に属する)・許可リスト(ベータ)の対象外・キルスイッチの対象外(`communityRouteClasses.ts` で `NOT_STOPPED`)。投稿のいいねと同じく、このルート専用のレート制限はない(全体の API レート制限だけ)。
+- PUT の 404: コメントが無い・公開中でない(保留・非表示・削除など)・投稿が見えない・コメントの作者または投稿の作者をブロックした・コメントの作者にブロックされた。DELETE の 404 はコメントが存在しないときだけ。
+- `COMMUNITY_COMMENT_LIKES_ENABLED=false`(既定 ON): PUT / DELETE とも `403 FORBIDDEN`(`reason = COMMENT_LIKES_DISABLED`)。コメントから `like_count` / `liked_by_me` が消え、`sort=popular` は 422。`GET /community/me/access` の `features.comment_likes_enabled` で分かる。
+- 退会の削除(`community_erase_user`)はコメントのいいねの行を消さない(行は `profiles` の CASCADE で、アカウント削除のときに消える)。
+
+## 注目価格帯 `focus_price_band`
+
+投稿(一覧・詳細・保存一覧・作成・編集の応答)に任意の `focus_price_band` が付く。**値は利用者が入力した価格帯で、市場データではない**(チャート・価格の取得とは無関係)。
+
+```json
+"focus_price_band": { "low": "149.5", "high": "150.25" }
+```
+帯がない投稿は `"focus_price_band": null`。
+
+- 入力(`POST /community/posts` と `PATCH /community/posts/{id}`): `{ "low": "149.500", "high": "150.25" }`。**10 進数の文字列**(数字と小数点だけ。整数部 9 桁以内・**小数 5 桁まで**。指数表記・負数・数値型は 422)。`low < high`。返すときは末尾の 0 を除いた形(`"149.500"` → `"149.5"`、`"150.0"` → `"150"`)。
+- 通貨ペアが要る(`fx_pair_id` なしの帯は 422)。ペアごとの妥当な範囲: シンボルが `JPY` で終わるペアは 1〜1000、それ以外は 0.0001〜100000。範囲外は `422`(`reason = FOCUS_BAND_OUT_OF_RANGE`)、順序・形の不正は `422`(`FOCUS_BAND_INVALID`)、編集で投稿にペアがない場合は `FOCUS_BAND_REQUIRES_PAIR`。
+- 作成: `POST /community/posts` の本文に `focus_price_band` を付ける(省略・`null` は帯なし)。投稿と帯は 1 つの SQL 関数(`post_insert_with_focus_band`)で同時に作る。予想つきの投稿にも付けられる。
+- 編集: `PATCH /community/posts/{id}` に `focus_price_band: {low, high}`(設定・変更)または `null`(削除)。**タイトル・本文の編集と同じ規則**(自分の投稿・公開中か保留・作成から 15 分以内・予想つきは発表前まで。他人の投稿 404、期限切れ 403 `EDIT_WINDOW_EXPIRED`、編集不可 403 `POST_NOT_EDITABLE`)。帯だけの編集も `edited_at` を更新する。`title` / `body` / `focus_price_band` のどれも無い本文は 422。帯の以前の値の履歴(`post_revisions`)は残さない。
+- 保存先: 別テーブル `post_focus_bands`(`post_id` 主キー、`low` / `high` は `numeric(14,5)`、CHECK `low > 0` と `low < high`)。投稿の削除(退会の全削除)で CASCADE。
+
+## 作者の自己紹介 `bio`
+
+- 作者オブジェクト(投稿・コメントの `author`、ランキングの行の `author`、作者プロフィールの `author`)と `GET /community/me` / `PUT /community/me` の応答に `bio`(文字列 または `null`)が付く。`community_authors.bio`(既存の列。DB の CHECK は 160 文字以下)を使い、API は **80 文字以下**(コードポイント数)。フォロー中一覧(`GET /community/me/follows`)の `items` には付けない。
+- 書き込みは既存の `PUT /community/me` に `bio` を追加: 本文は `display_name` と `bio` の少なくとも一方(`{ "bio": "雇用統計とFOMCが得意です" }` だけでもよい)。前後の空白は除く。**空文字または `null` で削除**。81 文字以上・文字列でない値・未知のキーは 422。`display_name` と同じ内容フィルタ(NG ワード・URL など。ヒットは 422)を通す。名前のなりすまし語のチェック(運営・公式など)は `display_name` だけ。
+- `PUT /community/me` は従来どおり `NOT_STOPPED`(キルスイッチの対象外)。
+
+## 機能フラグ
+
+`GET /community/me/access` の `features` に `comment_likes_enabled`(`COMMUNITY_COMMENT_LIKES_ENABLED`。既定 ON、文字列 `false` のときだけ OFF)を追加。サーバーでも強制する(上記の 403 / 422)。
+
+## DB(migration `20261231000001_community_comment_likes_replies.sql`)
+
+- 新しい表: `comment_likes(comment_id, user_id, created_at)`、`comment_replies(comment_id 主キー, parent_comment_id, created_at)`、`post_focus_bands(post_id 主キー, low, high, created_at, updated_at)`。すべて RLS 有効・anon / authenticated の権限なし(service_role だけ)。既存の community の表・列・関数・trigger は変更しない(`bio` は既存の列)。
+- 新しい関数(`community_` で始めない): `comment_like_add` / `comment_like_remove` / `comment_like_stats` / `comment_reply_counts` / `comment_list_page` / `comment_insert_reply` / `post_insert_with_focus_band` / `post_edit_focus_band`。すべて service_role だけが実行できる。
+- down 検証(`scripts/ci-verify-down.mjs`)は「public の表の総数」「表と列の指紋」「制約の指紋」から新しい 3 つの表を除く(`prediction_gradings`・`user_follows` と同じ扱い)。
+- バックエンドをこの migration より先に出しても、注目価格帯の読み取りは「表が無い」エラーを無視して `null` にする(コメントのいいね・返信・並び替えは migration が必要)。
 
 ---
 

@@ -103,6 +103,7 @@ describe('GET /community/me/access (B10b)', () => {
           withdrawal_entry_enabled: false,
           follow_enabled: true,
           recommended_enabled: true,
+          comment_likes_enabled: true,
         },
       });
       expect(reads).toEqual([]);
@@ -123,6 +124,7 @@ describe('GET /community/me/access (B10b)', () => {
         withdrawal_entry_enabled: false,
         follow_enabled: true,
         recommended_enabled: true,
+        comment_likes_enabled: true,
       },
     });
     expect(reads).toEqual(['community_beta_members']);
@@ -143,6 +145,7 @@ describe('GET /community/me/access (B10b)', () => {
         withdrawal_entry_enabled: false,
         follow_enabled: true,
         recommended_enabled: true,
+        comment_likes_enabled: true,
       },
     });
   });

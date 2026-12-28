@@ -298,7 +298,7 @@ describe('3. frames for moderated posts carry only {id, state, created_at}', () 
   );
 
   it('a hidden comment is a frame too; comments of a hidden post are not listed (404)', async () => {
-    m.listComments.mockResolvedValue([commentRow({ status: 'hidden' })]);
+    m.listComments.mockResolvedValue([{ ...commentRow({ status: 'hidden' }), sort_like_count: 0 }]);
     const listed = await call('GET', `/community/posts/${POST_ID}/comments`);
     expect(Object.keys(listed.json().items[0]).sort()).toEqual(FRAME_KEYS);
     m.getPostById.mockResolvedValue(postRow({ status: 'hidden' }));

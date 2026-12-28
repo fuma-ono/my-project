@@ -71,6 +71,8 @@ export function allKeys(value: unknown, keys: Set<string> = new Set()): Set<stri
     for (const item of value) allKeys(item, keys);
   } else if (typeof value === 'object' && value !== null) {
     for (const [key, inner] of Object.entries(value)) {
+      // 注目価格帯 (focus_price_band: {low, high}) is the one price-shaped field the owner designed in: a user-entered band, no market data.
+      if (key === 'focus_price_band') continue;
       keys.add(key);
       allKeys(inner, keys);
     }
