@@ -57,7 +57,7 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 
 - できあがりの同じさ: 前の形と新しい形の画素の差 0.14 / 0.55 / 0.00 / 0.00 / 0.51 / 0.54(0〜255 の平均。字幕・帯のマスクのキャッシュの丸め)、長さ 14.998 秒で同じ、音は差の RMS -113〜-200 dBFS、標本の数も同じ
 - ほかのテストへの効き: `testSampleVideosMakeAFinishedVideo` の書き出し 11.4 秒(前は 50〜82 秒)、`testOptimizedCompositing…` の「既定」8.6〜10.1 秒(工夫なし 64.7〜69.8 秒)、App のテスト全体 2727 秒 → 1549 秒
-- CI(fc48e8e): App の build + test **87 件(2 件スキップ = 前と同じ、失敗 0)**、Release の速さのテスト 6 件 成功、実機向けビルド・Release に仕掛けが無いこと・strict concurrency 成功(新しいファイルの警告 0)
+- CI(fc48e8e): VAECore `swift test` 112 件(1 件スキップ、失敗 0。1 回目はランナーが割り当てられず取り消し → 再実行で成功)、スクリーンショット 成功、App の build + test **87 件(2 件スキップ = 前と同じ、失敗 0)**、Release の速さのテスト 6 件 成功、実機向けビルド・Release に仕掛けが無いこと・strict concurrency 成功(新しいファイルの警告 0)
 
 ### 実機で測ること(まだ)
 - 実機の GPU では、AVFoundation の画素はふつう IOSurface なので、シミュレーターほどの差は出ないかもしれない。実機で「サンプルで試す」と 30 本の書き出しの時間を測る(Instruments の os_signpost の `export.compose.render`・`render.exportSession`、または速さのテストを実機で)
