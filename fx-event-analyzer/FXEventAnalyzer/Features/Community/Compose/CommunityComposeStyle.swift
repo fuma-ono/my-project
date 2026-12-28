@@ -101,22 +101,8 @@ struct CommunityComposeProBadge: View {
     @Environment(\.flowUnit) private var k
 
     var body: some View {
-        HStack(spacing: 6 * k) {
-            Image(systemName: "crown.fill")
-                .font(.system(size: 28 * k, weight: .bold))
-            NotoText.text("PRO", size: 29 * k)
-        }
-        .foregroundStyle(CommunityComposePalette.goldText)
-        .frame(width: 119 * k, height: 53 * k)
-        .background(
-            Capsule().fill(LinearGradient(
-                colors: [CommunityComposePalette.goldTop, CommunityComposePalette.goldBottom],
-                startPoint: .top, endPoint: .bottom
-            ))
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("PRO")
-        .accessibilityIdentifier("community.postFlow.proBadge")
+        // ハブ(イベント戦略分析)の見出しと同じ部品。キャンバス 234 幅の寸法を 852px 幅の見本に拡大する。
+        StrategyAnalysisProBadge(scale: k * 852 / V5P.W, accessibilityId: "community.postFlow.proBadge")
     }
 }
 
