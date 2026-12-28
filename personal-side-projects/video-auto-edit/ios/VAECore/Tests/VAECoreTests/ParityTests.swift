@@ -12,13 +12,14 @@ import XCTest
 /// ゆっくり寄る・ディゾルブ(一致)、切り抜きの位置(±0.001、切り抜く/切り抜かないは一致)、J/L カットの重ね(一致)、
 /// タイトル(一致)、字幕の表示(数・行の文字・時刻 ±0.002)。
 ///
-/// iOS だけの意図した違い(下の `Allowance`。ENGINE_PORTING_SPEC §12):
+/// iOS だけの意図した違い(ENGINE_PORTING_SPEC §12):
 /// - 見た目の特徴の「ほぼ同じ場面」のしきい値は特徴ごとに違う(CLIP 0.93、色の特徴 0.95、Vision 0.85)。フィクスチャは CLIP の
 ///   埋め込みを縮めたものなので、Python の 0.93 を渡す
 /// - 字幕の確信度の下限は音声認識ごとに違う(Python の ReazonSpeech/Whisper 0.70・0.10、端末 0.5・0.05)。フィクスチャは Python の
 ///   文字起こしなので Python の値を渡す
 /// - 字幕の幅: フォントで測る代わりに、両方で同じ決まった測り方(`SubtitleLayout.approxMeasure`)
-/// - ディゾルブ: 元の動画に続きが足りないとき、Python は最後のコマを伸ばして重ね、iOS はディゾルブしない(その所の J/L カットも変わる)
+/// ディゾルブに元の動画の続きが足りないときも、iOS は Python と同じくディゾルブする(書き出しで最後のコマを伸ばす。前の許容
+/// `dissolveNeedsSourceTail` は無くした。ディゾルブ・J/L カットは完全一致で比べる)
 /// - BGM の音そのもの(iOS は測定だけで作り直した合成。比べるのは雰囲気と BPM・拍の長さだけ)
 final class ParityTests: XCTestCase {
     // MARK: - フィクスチャの形
@@ -152,22 +153,19 @@ final class ParityTests: XCTestCase {
 
     // MARK: - 比べる
 
-    /// 意図した違い(理由つき)。当たった数を表に出す
-    enum Allowance: String, CaseIterable {
-        case dissolveNeedsSourceTail = "iOS はディゾルブに元の動画の続きが要る(Python は最後のコマを伸ばす)"
-    }
-
     struct Result {
         var scenario: String
         var style: String
         var checked = 0
         var mismatches: [String] = []
-        var allowed: [Allowance: Int] = [:]
         var segOK = true
         var renderOK = true
         var subOK = true
         var titleOK = true
         var musicOK = true
+        /// ディゾルブの数と、そのうち元の動画の続きが足りない(書き出しで最後のコマを伸ばす)数
+        var dissolves = 0
+        var dissolvesPastEnd = 0
         /// BudouX(Python 版そのもの)と行の分け方が違う表示の数(参考。端末の文節の分け方による意図した違い)
         var budouxLineDiffs = 0
     }
@@ -198,7 +196,6 @@ final class ParityTests: XCTestCase {
         check(p.segments.count == exp.segments.count, "segments \(p.segments.count) ≠ \(exp.segments.count)", \.segOK)
         check([got.spec.width, got.spec.height] == exp.canvas, "canvas \([got.spec.width, got.spec.height]) ≠ \(exp.canvas)", \.renderOK)
         let n = min(p.segments.count, exp.segments.count)
-        var xfAllowed = Set<Int>()
         for i in 0..<n {
             let a = p.segments[i], e = exp.segments[i]
             let tag = "seg\(i)"
@@ -217,17 +214,14 @@ final class ParityTests: XCTestCase {
             check(near(a.exposureGamma ?? 1, e.exposureGamma, 0.002), "\(tag) gamma \(a.exposureGamma ?? 1) ≠ \(e.exposureGamma)", \.renderOK)
             check(near(a.matchGamma ?? 1, e.matchGamma, 0.002), "\(tag) match \(a.matchGamma ?? 1) ≠ \(e.matchGamma)", \.renderOK)
             check(a.kenBurns == e.kenBurns, "\(tag) kenBurns \(a.kenBurns ?? false) ≠ \(e.kenBurns)", \.renderOK)
-            if a.dissolveOut != e.dissolveOut {
-                // iOS はディゾルブに元の動画の続きが要る(RenderPlanner.makeSpec)。Python は最後のコマを伸ばす
+            // 元の動画に続きが足りないディゾルブも、Python と同じくディゾルブ(書き出しで最後のコマを伸ばす)
+            check((a.dissolveOut ?? false) == e.dissolveOut, "\(tag) dissolve \(a.dissolveOut ?? false) ≠ \(e.dissolveOut)", \.renderOK)
+            if e.dissolveOut {
+                // ディゾルブの重ねの長さ(tails)はスタイルの長さ。続きが足りなくても縮めない
                 let xd = EditStyle.named(style).xfade > 0 ? EditStyle.named(style).xfade : RenderPlanner.xfadeSec
-                if e.dissolveOut, a.dissolveOut == false, let c = by[a.clip], a.start + a.dur + xd > c.duration + 1e-3 {
-                    r.allowed[.dissolveNeedsSourceTail, default: 0] += 1
-                    xfAllowed.insert(i)
-                } else {
-                    check(false, "\(tag) dissolve \(a.dissolveOut ?? false) ≠ \(e.dissolveOut)", \.renderOK)
-                }
-            } else {
-                r.checked += 1
+                check(near(got.spec.tails[i], xd, 1e-9), "\(tag) tail \(got.spec.tails[i]) ≠ \(xd)", \.renderOK)
+                r.dissolves += 1
+                if let c = by[a.clip], a.start + a.dur + xd > c.duration + 1e-3 { r.dissolvesPastEnd += 1 }
             }
             switch (a.cropX, e.cropX) {
             case (nil, nil): r.checked += 1
@@ -237,8 +231,6 @@ final class ParityTests: XCTestCase {
         }
         if p.segments.count == exp.segments.count {
             for k in 0..<n {
-                let allowed = xfAllowed.contains(k) || (k > 0 && xfAllowed.contains(k - 1))
-                if allowed && (got.spec.pre[k] != exp.ambientPre[k] || got.spec.post[k] != exp.ambientPost[k]) { continue }
                 check(near(got.spec.pre[k], exp.ambientPre[k], 1e-6) && near(got.spec.post[k], exp.ambientPost[k], 1e-6),
                       "seg\(k) J/L pre/post \(got.spec.pre[k])/\(got.spec.post[k]) ≠ \(exp.ambientPre[k])/\(exp.ambientPost[k])", \.renderOK)
             }
@@ -314,11 +306,11 @@ final class ParityTests: XCTestCase {
             }
         }
         func mark(_ b: Bool) -> String { b ? "OK" : "NG" }
-        print("PARITY | scenario | style | 構成 | 書き出し | 字幕 | タイトル | BGM | 一致 / 比べた数 | 許容 | BudouX との行の違い(参考) |")
+        print("PARITY | scenario | style | 構成 | 書き出し | 字幕 | タイトル | BGM | 一致 / 比べた数 | ディゾルブ | BudouX との行の違い(参考) |")
         for r in rows {
-            let allowed = r.allowed.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ",")
             print("PARITY | \(r.scenario) | \(r.style) | \(mark(r.segOK)) | \(mark(r.renderOK)) | \(mark(r.subOK)) | \(mark(r.titleOK)) | "
-                  + "\(mark(r.musicOK)) | \(r.checked - r.mismatches.count) / \(r.checked) | \(allowed) | \(r.budouxLineDiffs) |")
+                  + "\(mark(r.musicOK)) | \(r.checked - r.mismatches.count) / \(r.checked) | \(r.dissolves) (続きが足りない \(r.dissolvesPastEnd)) | "
+                  + "\(r.budouxLineDiffs) |")
         }
         let total = rows.reduce(0) { $0 + $1.checked }, bad = rows.reduce(0) { $0 + $1.mismatches.count }
         print("PARITY-TOTAL \(rows.filter { $0.mismatches.isEmpty }.count) / \(rows.count) scenario×style, \(total - bad) / \(total) checks")

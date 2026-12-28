@@ -89,12 +89,33 @@ final class PlannerTests: XCTestCase {
         let boundary = plan.segments.indices.dropLast().first { plan.segments[$0].chapter != plan.segments[$0 + 1].chapter }
         XCTAssertNotNil(boundary)
         if let k = boundary {
-            // 章の境目はディゾルブ。ただし元の動画に続き(0.5 秒)が無ければハードカット
-            let canExtend = plan.segments[k].start + plan.segments[k].dur + 0.5 <= a.duration + 1e-3
-            XCTAssertEqual(plan.segments[k].dissolveOut, canExtend)
-            XCTAssertEqual(spec.tails[k], canExtend ? 0.5 : 0, accuracy: 1e-9)
+            // 章の境目はディゾルブ。元の動画に続き(0.5 秒)が無くてもディゾルブ(書き出しで最後のコマを伸ばす。Python と同じ。Q-38)
+            XCTAssertEqual(plan.segments[k].dissolveOut, true)
+            XCTAssertEqual(spec.tails[k], 0.5, accuracy: 1e-9)
         }
         XCTAssertEqual(spec.total, plan.segments.reduce(0) { $0 + $1.dur }, accuracy: 1e-6)
+    }
+
+    /// Q-38: ディゾルブの重ねに元の動画の続きが足りない(区間が動画の終わりまで使う)ときも、ゆったり(cinema)はディゾルブする。
+    /// 重ねの長さはスタイルの 0.8 秒のまま(書き出しが最後のコマを伸ばす。Python の tpad=stop_mode=clone と同じ)。J/L カットは付けない
+    func testDissolvePastClipEndIsKeptLikePython() throws {
+        let a = TestClips.clip(idx: 0, seconds: 6, created: t0)
+        let b = TestClips.clip(idx: 1, seconds: 8, created: t0 + 60)
+        var plan = Planner.planWithMusic([a, b], style: .cinema)
+        let tpl = try XCTUnwrap(plan.segments.first)
+        var s0 = tpl, s1 = tpl
+        (s0.clip, s0.start, s0.dur, s0.end, s0.chapter, s0.speech) = (0, 1, 5, 6, 0, false)     // 動画の終わり(6 秒)まで
+        (s1.clip, s1.start, s1.dur, s1.end, s1.chapter, s1.speech) = (1, 1, 5, 6, 0, false)
+        plan.segments = [s0, s1]
+        plan.totalSec = 10
+        let spec = RenderPlanner.makeSpec(plan: &plan, clips: [a, b])
+        XCTAssertEqual(plan.segments[0].dissolveOut, true, "続きが足りなくてもディゾルブ")
+        XCTAssertEqual(spec.segments[0].dissolveOut, true)
+        XCTAssertEqual(spec.tails[0], EditStyle.cinema.xfade, accuracy: 1e-9)
+        XCTAssertEqual(spec.tails[1], 0, accuracy: 1e-9)
+        XCTAssertEqual(spec.post[0], 0, accuracy: 1e-9, "ディゾルブの境目は J/L カットにしない")
+        XCTAssertEqual(spec.pre[1], 0, accuracy: 1e-9)
+        XCTAssertEqual(spec.total, 10, accuracy: 1e-9, "完成の長さは変わらない")
     }
 
     func testJSONUsesPythonFieldNames() throws {

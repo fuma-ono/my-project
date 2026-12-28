@@ -136,6 +136,85 @@ final class Milestone3Tests: XCTestCase {
         XCTAssertLessThan(mid.b, after.b - 30)
     }
 
+    /// Q-38: ディゾルブの重ねに元の動画の続きが足りない(前の区間が動画の終わりまで使う)ときも、ディゾルブする。
+    /// Python と同じく前の動画の最後のコマを伸ばして重ねる(前は切り替えにしていた)。完成の長さは計画のまま、重ねの途中は混ざり、
+    /// 黒いコマは無く、音は伸ばさない(元の音の終わりの後は無音)・音の長さも計画のまま
+    func testDissolvePastClipEndHoldsLastFrame() async throws {
+        let red = (0.95, 0.30, 0.25), blue = (0.25, 0.45, 0.95)
+        let a = dir.appendingPathComponent("red-short.mov"), b = dir.appendingPathComponent("blue.mov")
+        try await MovieWriter.write(to: a, width: 320, height: 180, seconds: 4, fps: 15,
+                                    audio: { n in Float(0.3 * sin(2 * Double.pi * 440 * Double(n) / 44100)) }) { ctx, _, _ in
+            Milestone3Tests.solid(ctx, w: 320, h: 180, red)
+        }
+        try await MovieWriter.write(to: b, width: 320, height: 180, seconds: 8, fps: 15) { ctx, _, _ in Milestone3Tests.solid(ctx, w: 320, h: 180, blue) }
+        let analyzer = VideoAnalyzer()
+        let ca = try await analyzer.analyze(url: a, idx: 0, name: "red", fallbackCreated: 0)
+        let cb = try await analyzer.analyze(url: b, idx: 1, name: "blue", fallbackCreated: 1)
+        var plan = Planner.planWithMusic([ca, cb], style: .cinema)
+        let tpl = try XCTUnwrap(plan.segments.first, "計画に区間が無い")
+        // 赤は元の動画の 1 秒から終わり(4 秒)まで: 重ねの 0.8 秒は、まるごと元の動画の外
+        var s0 = tpl, s1 = tpl
+        (s0.clip, s0.name, s0.start, s0.dur, s0.end, s0.chapter, s0.speech) = (0, "red", 1, 3, 4, 0, false)
+        (s1.clip, s1.name, s1.start, s1.dur, s1.end, s1.chapter, s1.speech) = (1, "blue", 1, 3, 4, 1, false)
+        plan.segments = [s0, s1]
+        plan.totalSec = 6
+        let spec = RenderPlanner.makeSpec(plan: &plan, clips: [ca, cb], short: 180)
+        XCTAssertGreaterThan(s0.start + s0.dur + EditStyle.cinema.xfade, ca.duration + 0.5, "重ねが元の動画の外に出る場面のはず: \(ca.duration)")
+        XCTAssertEqual(plan.segments[0].dissolveOut, true, "続きが足りなくてもディゾルブする")
+        XCTAssertEqual(spec.tails[0], EditStyle.cinema.xfade, accuracy: 1e-6)
+        let out = dir.appendingPathComponent("hold.mp4")
+        let r = try await VideoRenderer().render(spec: spec, plan: plan, clips: [ca, cb], sources: [0: a, 1: b], output: out,
+                                                 workDir: dir, music: false)
+        XCTAssertNil(r.plan, "区間もディゾルブも直さない")
+        // 長さ: 計画のまま(映像・音とも)
+        XCTAssertEqual(r.duration, spec.total, accuracy: 1e-3)
+        let asset = AVURLAsset(url: out)
+        let vTracks = try await asset.loadTracks(withMediaType: .video)
+        let aTracks = try await asset.loadTracks(withMediaType: .audio)
+        let vTrack = try XCTUnwrap(vTracks.first), aTrack = try XCTUnwrap(aTracks.first)
+        let vDur = try await vTrack.load(.timeRange).duration.seconds
+        let aDur = try await aTrack.load(.timeRange).duration.seconds
+        XCTAssertEqual(vDur, spec.total, accuracy: 0.05, "映像の長さ")
+        XCTAssertEqual(aDur, spec.total, accuracy: 0.05, "音の長さ")
+        let pcm = try XCTUnwrap(try await MediaIO.readPCM(asset: asset, start: 0, duration: nil, sampleRate: 48000, channels: 2))
+        let pcmSec = Double(pcm.count / 2) / 48000
+        XCTAssertEqual(pcmSec, spec.total, accuracy: 0.05, "音の標本の長さ")
+        // 重ねの途中は、伸ばした赤の最後のコマと青が混ざる
+        let cut = spec.starts[1], d = spec.tails[0]
+        let region = (x: 0.3...0.7, y: 0.3...0.7)
+        let before = try await meanColor(out, at: cut - 0.7, x: region.x, y: region.y)
+        let mid = try await meanColor(out, at: cut + d / 2, x: region.x, y: region.y)
+        let after = try await meanColor(out, at: cut + d + 0.6, x: region.x, y: region.y)
+        print("VAE-TEST dissolve past clip end: source \(ca.duration) s, cut \(cut) s, tail \(d) s, before \(before), mid \(mid), after \(after)")
+        XCTAssertGreaterThan(before.r, before.b + 80, "境目の前は赤")
+        XCTAssertGreaterThan(after.b, after.r + 80, "境目の後は青")
+        XCTAssertLessThan(mid.r, before.r - 30, "重ねの途中は混ざる(赤が弱まる)")
+        XCTAssertGreaterThan(mid.r, after.r + 30, "重ねの途中に赤(伸ばした最後のコマ)が残る")
+        XCTAssertGreaterThan(mid.b, before.b + 30, "重ねの途中は混ざる(青が出てくる)")
+        XCTAssertLessThan(mid.b, after.b - 30)
+        // 黒いコマが無い(最後のフェードアウトの前まで、0.1 秒ごと)
+        var t = 0.05
+        var darkest = 255.0
+        while t < spec.total - RenderPlanner.fadeOut - 0.1 {
+            let c = try await meanColor(out, at: t, x: region.x, y: region.y)
+            darkest = min(darkest, max(c.r, c.g, c.b))
+            XCTAssertGreaterThan(max(c.r, c.g, c.b), 100, "黒いコマ: \(String(format: "%.2f", t)) 秒 \(c)")
+            t += 0.1
+        }
+        // 音は伸ばさない: 赤の元の音は元の動画の終わり(完成の 3 秒)で終わり、重ねの後半は無音に近い。前は音がある
+        func rms(_ s0: Double, _ s1: Double) -> Double {
+            let i0 = Int(s0 * 48000) * 2, i1 = min(pcm.count, Int(s1 * 48000) * 2)
+            guard i1 > i0 else { return 0 }
+            var acc = 0.0
+            for k in i0..<i1 { acc += Double(pcm[k]) * Double(pcm[k]) }
+            return (acc / Double(i1 - i0)).squareRoot()
+        }
+        let body = rms(1.0, 2.5), holdTail = rms(cut + 0.3, cut + d)
+        print("VAE-TEST dissolve past clip end: darkest \(darkest), audio rms body \(body), hold \(holdTail), video \(vDur) s, audio \(aDur) s, pcm \(pcmSec) s")
+        XCTAssertGreaterThan(body, 0.01, "赤の区間には音がある")
+        XCTAssertLessThan(holdTail, body * 0.1, "元の動画の終わりの後の音は伸ばさない(無音)")
+    }
+
     // MARK: - T2 SNS の切り抜き
 
     /// SNS: 640×360 の横の動画を、縦 9:16 いっぱいに切り抜く(余白のぼかしではない)

@@ -245,7 +245,7 @@ public enum RenderPlanner {
         public var segments: [PlanSegment]
         /// 完成動画の中で区間が始まる時刻
         public var starts: [Double]
-        /// ディゾルブのために区間の後ろに足す秒数(元の動画が足りる分だけ)
+        /// ディゾルブのために区間の後ろに足す秒数(元の動画が足りなければ、書き出しで最後のコマを伸ばす)
         public var tails: [Double]
         public var pre: [Double]
         public var post: [Double]
@@ -272,16 +272,11 @@ public enum RenderPlanner {
             return shownEdges(fr[i], sourceWidth: c.width, sourceHeight: c.height, canvasWidth: w, canvasHeight: h,
                               cropX: crops[i], start: segs[i].start, end: segs[i].end)
         }, expo)
-        var xf = dissolveAfter(segs, rule: st.dissolve, d: xd)
-        var tails = [Double](repeating: 0, count: segs.count)
-        for i in segs.indices where xf[i] {
-            // ディゾルブは前の区間の続きを次の区間の頭に重ねる。元の動画に続きが足りなければ、ディゾルブしない
-            if let c = by[segs[i].clip], segs[i].start + segs[i].dur + xd <= c.duration + 1e-3 {
-                tails[i] = xd
-            } else {
-                xf[i] = false
-            }
-        }
+        let xf = dissolveAfter(segs, rule: st.dissolve, d: xd)
+        // ディゾルブは前の区間の続きを次の区間の頭に重ねる。元の動画に続きが足りなくても、ディゾルブはやめない:
+        // 書き出し(App の VideoRenderer)が足りない分だけ最後のコマを伸ばして重ねる(Python の tpad=stop_mode=clone と同じ。
+        // Q-38 の突き合わせで、前の「続きが足りなければ切り替え」は cinema = ゆったりを中心に 28 か所で Python と違った)
+        let tails = xf.map { $0 ? xd : 0.0 }
         var starts: [Double] = []
         var t = 0.0
         for i in segs.indices {

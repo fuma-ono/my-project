@@ -143,6 +143,17 @@ final class VideoRenderer {
         var track: AVAssetTrack
         var transform: CGAffineTransform
         var range: CMTimeRange
+        /// 最後のコマを伸ばすときに使う、最後のコマの中に収まる長さ(1 コマ。わからなければ 1/30 秒)
+        var lastFrame: CMTime = CMTime(value: 1, timescale: 30)
+    }
+
+    /// 元の動画の最後のコマの範囲(続きが足りないディゾルブで伸ばす。1/30 秒より長くはしない = 速い動画でも最後のコマの中)
+    static func lastFrameRange(of src: Source) -> CMTimeRange {
+        var fd = src.lastFrame
+        let cap = CMTime(value: 1, timescale: 30)
+        if !fd.isValid || !fd.isNumeric || CMTimeCompare(fd, .zero) <= 0 || CMTimeCompare(fd, cap) > 0 { fd = cap }
+        if CMTimeCompare(fd, src.range.duration) > 0 { fd = src.range.duration }
+        return CMTimeRange(start: src.range.end - fd, duration: fd)
     }
 
     static func loadSource(_ url: URL?) async -> Source? {
@@ -150,11 +161,14 @@ final class VideoRenderer {
         let a = AVURLAsset(url: url)
         guard let vt = try? await a.loadTracks(withMediaType: .video).first,
               let tr = try? await vt.load(.preferredTransform, .timeRange) else { return nil }
-        return Source(asset: a, track: vt, transform: tr.0, range: tr.1)
+        var src = Source(asset: a, track: vt, transform: tr.0, range: tr.1)
+        if let fd = try? await vt.load(.minFrameDuration), fd.isValid, CMTimeCompare(fd, .zero) > 0 { src.lastFrame = fd }
+        return src
     }
 
     /// 元の動画が見つからない・読めない区間は外し、元の動画が思ったより短い区間は縮める(書き出し全体は止めない)。
-    /// 何か直したら、直した計画で設計図を作り直す。ディゾルブの重なりが足りない境目は、ふつうのカットにする
+    /// 何か直したら、直した計画で設計図を作り直す。ディゾルブの重なりに元の動画の続きが足りない境目は、ディゾルブのまま
+    /// (書き出しで最後のコマを伸ばす。Python の tpad=stop_mode=clone と同じ。Q-38)
     static func fitToSources(spec: RenderPlanner.Spec, plan: EditPlan, clips: [ClipAnalysis],
                              sources: [Int: Source]) -> (spec: RenderPlanner.Spec, plan: EditPlan, dropped: Int, changed: Bool) {
         var keep: [PlanSegment] = []
@@ -186,16 +200,6 @@ final class VideoRenderer {
             spec = RenderPlanner.makeSpec(plan: &plan, clips: clips, short: min(spec.width, spec.height))
         } else if keep.isEmpty {
             spec.segments = []
-        }
-        for i in spec.segments.indices where spec.tails[i] > 0 {
-            let s = spec.segments[i]
-            let end = sources[s.clip]?.range.end.seconds ?? 0
-            if s.start + s.dur + spec.tails[i] > end + 1e-3 {
-                spec.tails[i] = 0                                          // 続きが足りない: ディゾルブをやめる
-                spec.segments[i].dissolveOut = false
-                if i < plan.segments.count { plan.segments[i].dissolveOut = false }
-                changed = true
-            }
         }
         return (spec, plan, dropped, changed)
     }
@@ -245,12 +249,22 @@ final class VideoRenderer {
             let vt = src.track, transform = src.transform, range = src.range
             let dst = i % 2 == 0 ? trackA : trackB
             let srcStart = Self.time(s.start)
-            var len = durs[i] + tails[i]
+            let want = durs[i] + tails[i]
+            var len = want
             let avail = range.end - srcStart
             if CMTimeCompare(avail, len) < 0 { len = avail }                  // 元の動画の終わりを越えない(fitToSources で縮めてある)
             guard CMTimeCompare(len, .zero) > 0 else { throw VAEError.renderFailed("区間 \(i + 1) の元の動画が足りません") }
             do {
                 try dst.insertTimeRange(CMTimeRange(start: srcStart, duration: len), of: vt, at: starts[i])
+                // ディゾルブの重ねに元の動画の続きが足りない: 足りない分だけ最後のコマを伸ばす(Python の tpad=stop_mode=clone と同じ。
+                // Q-38。前はディゾルブをやめて切り替えにしていた)。音は伸ばさない(元の音の終わりの後は無音で、重ねの間に消えていく。Python と同じ)
+                let hold = want - len
+                if CMTimeCompare(hold, CMTime(value: 1, timescale: 1000)) > 0 {
+                    let last = Self.lastFrameRange(of: src)
+                    let at = starts[i] + len
+                    try dst.insertTimeRange(last, of: vt, at: at)
+                    dst.scaleTimeRange(CMTimeRange(start: at, duration: last.duration), toDuration: hold)
+                }
             } catch {
                 throw VAEError.renderFailed("区間 \(i + 1) を組み立てられません")
             }
