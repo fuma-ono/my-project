@@ -113,7 +113,7 @@ final class PriceBandRealTests: XCTestCase {
         let history = response.context.reactionHistory
         XCTAssertEqual(history.count, 2)
         XCTAssertEqual(PriceBandText.historyText(history[0]), "支持帯付近で反発 (+42 pips)")
-        XCTAssertEqual(PriceBandText.historyText(history[1]), "抵抗帯付近で反落 (-35 pips)")
+        XCTAssertEqual(PriceBandText.historyText(history[1]), "抵抗帯で反落 (-35 pips)")
     }
 
     // MARK: - 発表前後の値動き

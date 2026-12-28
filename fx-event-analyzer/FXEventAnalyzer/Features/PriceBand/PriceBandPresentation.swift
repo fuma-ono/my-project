@@ -203,7 +203,7 @@ enum PriceBandText {
     /// 過去の反応履歴 1 行(「支持帯付近で反発 (+42 pips)」)。種類が不明なら nil。
     static func historyText(_ item: PriceBandReactionHistoryItem) -> String? {
         guard let kind = item.kind else { return nil }
-        let name = kind == .supportBounce ? "支持帯付近で反発" : "抵抗帯付近で反落"
+        let name = kind == .supportBounce ? "支持帯付近で反発" : "抵抗帯で反落"
         let sign = item.pips > 0 ? "+" : (item.pips < 0 ? "-" : "")
         return "\(name) (\(sign)\(String(format: "%.0f", abs(item.pips))) pips)"
     }

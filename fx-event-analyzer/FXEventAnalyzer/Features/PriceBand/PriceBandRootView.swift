@@ -88,13 +88,13 @@ struct PriceBandRootView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if !isSample { realBanner }
+            timeframeChips
             HStack(spacing: 4) {
                 pairHeader
                 Spacer(minLength: 0)
                 releaseTimeLabel
             }
             .frame(width: Self.innerWidth, alignment: .leading)
-            timeframeChips
             content
         }
         .padding(8)
@@ -184,6 +184,7 @@ struct PriceBandRootView: View {
     private var releaseTimeLabel: some View {
         if let text = releaseTimeText {
             HStack(spacing: 3) {
+                Image(systemName: "clock").font(.system(size: 7)).foregroundStyle(V5P.cyan)
                 NotoText.text(PriceBandText.releaseTimeLabel, size: 6.5).foregroundStyle(SettingsCardStyle.subtitleColor)
                 NotoText.text(text, size: 7.5).foregroundStyle(.white)
             }
@@ -387,10 +388,10 @@ struct PriceBandRootView: View {
                 )
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 3) {
-                        Circle().fill(V5P.cyan).frame(width: 5, height: 5)
+                        Circle().fill(V5P.blue).frame(width: 5, height: 5)
                         NotoText.text(PriceBandText.currentPriceLabel, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
                     }
-                    NotoText.text(priceText(currentPrice), size: 9).foregroundStyle(V5P.cyan)
+                    NotoText.text(priceText(currentPrice), size: 11).foregroundStyle(.white)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -409,8 +410,8 @@ struct PriceBandRootView: View {
                 NotoText.text(label, size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
             }
             HStack(spacing: 2) {
-                NotoText.text(valueText, size: 9).foregroundStyle(color)
-                NotoText.text("pips", size: 6.5).foregroundStyle(SettingsCardStyle.subtitleColor)
+                NotoText.text(valueText, size: 11).foregroundStyle(color)
+                NotoText.text("pips", size: 7).foregroundStyle(SettingsCardStyle.subtitleColor)
             }
             if let price {
                 NotoText.text("(\(priceText(price)))", size: 7).foregroundStyle(.white)
@@ -471,9 +472,9 @@ struct PriceBandRootView: View {
         }()
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
-                Image(systemName: "chart.bar.doc.horizontal")
+                Image(systemName: "lightbulb.fill")
                     .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(V5P.cyan)
+                    .foregroundStyle(V5P.yellow)
                 NotoText.text(title, size: 8).foregroundStyle(.white)
             }
             HStack(alignment: .top, spacing: 4) {
@@ -510,9 +511,9 @@ struct PriceBandRootView: View {
                     if let text = PriceBandText.historyText(item) {
                         let bounce = item.kind == .supportBounce
                         HStack(spacing: 4) {
-                            NotoText.text(AppPreferences.shared.shortDateString(item.date), size: 7)
+                            NotoText.text(AppPreferences.shared.dateString(item.date), size: 7)
                                 .foregroundStyle(SettingsCardStyle.subtitleColor)
-                                .frame(width: 30, alignment: .leading)
+                                .frame(width: 44, alignment: .leading)
                             Image(systemName: bounce ? "checkmark.circle.fill" : "arrow.down.right.circle.fill")
                                 .font(.system(size: 8))
                                 .foregroundStyle(bounce ? V5P.green : V5P.red)
