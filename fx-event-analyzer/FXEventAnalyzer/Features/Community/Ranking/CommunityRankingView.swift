@@ -86,19 +86,20 @@ struct CommunityRankingView: View {
             )
         case .ready, .unknown:
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 6) {
+                VStack(spacing: CommunityMetrics.u(24)) {
                     if response.followerData == "PREPARING" && viewModel.selected == .popularity {
                         HStack(spacing: 4) {
                             Image(systemName: "trophy.fill")
-                                .font(.system(size: 8))
+                                .font(.system(size: CommunityMetrics.u(30)))
                                 .foregroundStyle(CommunityRankingMedal.gold.top)
                                 .accessibilityHidden(true)
-                            NotoText.text(CommunityRankingText.followerPreparing.text, size: 7.2)
+                            NotoText.text(CommunityRankingText.followerPreparing.text, size: CommunityMetrics.u(25))
+                                .minimumScaleFactor(0.85)
                                 .foregroundStyle(CommunityPalette.textSecondary)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
+                                .lineLimit(1)
                         }
-                        .frame(width: 214, alignment: .leading)
+                        .frame(width: CommunityMetrics.u(782), alignment: .leading)
+                        .padding(.bottom, CommunityMetrics.u(2))
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("community.ranking.followerPreparing")
                     }
@@ -122,7 +123,8 @@ struct CommunityRankingView: View {
                 initial: CommunityFollowState(following: item.author.followedByMe ?? false)
             )
             : nil
-        return HStack(alignment: .center, spacing: 5) {
+        let u = CommunityMetrics.u
+        return ZStack(alignment: .topTrailing) {
             NavigationLink {
                 CommunityAuthorProfileView(
                     apiClient: apiClient,
@@ -130,60 +132,71 @@ struct CommunityRankingView: View {
                     tabSelection: $tabSelection
                 )
             } label: {
-                HStack(alignment: .center, spacing: 5) {
+                HStack(alignment: .center, spacing: 0) {
                     CommunityRankBadge(rank: item.rank)
+                        .frame(width: u(130))
                     CommunityAvatar(
                         initial: CommunityPostCardDisplay.initial(of: item.author.displayName),
                         name: item.author.displayName,
-                        diameterPx: 84
+                        diameterPx: 108
                     )
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        HStack(spacing: 3) {
-                            NotoText.text(item.author.displayName, size: 8.6)
+                    VStack(alignment: .leading, spacing: u(8)) {
+                        HStack(spacing: u(10)) {
+                            NotoText.text(item.author.displayName, size: u(32))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                             if item.rank == 1 {
                                 Image(systemName: "crown.fill")
-                                    .font(.system(size: 7))
+                                    .font(.system(size: u(22)))
                                     .foregroundStyle(CommunityRankingMedal.gold.top)
+                                    .padding(u(8))
+                                    .background(Circle().fill(CommunityRankingMedal.gold.glow.opacity(0.25)))
                                     .accessibilityHidden(true)
                             }
                             if item.isMe {
-                                NotoText.text(CommunityRankingText.me.text, size: 6.5)
+                                NotoText.text(CommunityRankingText.me.text, size: u(24))
                                     .foregroundStyle(V5P.cyan)
                             }
                         }
-                        NotoText.text(metricText(item), size: 7)
-                            .foregroundStyle(CommunityPalette.textSecondary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
+                        .padding(.trailing, follow == nil ? 0 : u(150))
+                        NotoText.text(metricText(item), size: u(25))
+                            .foregroundStyle(CommunityPalette.accent)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         if let bio = item.author.bio, !bio.isEmpty {
-                            NotoText.text(bio, size: 6.6)
-                                .foregroundStyle(CommunityPalette.textPlaceholder)
-                                .lineLimit(1)
+                            NotoText.text(String(bio.prefix(80)), size: u(23))
+                                .foregroundStyle(CommunityPalette.textBody)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("community.ranking.bio.\(item.author.id)")
                         }
                     }
-                    Spacer(minLength: 2)
+                    .padding(.leading, u(22))
+                    .padding(.trailing, u(24))
+                    Spacer(minLength: 0)
                 }
+                .padding(.leading, u(16))
+                .padding(.vertical, u(24))
+                .frame(minHeight: u(190))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("community.ranking.row.\(item.author.id)")
             if let follow {
-                CommunityFollowButton(viewModel: follow, authorName: item.author.displayName)
+                CommunityFollowButton(viewModel: follow, authorName: item.author.displayName, outlined: true)
+                    .padding(.top, u(26))
+                    .padding(.trailing, u(24))
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 5)
-        .frame(width: 214, alignment: .leading)
+        .frame(width: u(812), alignment: .leading)
         .background(CommunityRankingCardBackground(rank: item.rank))
     }
 
     private func metricText(_ item: CommunityRankingItem) -> String {
         switch viewModel.selected {
-        case .popularity: return CommunityRankingText.popularityShortLine(item.metrics)
-        default: return CommunityRankingText.metricLine(type: viewModel.selected, metrics: item.metrics)
+        case .popularity: return CommunityRankingText.cardMetricLine(type: .popularity, metrics: item.metrics)
+        default: return CommunityRankingText.cardMetricLine(type: viewModel.selected, metrics: item.metrics)
         }
     }
 }

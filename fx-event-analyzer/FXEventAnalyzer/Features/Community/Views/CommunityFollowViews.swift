@@ -7,6 +7,8 @@ struct CommunityFollowButton: View {
     let authorName: String
     /// true のとき、フォロー中を水色の枠・水色の文字にする(詳細のデザイン画像)。
     var cyanOutline = false
+    /// ランキング用の見た目(水色の枠だけのカプセル)。振る舞いは同じ。
+    var outlined: Bool = false
 
     var body: some View {
         let following = viewModel.state.following
@@ -15,13 +17,14 @@ struct CommunityFollowButton: View {
         } label: {
             CommunityFont.text(
                 following ? CommunityFollowText.following.text : CommunityFollowText.follow.text,
-                px: 20
+                px: outlined ? 26 : 20
             )
-            .foregroundStyle(following ? (cyanOutline ? CommunityPalette.accent : CommunityPalette.linkLight) : Color.white)
+            .foregroundStyle(outlined ? (following ? CommunityPalette.linkLight : CommunityPalette.accent)
+                                      : (following ? (cyanOutline ? CommunityPalette.accent : CommunityPalette.linkLight) : Color.white))
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, CommunityMetrics.u(18))
-            .frame(minHeight: CommunityMetrics.u(46))
+            .padding(.horizontal, CommunityMetrics.u(outlined ? 22 : 18))
+            .frame(minHeight: CommunityMetrics.u(outlined ? 52 : 46))
             .background(background(following: following))
             .contentShape(Capsule())
         }
@@ -33,7 +36,14 @@ struct CommunityFollowButton: View {
     }
 
     @ViewBuilder private func background(following: Bool) -> some View {
-        if following {
+        if outlined {
+            Capsule()
+                .fill(CommunityPalette.hex(0x001E46, opacity: 0.55))
+                .overlay(Capsule().stroke(
+                    following ? CommunityPalette.outlineBorder : CommunityPalette.accent.opacity(0.85),
+                    lineWidth: CommunityMetrics.u(2.5)))
+                .shadow(color: CommunityPalette.accent.opacity(following ? 0 : 0.35), radius: 2)
+        } else if following {
             Capsule()
                 .fill(CommunityPalette.outlineFill)
                 .overlay(Capsule().stroke(cyanOutline ? CommunityPalette.accent : CommunityPalette.outlineBorder, lineWidth: CommunityMetrics.u(2)))

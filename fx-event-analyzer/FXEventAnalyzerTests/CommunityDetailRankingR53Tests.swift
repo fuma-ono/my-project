@@ -172,6 +172,15 @@ final class CommunityDetailRankingR53Tests: XCTestCase {
         XCTAssertEqual(CommunityRankingText.popularityShortLine(response.items[0].metrics), "いいね 342・フォロワー 0")
     }
 
+    func testCardMetricLineMatchesDesign() {
+        let response = CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.popularityDesign)
+        XCTAssertEqual(response.items.count, 5)
+        XCTAssertEqual(CommunityRankingText.cardMetricLine(type: .popularity, metrics: response.items[0].metrics), "いいね 2,842 ・ フォロワー 0")
+        XCTAssertEqual(CommunityRankingText.cardMetricLine(type: .streak, metrics: CommunityRankingMetrics(
+            score: nil, likeTotal: nil, followerCount: nil, postCount: nil, currentStreak: 5, longestStreak: 9,
+            activeWeeks: 20, hitRate: nil, graded: nil, hits: nil, misses: nil, draws: nil)), "連続 5週 ・ 最長 9週")
+    }
+
     @MainActor
     func testFollowRegistryKeepsOneModelPerAuthorId() {
         let registry = CommunityFollowRegistry(service: CommunityFollowService(apiClient: MockAPIClient()))

@@ -56,31 +56,36 @@ struct CommunityRankingMedal {
     }
 }
 
-/// 順位の表示。1〜3 位は王冠つきの金・銀・銅のメダル、4 位以降は数字だけ。
+/// 順位の表示。1〜3 位は王冠つきの月桂冠の金・銀・銅メダル、4 位以降は白い数字だけ。
 struct CommunityRankBadge: View {
     let rank: Int
 
     var body: some View {
         Group {
             if let medal = CommunityRankingMedal.medal(for: rank) {
+                let gradient = LinearGradient(colors: [medal.top, medal.bottom], startPoint: .top, endPoint: .bottom)
                 ZStack {
-                    Circle()
-                        .fill(LinearGradient(colors: [medal.top, medal.bottom], startPoint: .top, endPoint: .bottom))
-                        .overlay(Circle().stroke(Color.white.opacity(0.55), lineWidth: 0.5))
-                        .shadow(color: medal.glow.opacity(0.7), radius: 2.5)
-                        .frame(width: 15, height: 15)
-                    NotoText.text("\(rank)", size: 8.5)
-                        .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.0))
+                    HStack(spacing: CommunityMetrics.u(14)) {
+                        Image(systemName: "laurel.leading").resizable().scaledToFit()
+                        Image(systemName: "laurel.trailing").resizable().scaledToFit()
+                    }
+                    .foregroundStyle(gradient)
+                    .frame(width: CommunityMetrics.u(120), height: CommunityMetrics.u(84))
+                    .offset(y: CommunityMetrics.u(8))
+                    NotoText.text("\(rank)", size: CommunityMetrics.u(58))
+                        .foregroundStyle(gradient)
+                        .offset(y: CommunityMetrics.u(6))
                     Image(systemName: "crown.fill")
-                        .font(.system(size: 6))
-                        .foregroundStyle(medal.top)
-                        .offset(y: -10)
+                        .font(.system(size: CommunityMetrics.u(26)))
+                        .foregroundStyle(gradient)
+                        .offset(y: CommunityMetrics.u(-40))
                 }
-                .frame(width: 20, height: 22)
+                .shadow(color: medal.glow.opacity(0.55), radius: 2.5)
+                .frame(width: CommunityMetrics.u(110), height: CommunityMetrics.u(110))
             } else {
-                NotoText.text("\(rank)", size: 10)
-                    .foregroundStyle(CommunityPalette.textSecondary)
-                    .frame(width: 20, height: 22)
+                NotoText.text("\(rank)", size: CommunityMetrics.u(52))
+                    .foregroundStyle(Color.white)
+                    .frame(width: CommunityMetrics.u(110), height: CommunityMetrics.u(110))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -89,54 +94,54 @@ struct CommunityRankBadge: View {
     }
 }
 
-/// ランキングの行の背景(角丸・紺のグラデーション・青い枠と光。1〜3 位は枠と光がメダルの色)。
+/// ランキングの行の背景(角丸・紺のグラデーション・水色の枠と光。1〜3 位は光が強い)。
 struct CommunityRankingCardBackground: View {
     let rank: Int
 
     var body: some View {
-        let medal = CommunityRankingMedal.medal(for: rank)
-        let border = medal?.glow ?? CommunityPalette.cardBorder
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let top = rank <= 3
+        let glow = CommunityPalette.accent
+        RoundedRectangle(cornerRadius: CommunityMetrics.u(34), style: .continuous)
             .fill(CommunityPalette.postCardGradient)
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(border.opacity(medal == nil ? 1 : 0.85), lineWidth: 0.7)
+                RoundedRectangle(cornerRadius: CommunityMetrics.u(34), style: .continuous)
+                    .stroke(glow.opacity(top ? (rank == 1 ? 0.95 : 0.75) : 0.5), lineWidth: top ? 1 : 0.8)
             )
-            .shadow(color: border.opacity(medal == nil ? 0.35 : 0.55), radius: 3)
+            .shadow(color: glow.opacity(top ? (rank == 1 ? 0.6 : 0.4) : 0.22), radius: top ? 5 : 3)
     }
 }
 
-/// 人気・継続投稿・分析精度の切り替え(3 つ。選択中は青いグラデーションの光るカプセル)。
+/// 人気・継続投稿・分析精度の切り替え(3 つ。選択中は水色〜青の光るカプセル、他は枠だけ)。
 struct CommunityRankingTypePills: View {
     let selected: CommunityRankingType
     let onSelect: (CommunityRankingType) -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: CommunityMetrics.u(16)) {
             ForEach(CommunityRankingType.allCases, id: \.self) { type in
                 let isSelected = type == selected
                 Button {
                     onSelect(type)
                 } label: {
-                    NotoText.text(CommunityRankingText.typeTitle(type).text, size: 8.5)
+                    NotoText.text(CommunityRankingText.typeTitle(type).text, size: CommunityMetrics.u(32))
                         .foregroundStyle(isSelected ? Color.white : CommunityPalette.textSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 21)
+                        .frame(height: CommunityMetrics.u(70))
                         .background(
                             Capsule().fill(
                                 isSelected
                                     ? AnyShapeStyle(LinearGradient(
-                                        colors: [CommunityPalette.pillSelectedTop, CommunityPalette.pillSelectedBottom],
+                                        colors: [CommunityPalette.accent.opacity(0.9), CommunityPalette.pillSelectedBottom],
                                         startPoint: .top, endPoint: .bottom))
                                     : AnyShapeStyle(CommunityPalette.pillFill)
                             )
                         )
                         .overlay(
-                            Capsule().stroke(isSelected ? CommunityPalette.accent.opacity(0.8) : CommunityPalette.pillBorder, lineWidth: 0.7)
+                            Capsule().stroke(isSelected ? CommunityPalette.accent : CommunityPalette.outlineBorder, lineWidth: 0.8)
                         )
-                        .shadow(color: isSelected ? CommunityPalette.pillSelectedBottom.opacity(0.6) : .clear, radius: 3)
+                        .shadow(color: isSelected ? CommunityPalette.accent.opacity(0.7) : .clear, radius: 4)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -144,7 +149,7 @@ struct CommunityRankingTypePills: View {
                 .accessibilityIdentifier("community.ranking.type.\(type.rawValue)")
             }
         }
-        .frame(width: 214)
+        .frame(width: CommunityMetrics.u(782))
     }
 }
 

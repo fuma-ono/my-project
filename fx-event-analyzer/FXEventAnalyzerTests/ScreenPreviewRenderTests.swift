@@ -208,7 +208,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
     }
 
     func testRenderCommunityRankingPopularity() throws {
-        let api = mockClient("community/rankings", CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.popularity))
+        let api = mockClient("community/rankings", CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.popularityDesign))
         try renderFullScreen(name: "community-ranking-popularity") {
             CommunityRankingView(apiClient: api, tabSelection: .constant(0), flags: CommunityFeatureFlags(followEnabled: true))
         }
