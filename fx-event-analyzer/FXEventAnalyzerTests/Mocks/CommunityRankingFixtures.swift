@@ -35,6 +35,27 @@ enum CommunityRankingFixtures {
     }
     """ }
 
+
+    /// デザイン画像と同じ 5 行(いいね数・一言・フォロー状態つき)。見た目の確認用。
+    static var popularityDesign: String {
+        let authors = [
+            ("FXトレーダーK", "テクニカルとファンダメンタルズの両方から分析するのが得意です。", "false", 2842),
+            ("為替の森", "経済指標を中心に分析しています。", "false", 2120),
+            ("ユーザー0233", "チャート分析が得意です。", "false", 1870),
+            ("Market Master", "長期的な視点で分析しています。", "false", 1523),
+            ("FX好きネコ", "初心者にも分かりやすい分析を心がけています。", "true", 1210)
+        ]
+        let rows = authors.enumerated().map { index, a in
+            """
+            { "rank": \(index + 1), "author": { "id": "aaaaaaaa-0000-4000-8000-00000000060\(index)", "handle": null, "display_name": "\(a.0)", "bio": "\(a.1)", "followed_by_me": \(a.2) }, "is_me": false,
+              "metrics": { "score": \(a.3), "like_total": \(a.3), "follower_count": 0, "post_count": 9 } }
+            """
+        }.joined(separator: ",\n")
+        return """
+        { "type": "popularity", "status": "READY", "reason": null, "min_graded": null, "follower_data": "PREPARING", "items": [\(rows)] }
+        """
+    }
+
     static var streak: String { """
     {
       "type": "streak", "status": "READY", "reason": null, "min_graded": null, "follower_data": null,

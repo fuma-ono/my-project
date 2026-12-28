@@ -66,6 +66,23 @@ enum CommunityRankingText {
         "いいね \(metrics.likeTotal ?? 0)・フォロワー \(metrics.followerCount ?? 0)"
     }
 
+    /// カード用の 1 行(水色)。人気は「いいね 2,842 ・ フォロワー 0」。数の意味は一覧の詳しい行と同じ。
+    static func cardMetricLine(type: CommunityRankingType, metrics: CommunityRankingMetrics) -> String {
+        switch type {
+        case .popularity:
+            return "いいね \(grouped(metrics.likeTotal ?? 0)) ・ フォロワー \(grouped(metrics.followerCount ?? 0))"
+        case .streak:
+            return "連続 \(metrics.currentStreak ?? 0)週 ・ 最長 \(metrics.longestStreak ?? 0)週"
+        case .accuracy:
+            let rate = metrics.hitRate.map { CommunityRankingDisplay.percent($0) } ?? "-"
+            return "的中率 \(rate) ・ 判定 \(grouped(metrics.graded ?? 0))件"
+        }
+    }
+
+    static func grouped(_ value: Int) -> String {
+        value.formatted(.number.locale(Locale(identifier: "en_US")))
+    }
+
     static func streakLine(_ metrics: CommunityRankingMetrics) -> String {
         "\(metrics.currentStreak ?? 0)週連続(最長 \(metrics.longestStreak ?? 0)週・投稿した週 \(metrics.activeWeeks ?? 0))"
     }
