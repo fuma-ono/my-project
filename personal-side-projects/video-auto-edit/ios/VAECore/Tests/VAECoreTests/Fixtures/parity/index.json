@@ -1,0 +1,72 @@
+[
+ {
+  "scenario": "SYN-1",
+  "clips": 6,
+  "bytes": 147258
+ },
+ {
+  "scenario": "SYN-2",
+  "clips": 6,
+  "bytes": 140578
+ },
+ {
+  "scenario": "UGC-VLOG",
+  "clips": 5,
+  "bytes": 236884
+ },
+ {
+  "scenario": "UGC-VERT",
+  "clips": 5,
+  "bytes": 215709
+ },
+ {
+  "scenario": "UGC-SPORT",
+  "clips": 5,
+  "bytes": 233848
+ },
+ {
+  "scenario": "UGC-DAILY",
+  "clips": 6,
+  "bytes": 288403
+ },
+ {
+  "scenario": "EDGE-1CLIP",
+  "clips": 1,
+  "bytes": 30063
+ },
+ {
+  "scenario": "EDGE-30CLIPS",
+  "clips": 30,
+  "bytes": 594069
+ },
+ {
+  "scenario": "EDGE-ALLDARK",
+  "clips": 3,
+  "bytes": 61023
+ },
+ {
+  "scenario": "EDGE-ALLSTILL",
+  "clips": 3,
+  "bytes": 80563
+ },
+ {
+  "scenario": "EDGE-LONGSPEECH",
+  "clips": 3,
+  "bytes": 101468
+ },
+ {
+  "scenario": "EDGE-NOFACES",
+  "clips": 4,
+  "bytes": 111423
+ },
+ {
+  "scenario": "EDGE-PORTRAIT",
+  "clips": 3,
+  "bytes": 82234
+ },
+ {
+  "scenario": "EDGE-MIXED",
+  "clips": 5,
+  "bytes": 122144
+ }
+]

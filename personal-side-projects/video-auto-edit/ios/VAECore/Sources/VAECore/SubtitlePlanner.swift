@@ -24,7 +24,8 @@ public enum SubtitlePlanner {
     /// 語の始まりが区間の中で、終わりが end + 0.06 秒以内。区間が動画の終わり(clipDuration − 0.06 秒以降)まで使うなら、
     /// 最後の語は越えていても入れる(Python の render.confident_words)
     public static func confidentGroups(_ words: [TranscriptWord], start: Double, end: Double,
-                                       clipDuration: Double? = nil) -> (groups: [[TranscriptWord]], dropped: Int) {
+                                       clipDuration: Double? = nil, minConf: Double = SubtitlePlanner.minConf,
+                                       minWordConf: Double = SubtitlePlanner.minWordConf) -> (groups: [[TranscriptWord]], dropped: Int) {
         let tol = clipDuration.map { end >= $0 - endTolerance } == true ? 1.0 : endTolerance
         let inside = words.filter { start <= $0.s && $0.s < end && $0.e <= end + tol }
         var keep: [[TranscriptWord]] = []
@@ -44,16 +45,19 @@ public enum SubtitlePlanner {
     }
 
     /// segments と starts は書き出しの設計図(RenderPlanner.Spec)のもの。words は動画ごとの文字起こし
-    /// durations は動画ごとの長さ(動画の終わりまで使う区間の最後の語を残すため。無ければ 0.06 秒の許容だけ)
+    /// durations は動画ごとの長さ(動画の終わりまで使う区間の最後の語を残すため。無ければ 0.06 秒の許容だけ)。
+    /// minConf・minWordConf: 確信度の下限(既定は端末の音声認識の値。Python の文字起こしと比べるテストでは Python の値を渡す)
     public static func events(segments: [PlanSegment], starts: [Double], words: [Int: [TranscriptWord]],
-                              layout: SubtitleLayout, durations: [Int: Double] = [:]) -> (events: [SubtitleEvent], stats: Stats) {
+                              layout: SubtitleLayout, durations: [Int: Double] = [:], minConf: Double = SubtitlePlanner.minConf,
+                              minWordConf: Double = SubtitlePlanner.minWordConf) -> (events: [SubtitleEvent], stats: Stats) {
         var stats = Stats()
         var evs: [SubtitleEvent] = []
         for (i, s) in segments.enumerated() where i < starts.count {
             guard let ws = words[s.clip], !ws.isEmpty else { continue }
             let a = starts[i], b = starts[i] + s.dur
             let segEnd = s.start + s.dur
-            let (groups, dr) = confidentGroups(ws, start: s.start, end: segEnd, clipDuration: durations[s.clip])
+            let (groups, dr) = confidentGroups(ws, start: s.start, end: segEnd, clipDuration: durations[s.clip],
+                                               minConf: minConf, minWordConf: minWordConf)
             stats.droppedLowConfidence += dr
             for g in groups {                                       // 文ごとに別の字幕にする
                 let (cleaned, why) = Captions.cleanWords(Captions.dedupeRepeats(g))
