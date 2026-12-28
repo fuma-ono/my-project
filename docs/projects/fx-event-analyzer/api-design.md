@@ -2252,7 +2252,7 @@ MVPでは外部Provider向けのIngestion APIをクライアント公開APIと�
 
 - 規約への同意は要らない(投票と同じ)。許可リスト(ベータ)の制御対象は投稿の作成・編集とコメントの作成だけ(K1-1b)なので、フォローは許可リストの対象外。
 - キルスイッチ(write_mode)の対象外(新しい投稿・コメントを作らない)。`communityRouteClasses.ts` で両方 `NOT_STOPPED`。止めたいときは機能フラグで OFF にする。
-- ブロックすると双方向のフォローを DB の trigger(`trg_user_follows_on_block`)が外す。
+- ブロックすると双方向のフォローを外す(`PUT /community/blocks/:user_id` の中で `unfollow_user` を両方向に呼ぶ)。ブロック中・ブロックされている間は新しくフォローできない(`follow_user` が 404 を返す)。
 - 退会(アカウント削除)では `profiles` の CASCADE で `user_follows` / `user_follow_log` の行が消える。数の集計は退会済み・墓標の作者を返さない。
 - テーブル: `user_follows(follower_id, followed_id, created_at)`、`user_follow_log`(追記のみ。レート制限用)。両方 RLS 有効、anon / authenticated の権限なし(service_role のみ)。
 

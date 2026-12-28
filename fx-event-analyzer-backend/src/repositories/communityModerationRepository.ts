@@ -173,6 +173,17 @@ export async function addBlock(supabase: SupabaseClient, blockerId: string, bloc
       { onConflict: 'blocker_id,blocked_id', ignoreDuplicates: true },
     );
   if (error) throw error;
+  // A block ends any follow between the two users, in both directions (unfollow_user is idempotent; see the follow migration).
+  for (const [follower, followed] of [
+    [blockerId, blockedId],
+    [blockedId, blockerId],
+  ] as const) {
+    const { error: unfollowError } = await supabase.rpc('unfollow_user', {
+      p_follower_id: follower,
+      p_followed_id: followed,
+    });
+    if (unfollowError) throw unfollowError;
+  }
 }
 
 export async function removeBlock(supabase: SupabaseClient, blockerId: string, blockedId: string): Promise<void> {

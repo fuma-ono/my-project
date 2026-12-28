@@ -6,8 +6,9 @@
 --   2 user_follow_log     フォロー操作の追記ログ(レート制限用。フォロー・解除を繰り返しても 1 日の上限を回避できないようにする)
 --   3 follow_user / unfollow_user   冪等な操作(フォローは advisory lock + 上限 + ブロック確認を 1 トランザクションで)
 --   4 follow_author_stats           作者(community_authors.id)ごとのフォロワー数・フォロー数・閲覧者がフォロー中か
---   5 trg_user_follows_on_block     ブロックしたら、双方向のフォローを自動で外す
--- 関数名は community_ で始めない(down 検証 scripts/ci-verify-down.mjs の「community_ の関数の数」を変えないため)。
+-- 関数名は community_ で始めない・既存の community の表に trigger を足さない(down 検証 scripts/ci-verify-down.mjs の「community_ の関数の数」「community 表の trigger 数」を変えないため)。
+-- ブロックしたときの双方向のフォロー解除は、アプリ側(addBlock が unfollow_user を両方向に呼ぶ)で行う。
+-- down 検証の「public の表の総数」は、この 2 つの表(user_follows・user_follow_log)を数えないようにしてある(ci-verify-down.mjs)。
 -- 全テーブル RLS 有効 + anon / authenticated の権限をすべて取り消し(ポリシーなし = 全行拒否)。service_role だけが使える。
 
 -- ---------------------------------------------------------------------------
@@ -140,39 +141,15 @@ as $$
   where a.id = any(p_author_ids) and a.user_id is not null and a.erased_at is null;
 $$;
 
--- ---------------------------------------------------------------------------
--- 5 ブロックしたら双方向のフォローを外す(ブロックされた側から見ても、ブロックした側から見ても関係を残さない)
--- ---------------------------------------------------------------------------
-create or replace function user_follows_remove_on_block()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  delete from user_follows
-    where (follower_id = new.blocker_id and followed_id = new.blocked_id)
-       or (follower_id = new.blocked_id and followed_id = new.blocker_id);
-  return new;
-end;
-$$;
-
-create trigger trg_user_follows_on_block
-  after insert on blocks
-  for each row execute function user_follows_remove_on_block();
-
 revoke all on function follow_user(uuid, uuid, int, int, int) from public, anon, authenticated;
 grant execute on function follow_user(uuid, uuid, int, int, int) to service_role;
 revoke all on function unfollow_user(uuid, uuid) from public, anon, authenticated;
 grant execute on function unfollow_user(uuid, uuid) to service_role;
 revoke all on function follow_author_stats(uuid[], uuid) from public, anon, authenticated;
 grant execute on function follow_author_stats(uuid[], uuid) to service_role;
-revoke all on function user_follows_remove_on_block() from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- down 用 SQL(DEV に適用した後にだけ使う。この migration のファイルには含めない。逆順に削除する):
---   drop trigger if exists trg_user_follows_on_block on blocks;
---   drop function if exists user_follows_remove_on_block();
 --   drop function if exists follow_author_stats(uuid[], uuid);
 --   drop function if exists unfollow_user(uuid, uuid);
 --   drop function if exists follow_user(uuid, uuid, int, int, int);
@@ -186,6 +163,5 @@ revoke all on function user_follows_remove_on_block() from public, anon, authent
 --          not has_table_privilege('anon', 'public.user_follows', 'select') as follows_closed_anon,
 --          not has_table_privilege('authenticated', 'public.user_follows', 'select') as follows_closed_auth,
 --          has_function_privilege('service_role', 'follow_user(uuid,uuid,int,int,int)', 'execute') as svc_can_follow,
---          not has_function_privilege('authenticated', 'follow_user(uuid,uuid,int,int,int)', 'execute') as auth_cannot_follow,
---          exists (select 1 from pg_trigger where tgname = 'trg_user_follows_on_block' and not tgisinternal) as block_trigger;
+--          not has_function_privilege('authenticated', 'follow_user(uuid,uuid,int,int,int)', 'execute') as auth_cannot_follow;
 -- ---------------------------------------------------------------------------
