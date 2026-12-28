@@ -31,14 +31,12 @@ struct CommunityPostDetailCardView: View {
                     .padding(.top, CommunityMetrics.u(12))
                     .accessibilityIdentifier("community.post.held.\(display.id)")
             }
-            tags
-                .padding(.top, CommunityMetrics.u(18))
             if let title = display.title, !title.isEmpty {
-                CommunityFont.text(title, px: 30)
+                CommunityFont.text(title, px: 36)
                     .foregroundStyle(Color.white)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, CommunityMetrics.u(18))
+                    .padding(.top, CommunityMetrics.u(20))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("community.detail.title")
             }
@@ -59,37 +57,40 @@ struct CommunityPostDetailCardView: View {
     // MARK: 作者の行
 
     private var header: some View {
-        HStack(alignment: .center, spacing: CommunityMetrics.u(22)) {
-            CommunityAvatar(initial: display.avatarInitial, name: display.authorName, diameterPx: 96)
-            VStack(alignment: .leading, spacing: CommunityMetrics.u(6)) {
-                CommunityFont.text(display.authorName, px: 28)
-                    .foregroundStyle(Color.white)
-                    .lineLimit(1)
-                HStack(spacing: CommunityMetrics.u(12)) {
-                    CommunityFont.text(display.timeText, px: 22)
-                        .foregroundStyle(CommunityPalette.textSecondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                    if display.isEdited {
-                        CommunityFont.text(CommunityViewText.edited.text, px: 20)
+        HStack(alignment: .top, spacing: CommunityMetrics.u(20)) {
+            CommunityAvatar(initial: display.avatarInitial, name: display.authorName, diameterPx: 108, rounded: true)
+            VStack(alignment: .leading, spacing: CommunityMetrics.u(14)) {
+                HStack(alignment: .center, spacing: CommunityMetrics.u(14)) {
+                    HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(14)) {
+                        CommunityFont.text(display.authorName, px: 30)
+                            .foregroundStyle(Color.white)
+                            .lineLimit(1)
+                        CommunityFont.text(display.timeText, px: 23)
                             .foregroundStyle(CommunityPalette.textSecondary)
                             .lineLimit(1)
                             .fixedSize()
+                        if display.isEdited {
+                            CommunityFont.text(CommunityViewText.edited.text, px: 20)
+                                .foregroundStyle(CommunityPalette.textSecondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CommunityViewText.a11yAuthorLine(author: display.authorName, time: display.timeText))
+                    Spacer(minLength: CommunityMetrics.u(4))
+                    if let follow {
+                        CommunityFollowButton(viewModel: follow, authorName: display.authorName, cyanOutline: true)
+                    }
+                    menu
                 }
+                tags
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(CommunityViewText.a11yAuthorLine(author: display.authorName, time: display.timeText))
-            Spacer(minLength: CommunityMetrics.u(8))
-            if let follow {
-                CommunityFollowButton(viewModel: follow, authorName: display.authorName)
-            }
-            menu
         }
     }
 
     private var tags: some View {
-        HStack(spacing: CommunityMetrics.u(18)) {
+        HStack(spacing: CommunityMetrics.u(12)) {
             if let pair = display.pairText {
                 CommunityTagChip(text: pair, kind: .pair)
             }
@@ -114,14 +115,14 @@ struct CommunityPostDetailCardView: View {
                 if let attachment = attachments.first {
                     CommunityPostThumbnailView(attachment: attachment)
                 }
-                VStack(alignment: .leading, spacing: CommunityMetrics.u(10)) {
+                VStack(alignment: .leading, spacing: CommunityMetrics.u(8)) {
                     if let band = focusPriceBand {
-                        HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(14)) {
-                            CommunityFont.text(CommunityViewText.focusPriceBand.text, px: 22)
+                        VStack(alignment: .leading, spacing: CommunityMetrics.u(4)) {
+                            CommunityFont.text(CommunityViewText.focusPriceBand.text, px: 23)
                                 .foregroundStyle(CommunityPalette.textSecondary)
                                 .lineLimit(1)
-                            CommunityFont.text(band.text(pairSymbol: pairSymbol), px: 28)
-                                .foregroundStyle(CommunityPalette.eventText)
+                            CommunityFont.text(band.text(pairSymbol: pairSymbol), px: 40)
+                                .foregroundStyle(Color.white)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                         }
@@ -129,10 +130,11 @@ struct CommunityPostDetailCardView: View {
                         .accessibilityIdentifier("community.detail.focusPriceBand")
                     }
                     if let text = display.body, !text.isEmpty {
-                        CommunityFont.text(text, px: 22.5)
+                        CommunityFont.text(text, px: 21)
                             .foregroundStyle(CommunityPalette.textBody)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, CommunityMetrics.u(4))
                             .accessibilityIdentifier("community.detail.body")
                     }
                 }
@@ -220,7 +222,7 @@ struct CommunityPostThumbnailView: View {
                 placeholder
             }
         }
-        .frame(width: CommunityMetrics.u(250), height: CommunityMetrics.u(170))
+        .frame(width: CommunityMetrics.u(340), height: CommunityMetrics.u(190))
         .clipShape(RoundedRectangle(cornerRadius: CommunityMetrics.u(16), style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: CommunityMetrics.u(16), style: .continuous)
@@ -230,10 +232,70 @@ struct CommunityPostThumbnailView: View {
         .accessibilityIdentifier("community.detail.thumbnail")
     }
 
+    /// 画像が無いときの絵(ローソク足と上向きの矢印。見本のサムネイル)。
     private var placeholder: some View {
-        Image(systemName: "chart.xyaxis.line")
-            .font(.system(size: CommunityMetrics.u(56), weight: .regular))
-            .foregroundStyle(CommunityPalette.accent.opacity(0.8))
+        CommunityCandleChartArt()
+    }
+}
+
+/// ローソク足と上向きの矢印の絵(サムネイルの代わり。データではなく飾り)。
+struct CommunityCandleChartArt: View {
+    /// (始値, 終値, 高値, 安値) を 0...1 で。右上がりの並び。
+    private static let candles: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+        (0.30, 0.22, 0.34, 0.18), (0.24, 0.32, 0.36, 0.20), (0.32, 0.26, 0.37, 0.22), (0.27, 0.38, 0.41, 0.24),
+        (0.38, 0.33, 0.43, 0.30), (0.34, 0.46, 0.49, 0.31), (0.46, 0.41, 0.50, 0.38), (0.42, 0.54, 0.57, 0.40),
+        (0.54, 0.49, 0.58, 0.46), (0.50, 0.62, 0.65, 0.48), (0.62, 0.58, 0.67, 0.55), (0.59, 0.72, 0.75, 0.57),
+        (0.72, 0.68, 0.77, 0.65), (0.69, 0.80, 0.84, 0.67)
+    ]
+
+    var body: some View {
+        Canvas { context, size in
+            // 背景の格子
+            let grid = Color(red: 0.1, green: 0.25, blue: 0.4).opacity(0.5)
+            for i in 1..<5 {
+                var h = Path()
+                let y = size.height * CGFloat(i) / 5
+                h.move(to: CGPoint(x: 0, y: y)); h.addLine(to: CGPoint(x: size.width, y: y))
+                context.stroke(h, with: .color(grid), lineWidth: 0.4)
+            }
+            for i in 1..<7 {
+                var v = Path()
+                let x = size.width * CGFloat(i) / 7
+                v.move(to: CGPoint(x: x, y: 0)); v.addLine(to: CGPoint(x: x, y: size.height))
+                context.stroke(v, with: .color(grid), lineWidth: 0.4)
+            }
+            let n = CGFloat(Self.candles.count)
+            let padX = size.width * 0.06
+            let step = (size.width - padX * 2) / n
+            let bodyW = step * 0.5
+            func yPos(_ v: CGFloat) -> CGFloat { size.height * (0.92 - v * 0.82) }
+            for (i, c) in Self.candles.enumerated() {
+                let x = padX + step * (CGFloat(i) + 0.5)
+                let up = c.1 >= c.0
+                let color = up ? Color(red: 0.2, green: 0.8, blue: 0.6) : Color(red: 1.0, green: 0.35, blue: 0.45)
+                var wick = Path()
+                wick.move(to: CGPoint(x: x, y: yPos(c.2))); wick.addLine(to: CGPoint(x: x, y: yPos(c.3)))
+                context.stroke(wick, with: .color(color), lineWidth: 0.6)
+                let top = yPos(max(c.0, c.1)), bottom = yPos(min(c.0, c.1))
+                context.fill(Path(CGRect(x: x - bodyW / 2, y: top, width: bodyW, height: max(1, bottom - top))), with: .color(color))
+            }
+            // 上向きの矢印
+            let start = CGPoint(x: size.width * 0.08, y: size.height * 0.80)
+            let end = CGPoint(x: size.width * 0.90, y: size.height * 0.16)
+            var arrow = Path()
+            arrow.move(to: start)
+            arrow.addQuadCurve(to: end, control: CGPoint(x: size.width * 0.55, y: size.height * 0.78))
+            let blue = Color(red: 0.1, green: 0.6, blue: 1.0)
+            context.stroke(arrow, with: .color(blue), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+            var head = Path()
+            head.move(to: end)
+            head.addLine(to: CGPoint(x: end.x - 8, y: end.y + 1.5))
+            head.addLine(to: CGPoint(x: end.x - 2.5, y: end.y + 8))
+            head.closeSubpath()
+            context.fill(head, with: .color(blue))
+        }
+        .padding(CommunityMetrics.u(8))
+        .background(Color(red: 0, green: 0.07, blue: 0.16))
     }
 }
 
@@ -247,22 +309,22 @@ struct CommunityDetailLikeButton: View {
             Task { await viewModel.toggleLike() }
         } label: {
             HStack(spacing: CommunityMetrics.u(10)) {
-                Image(systemName: liked ? "heart.fill" : "heart")
-                    .font(.system(size: CommunityMetrics.u(28), weight: .semibold))
-                CommunityFont.text(CommunityViewText.likeButton.text, px: 24)
+                Image(systemName: "hand.thumbsup.fill")
+                    .font(.system(size: CommunityMetrics.u(30), weight: .semibold))
+                CommunityFont.text(CommunityViewText.likeButton.text, px: 26)
             }
             .foregroundStyle(Color.white)
-            .padding(.horizontal, CommunityMetrics.u(28))
-            .frame(minHeight: CommunityMetrics.u(60))
+            .padding(.horizontal, CommunityMetrics.u(30))
+            .frame(minHeight: CommunityMetrics.u(66))
             .background(
                 Capsule()
                     .fill(LinearGradient(
                         colors: liked
                             ? [CommunityPalette.pillSelectedTop, CommunityPalette.pillSelectedBottom]
-                            : [CommunityPalette.primaryTop, CommunityPalette.primaryBottom],
+                            : [CommunityPalette.hex(0x03337A), CommunityPalette.hex(0x022A66)],
                         startPoint: .top, endPoint: .bottom
                     ))
-                    .overlay(Capsule().stroke(CommunityPalette.primaryBorder, lineWidth: CommunityMetrics.u(2)))
+                    .overlay(Capsule().stroke(CommunityPalette.hex(0x2F8BFF), lineWidth: CommunityMetrics.u(2.5)))
             )
             .contentShape(Capsule())
         }

@@ -180,20 +180,18 @@ struct CommunityPostDetailView: View {
         NavigationLink {
             CommunityComparisonView(apiClient: apiClient, postId: post.id)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 3) {
                 Image(systemName: "arrow.left.arrow.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 6.5, weight: .semibold))
                     .foregroundStyle(V5P.cyan)
-                NotoText.text(CommunityRankingText.comparisonEntry.text, size: 8.5)
-                    .foregroundStyle(.white)
-                Spacer(minLength: 4)
+                NotoText.text(CommunityRankingText.comparisonEntry.text, size: 7)
+                    .foregroundStyle(CommunityPalette.linkLight)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 6, weight: .semibold))
                     .foregroundStyle(V5P.muted)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 24)
-            .background(AccountCardBackground())
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 14, alignment: .trailing)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

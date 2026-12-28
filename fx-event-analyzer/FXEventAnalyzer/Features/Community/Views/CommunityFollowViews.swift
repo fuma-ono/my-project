@@ -5,6 +5,8 @@ import SwiftUI
 struct CommunityFollowButton: View {
     @ObservedObject var viewModel: CommunityFollowViewModel
     let authorName: String
+    /// true のとき、フォロー中を水色の枠・水色の文字にする(詳細のデザイン画像)。
+    var cyanOutline = false
 
     var body: some View {
         let following = viewModel.state.following
@@ -15,7 +17,7 @@ struct CommunityFollowButton: View {
                 following ? CommunityFollowText.following.text : CommunityFollowText.follow.text,
                 px: 20
             )
-            .foregroundStyle(following ? CommunityPalette.linkLight : Color.white)
+            .foregroundStyle(following ? (cyanOutline ? CommunityPalette.accent : CommunityPalette.linkLight) : Color.white)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, CommunityMetrics.u(18))
@@ -34,7 +36,7 @@ struct CommunityFollowButton: View {
         if following {
             Capsule()
                 .fill(CommunityPalette.outlineFill)
-                .overlay(Capsule().stroke(CommunityPalette.outlineBorder, lineWidth: CommunityMetrics.u(2)))
+                .overlay(Capsule().stroke(cyanOutline ? CommunityPalette.accent : CommunityPalette.outlineBorder, lineWidth: CommunityMetrics.u(2)))
         } else {
             Capsule()
                 .fill(LinearGradient(
