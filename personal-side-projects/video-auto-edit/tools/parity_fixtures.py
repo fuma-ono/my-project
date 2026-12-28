@@ -12,8 +12,7 @@
 iOS 版との比較には影響しない):
 - CLIP の埋め込み(512 次元)は、素材セットごとの主成分(中心化しない SVD)24 次元に縮めて長さ 1 にそろえる
 - 数値は小数 4 桁(明るさのます目は整数)
-- Owner の素材(REAL-4)は、文字起こしの語(話した言葉)を入れない(公開のリポジトリに置くため。時刻だけの文の区切り・
-  発話の区間は残す)。顔の位置は入れる(数値だけ)
+- Owner の素材(REAL-4 など、eval/sets.json で Git・公開・再配布を禁じた組)は書き出さない(解析の数値も公開のリポジトリに置かない)
 """
 import argparse
 import copy
@@ -31,8 +30,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 
-SETS = ["SYN-1", "SYN-2", "REAL-4", "UGC-VLOG", "UGC-VERT", "UGC-SPORT", "UGC-DAILY"]
-PRIVATE = {"REAL-4"}                 # 話した言葉を入れない(Owner の撮影素材)
+SETS = ["SYN-1", "SYN-2", "UGC-VLOG", "UGC-VERT", "UGC-SPORT", "UGC-DAILY"]
+PRIVATE = {"REAL-1", "REAL-2", "REAL-3", "REAL-4"}    # Owner の撮影素材(eval/sets.json: Git・公開・再配布禁止)。書き出さない
 STYLES = ["vlog", "sns", "cinema"]
 EMB_DIM = 24
 CANVAS_SHORT = 1080
@@ -94,7 +93,7 @@ def project_emb(clips, dim=EMB_DIM):
         c["emb"] /= np.maximum(np.linalg.norm(c["emb"], axis=1, keepdims=True), 1e-9)   # 丸めた後にもう一度(両方で同じ値を使う)
 
 
-def normalize_clip(c, private=False):
+def normalize_clip(c):
     """フィクスチャに入れる値に丸める(Python の判断も、丸めた後の値から計算する)"""
     for f in c["frames"]:
         for k in ("sharp", "bright", "sat", "motion", "face_area", "appeal", "loud", "ground_margin", "text_margin", "t"):
@@ -111,12 +110,8 @@ def normalize_clip(c, private=False):
     c["duration"] = r4(c["duration"])
     c["created"] = r4(c["created"])
     ts = [{"s": r4(g["s"]), "e": r4(g["e"])} for g in (c.get("tsegments") or [])]
-    if private:
-        c["words"] = []
-        c["tsegments"] = ts
-    else:
-        c["words"] = [{"w": w["w"], "s": r4(w["s"]), "e": r4(w["e"]), "p": r4(w.get("p", 1.0))} for w in (c.get("words") or [])]
-        c["tsegments"] = [dict(g, text=o.get("text", "")) for g, o in zip(ts, c.get("tsegments") or [])]
+    c["words"] = [{"w": w["w"], "s": r4(w["s"]), "e": r4(w["e"]), "p": r4(w.get("p", 1.0))} for w in (c.get("words") or [])]
+    c["tsegments"] = [dict(g, text=o.get("text", "")) for g, o in zip(ts, c.get("tsegments") or [])]
     return c
 
 
@@ -410,6 +405,9 @@ def export(a):
     os.makedirs(a.out, exist_ok=True)
     scen = {}
     for set_id in a.sets:
+        if set_id in PRIVATE:
+            print(f"書き出さない(Owner の素材。Git・公開・再配布禁止): {set_id}", file=sys.stderr)
+            continue
         p = os.path.join(a.cache, f"set-{set_id}.pkl")
         if not os.path.exists(p):
             print(f"解析がありません(analyze を先に): {set_id}", file=sys.stderr)
@@ -428,7 +426,7 @@ def export(a):
     for sid, clips in scen.items():
         clips = copy.deepcopy(clips)
         project_emb(clips) if not sid.startswith("EDGE") else None
-        clips = [normalize_clip(c, private=sid in PRIVATE) for c in clips]
+        clips = [normalize_clip(c) for c in clips]
         for c in clips:
             c["emb"] = np.asarray(c["emb"], float)
             if sid.startswith("EDGE"):

@@ -1,6 +1,6 @@
 # 編集エンジンの移植仕様(Python 参照実装 → iOS / Swift)
 
-最終更新: 2026-12-24(エンジン担当。基準のコミット: `claude/video-autoedit-q06-sports` の Q-36 時点。Q-36 で、カットの明るさの段差を書き出しで見える範囲の明るさで測るようにし、解析に明るさのます目 `bright_grid` を足した(§1・§7)。Q-35 で、実機の前の画面のレビューで iOS 版が先に変えた 3 つの値(最初のフェードイン・縦の字幕・切り抜きの拡大の上限)を Python 版にもそろえた)
+最終更新: 2026-12-28(エンジン担当。Q-38 で Python 版との判断の突き合わせ(黄金の入出力と VAECore の `ParityTests`)を足した(§12)。2026-12-24: 基準のコミット: `claude/video-autoedit-q06-sports` の Q-36 時点。Q-36 で、カットの明るさの段差を書き出しで見える範囲の明るさで測るようにし、解析に明るさのます目 `bright_grid` を足した(§1・§7)。Q-35 で、実機の前の画面のレビューで iOS 版が先に変えた 3 つの値(最初のフェードイン・縦の字幕・切り抜きの拡大の上限)を Python 版にもそろえた)
 
 Swift 版(`ios/VAECore`)が Python 版と同じ編集の判断をするための仕様。**数値は Python 版の定数そのもの**で、
 変えるときは Python 側で評価(7 セット)してから両方を変える。各項目に Python の関数と、振る舞いを固定している
@@ -261,3 +261,31 @@ Q-33 の位置の好みは、ひらがなだけの長い文(端末では 1 つ�
 
 点の z スコアは素材の中での相対値なので、特徴を置き換えても §3 の式の形と係数はそのまま使える。絶対値で比べている所(§2 の明るさ・鮮明さ・動き、§5 の score < −0.8・0.3・`fill_min`)は、
 sharp と motion の定義(§1、短辺 360 px・2 fps)を同じにすれば同じ値になる。縮小の方法(補間)が違うとラプラシアンの分散が変わるので、Python の値と合成動画で突き合わせる
+
+## 12. Python 版との判断の突き合わせ(Q-38、2026-12-28)
+
+**同じ特徴量を入れたら、Swift 版(VAECore)が Python 版と同じ編集の判断をするか**を、黄金の入出力で毎回の CI で確かめる。
+
+- 作り方(エンジン): `tools/parity_fixtures.py analyze --cache <ローカル>`(評価の素材セットを解析。顔の位置も残す。重い)→
+  `export --cache <同じ> --out <iOS>/VAECore/Tests/VAECoreTests/Fixtures/parity`。各ファイル = 素材の組 1 つ: VAECore の `ClipAnalysis` と同じ形の特徴量と、
+  Python 版がそれを vlog / sns / cinema で編集した判断(`planner.plan` 2 回(拍あり)・`render` の判断の部分・`title.plan_title`・字幕(`confident_words` → `clean_words` → `arabic_numerals` → `build_events` → `fit_reading_speed`)・BGM の雰囲気と BPM)。**動画・音声は含まない**
+- 素材: SYN-1・SYN-2(合成。文字起こしを含む)、UGC-VLOG・UGC-VERT・UGC-SPORT・UGC-DAILY(CC BY 4.0 の公開動画の数値だけ)、境界条件 9 組(EDGE-1CLIP・30CLIPS・ALLDARK・ALLSTILL・LONGSPEECH・TALKS(会話だけの 6 本: 日付・時刻・言い淀み・合図・撮影の確認・長い文・確信度の低い文)・NOFACES・PORTRAIT・MIXED(ぶれ・顔の位置・720p・540p))。
+  **REAL-4 などの Owner の素材は入れない**(`eval/sets.json` の権利で Git・公開・再配布禁止。`export` は書き出しを断る)
+- フィクスチャを小さくするため、CLIP の埋め込みは素材の組ごとの主成分(中心化しない SVD)24 次元に縮めて長さ 1 に、数値は小数 4 桁(明るさのます目は整数)。**Python の判断も縮めて丸めた値から計算する**ので両側の入力は同じ
+- Swift: `VAECoreTests/ParityTests`。アプリと同じ流れ(`Planner.plan` ×2 → `RenderPlanner.makeSpec` → `TitlePlanner.plan` → `SubtitlePlanner.events`)で判断し、
+  区間の数・順番・動画・会話・種類・拍の数・章・顔の数(一致)、始まり・終わり・長さ(±0.002 秒)、点(±0.002)、目標・合計(±0.011)、雰囲気・BPM・拍の長さ・知らせ・除外・候補の数・画面の大きさ(一致)、
+  露出と段差のガンマ(±0.002)、ゆっくり寄る・ディゾルブ(一致)、切り抜きの位置(±0.001、する/しないは一致)、J/L カット(一致)、タイトル(一致)、字幕の表示(数・行の文字が一致、時刻 ±0.002)、字幕の数え(出さなかった文・外した発話・速すぎる表示)を比べる。違いはテストの失敗(`strict`)
+- **意図した違い**(テストでは Python の値を渡すか、理由つきの許容にする):
+  ①「ほぼ同じ場面」の近さのしきい値は特徴ごと(CLIP 0.93、iOS の色の特徴 0.95、Vision 0.85。§11)→ テストは 0.93 を渡す
+  ②字幕の確信度の下限は音声認識ごと(Python 0.70・0.10、端末 0.5・0.05)→ テストは Python の値を渡す(`SubtitlePlanner.events(minConf:minWordConf:)`)
+  ③文節: 端末は BudouX を使わない(§9 の端末での注意)。比べる字幕は、端末と同じ文節の分け方(`parity_fixtures.DevicePhraser` = `SubtitleLayout.phrases`)で Python が作ったもの。BudouX の字幕との行の違いは表に参考で出す
+  ④字幕の幅はフォントで測らず、両方で `SubtitleLayout.approxMeasure` の式。字の大きさは Python の値(`subtitle_font_size`。iOS の `VideoRenderer.subtitleFontSize` は App の中で、同じ値は Q-37 のテストで確かめている)
+  ⑤ディゾルブ: 元の動画に続きが足りないとき、Python は最後のコマを伸ばして重ね、iOS はディゾルブをやめる(その所の J/L カットも変わる)。許容 `dissolveNeedsSourceTail`
+  ⑥切り抜きの顔: Python は区間から等間隔に 5 コマを動画から取り出し、iOS はその時刻に最も近い解析のフレーム(2 fps、最大 0.25 秒ずれ)。フィクスチャの Python 側も同じ近いフレームの顔で計算する
+  ⑦BGM の音そのもの(iOS は作り直した合成)。比べるのは雰囲気・BPM・拍の長さだけ
+- **見つかって直した移植の漏れ**(iOS 9ee4534): Q-04 の `sentence_edges`(候補の端を文の端に寄せる・会話の有無に文を数える・止まった画の短縮と止まった端の削りを文があればしない)、
+  Q-09 の `fit_speech_to_beats` と拍に合わせて文の途中に掛かったときの寄せ直し、SNS の切り抜きの顔を 5 コマで探す、Python の `round`(偶数への丸め)と同じ丸め(切り替わりのフレーム番号・縮める長さ・拍の数)、
+  字幕の語を文の区切り(tsegments)の重なりで分ける(`SubtitlePlanner.events(sentences:)`。アプリは渡さず、端末の tsegments と同じ分け方の句読点・間で分ける。0.7 秒以上の文を出す結果は同じ)
+- 結果: 直す前 32 / 42 通り(4100 / 4172 項目、run 52252538409 の VAECore、最初のフィクスチャ)、直した後 **45 / 45 通り(4653 / 4653 項目)**(run 52254238479、9ee4534 の上の fd5b8ea)。表は IOS_APP.md の「Python 版との判断の突き合わせ」
+- **エンジンの判断を変えたら**: 評価(§ 冒頭)の後に `parity_fixtures.py export` でフィクスチャを作り直して iOS のブランチに入れる。`ParityTests` が落ちた所が、iOS に移植する所
+- 確かめていないこと: 端末の解析そのもの(Vision の特徴量・鮮明さ・動きの値が Python と同じか)は対象外(このテストは同じ特徴量からの判断だけ)。端末の解析の値の突き合わせは実機の素材で(§11)

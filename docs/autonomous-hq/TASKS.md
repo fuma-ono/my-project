@@ -180,6 +180,15 @@
   テスト `tests/test_q37_landscape_subtitles.py` 5 件(大きさ・最小・正方形・縦は 7% のまま、縦に持ったスマホで約 16pt、16 文字が幅に収まり 2 行まで・文字が欠けない、行の分け方が 54 画素と同じ、ASS の Fontsize・MarginV)。
   `test_q35_ios_parity.py` の横の値(54・36)を 70・46 に直した(仕様の変更。消したテストは無い)。見本のコマ(前・後、縦に持ったスマホの見え方)は /home/claude/evalout/q37/(Git に入れない)
   iOS の合成(Core Image の CIColorControls・CIGammaAdjust)が FFmpeg の eq と同じ明るさになるかは実機・シミュレーターの書き出しで測っていない
+- [x] Q-38 iOS 版(VAECore)が Python 版と同じ編集の判断をするかの突き合わせ(iOS の分岐は Q-24 の時点で、Q-25〜Q-37 は少しずつ移植していた)(2026-12-28)
+  → エンジン `tools/parity_fixtures.py`(69b8583): 評価の素材(SYN-1/2・UGC 4 組)と境界条件 9 組の特徴量と、Python 版の判断(構成・書き出しの判断・タイトル・字幕・BGM の拍)を JSON に(動画・音声なし、REAL-4 は権利で入れない)。
+  iOS `ParityTests`: 15 組 × vlog/sns/cinema = 45 通りで比べる(ENGINE_PORTING_SPEC §12)。**直す前** 32 / 42 通り一致(最初のフィクスチャ)。
+  違い: ①Q-04 の文の途中で切らない(`sentence_edges`)が未移植(会話の動画で区間が文の途中から始まる・終わる。SYN-1・SYN-2・EDGE-LONGSPEECH)
+  ②Q-09 の話の拍への合わせ込み(`fit_speech_to_beats`)・拍で文の途中に掛かったときの寄せ直しが未移植 ③SNS の切り抜きの顔を区間のすべてのフレームで探していた(Python は 5 コマ。UGC-SPORT・UGC-DAILY の SNS で切り抜きの位置が最大 0.085 ずれ、段差のガンマも変わった)
+  ④丸め(Python の偶数への丸め)。→ iOS 9ee4534 で移植。**直した後 45 / 45 通り・4653 / 4653 項目が一致**(run 52254238479)、81fac9b で違いをテストの失敗に。
+  意図した違い(テストに理由つきで書いた): しきい値(場面の近さ・字幕の確信度)は特徴・音声認識ごと、端末は BudouX なし(BudouX の字幕との行の違いは 45 通りのうち 7 通りで 1〜5 表示、参考)、
+  元の動画の続きが足りないディゾルブ(Python は最後のコマを伸ばす、iOS はやめる。cinema を中心に 28 か所)、BGM の音そのもの。
+  **残り**: ディゾルブの続きが足りないとき iOS もコマを伸ばす(App の VideoRenderer。cinema で動画の終わりまで使う区間の後のつなぎが、ディゾルブでなく切り替えになる)。端末の解析の値そのものは実機の素材で
 - [x] D-01 iOS への移植仕様 `docs/autonomous-hq/ENGINE_PORTING_SPEC.md`(判断の規則と定数、Python の関数とテストの対応、CLIP が無い端末での扱い)
 - [x] R-05 アプリの書き出し(pipeline・highlight_poc)でも `reazon` を選べるようにする(今は quality_eval だけ)
   → `python -m vae run ... --model reazon` で書き出し・verify まで確認(合成の会話。字幕は日本語で出る)
