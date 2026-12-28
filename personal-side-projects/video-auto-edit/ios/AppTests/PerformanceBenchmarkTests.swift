@@ -6,7 +6,7 @@ import XCTest
 @testable import AIVideoEdit
 
 /// 速さの測定(段階ごとの時間)。決まった場面(サンプルの景色 3 本 + 縦の動画 1 本、字幕・タイトルあり、短辺 360)で、
-/// 前からの合成(`CompositingTweaks.standard`)と速い合成(`.fast` など)を **同じ run の中で** 書き出して比べ、
+/// 前からの合成(`CompositingTweaks.legacy`、BGM・字幕の画像も順番どおり)と速い合成(`.fast` = 既定)を **同じ run の中で** 書き出して比べ、
 /// できあがりが同じ(画素の差・長さ・音)であることを確かめる。CI のランナーの速さは run ごとに 2 倍ほど違うので、
 /// 比べるのは同じテストの中の比(前の形 / 速い形)。ログの行は「VAE-PERF」で始まる。
 /// CI では、ふつうの Debug のテストのほかに、Release(最適化あり)でこのクラスだけを動かす(実機のアプリは Release)
@@ -119,13 +119,14 @@ final class PerformanceBenchmarkTests: XCTestCase {
         var result: VideoRenderer.Result
     }
 
-    func export(_ sc: Scenario, tweaks: CompositingTweaks, name: String) async throws -> ExportRun {
+    func export(_ sc: Scenario, tweaks: CompositingTweaks, name: String, parallelPrep: Bool = true) async throws -> ExportRun {
         let perf = PerfStats.shared
         perf.reset()
         perf.enabled = true
         defer { perf.enabled = false }
         let r = VideoRenderer()
         r.tweaks = tweaks
+        r.parallelPrep = parallelPrep
         let work = Self.root.appendingPathComponent("work-\(name)-\(UUID().uuidString.prefix(6))", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         let out = work.appendingPathComponent("\(name).mp4")
@@ -139,8 +140,9 @@ final class PerformanceBenchmarkTests: XCTestCase {
 
     /// 書き出しの段階の表(前の形と速い形を並べ、比 = 前 / 速い)
     static func table(_ runs: [ExportRun], frames: Int) -> String {
-        let keys = ["render.loadSources", "render.audio.readPCM", "render.audio.musicSynth", "render.audio.mixAndLoudness",
-                    "render.audio.writeCAF", "render.textImages", "render.exportSession", "export.compose.frame",
+        let keys = ["render.loadSources", "render.audio.readPCM", "render.audio.musicSynth", "render.audio.musicWait",
+                    "render.audio.mixAndLoudness", "render.audio.writeCAF", "render.textImages", "render.textWait",
+                    "render.exportSession", "export.compose.frame",
                     "export.compose.render", "export.compose.queueWait"]
         var lines = ["stage | " + runs.map { $0.name }.joined(separator: " | ")]
         for k in keys {
@@ -154,6 +156,10 @@ final class PerformanceBenchmarkTests: XCTestCase {
         lines.append("total wall | " + runs.map { String(format: "%.2f s (%.1f ms/frame)", $0.seconds, $0.seconds / Double(max(1, frames)) * 1000) }
             .joined(separator: " | "))
         lines.append("compose in flight (peak) | " + runs.map { "\($0.inflightPeak)" }.joined(separator: " | "))
+        lines.append("buffers (source iosurface/plain, output iosurface/plain) | " + runs.map { r in
+            ["export.buffer.source.iosurface", "export.buffer.source.plain", "export.buffer.output.iosurface", "export.buffer.output.plain"]
+                .map { "\(r.stats[$0]?.count ?? 0)" }.joined(separator: "/")
+        }.joined(separator: " | "))
         return lines.joined(separator: "\n")
     }
 
@@ -208,11 +214,62 @@ final class PerformanceBenchmarkTests: XCTestCase {
         return diffs
     }
 
+    /// 解析: コマを取り出してから調べる(前の形)と、次のコマを先に取り出しながら調べる(overlapDecode)で、
+    /// 結果がまったく同じことを確かめ、時間を比べる(前 → 新 → 新 → 前 の順)
+    func test0_AnalysisOverlapMatchesSequential() async throws {
+        executionTimeAllowance = 600
+        let sc = try await scenario()
+        let urls = sc.sources.keys.sorted().compactMap { sc.sources[$0] }
+        func run(_ overlap: Bool) async throws -> (secs: Double, clips: [ClipAnalysis], stats: [String: PerfStats.Entry]) {
+            let perf = PerfStats.shared
+            perf.reset()
+            perf.enabled = true
+            defer { perf.enabled = false }
+            let analyzer = VideoAnalyzer()
+            analyzer.overlapDecode = overlap
+            let det = SpeechDetector()
+            det.recognize = true
+            analyzer.speechDetector = det
+            analyzer.workDir = Self.root
+            let t0 = Date()
+            var out: [ClipAnalysis] = []
+            for (i, u) in urls.enumerated() {
+                out.append(try await analyzer.analyze(url: u, idx: i, name: "clip\(i)", fallbackCreated: 1_700_000_000 + Double(i)))
+            }
+            return (Date().timeIntervalSince(t0), out, perf.snapshot())
+        }
+        let a1 = try await run(false), b1 = try await run(true), b2 = try await run(true), a2 = try await run(false)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys]
+        for (x, y) in [(a1, b1), (a1, b2), (a1, a2)] {
+            for (cx, cy) in zip(x.clips, y.clips) {
+                let same = try enc.encode(cx) == enc.encode(cy)
+                if !same {
+                    let pixelSame = cx.frames.map { [$0.t, $0.sharp, $0.bright, $0.sat, $0.motion] } == cy.frames.map { [$0.t, $0.sharp, $0.bright, $0.sat, $0.motion] }
+                    Self.log("analysis differs for \(cx.name): pixel metrics same \(pixelSame), emb same \(cx.emb == cy.emb), faces same \(cx.frames.map { $0.faces } == cy.frames.map { $0.faces })")
+                }
+                XCTAssertTrue(same, "解析の結果が同じ(\(cx.name))")
+            }
+        }
+        func stage(_ r: (secs: Double, clips: [ClipAnalysis], stats: [String: PerfStats.Entry]), _ k: String) -> String {
+            String(format: "%.2f", r.stats[k]?.total ?? 0)
+        }
+        var lines = ["analysis stage | sequential (1st) | overlap (1st) | overlap (2nd) | sequential (2nd)"]
+        for k in ["analyze.open", "analyze.decodeFrames", "analyze.vision", "analyze.aesthetics", "analyze.metrics", "analyze.loudness",
+                  "analyze.speech.exportMono", "analyze.speech.classify", "analyze.speech.recognize", "analyze.shots"] {
+            lines.append("\(k) | " + [a1, b1, b2, a2].map { stage($0, k) }.joined(separator: " | "))
+        }
+        lines.append("total wall | " + [a1, b1, b2, a2].map { String(format: "%.2f s", $0.secs) }.joined(separator: " | "))
+        lines.append(String(format: "analysis ratio sequential/overlap %.2f (best of 2: %.2f / %.2f)", (a1.secs + a2.secs) / (b1.secs + b2.secs),
+                            min(a1.secs, a2.secs), min(b1.secs, b2.secs)))
+        Self.log(lines.joined(separator: "\n"))
+    }
+
     /// 前からの形 → 速い形 の順に書き出す(段階ごとの時間を表にし、できあがりが同じことを確かめる)
     func test1_ExportLegacyThenFast() async throws {
         executionTimeAllowance = 600
         let sc = try await scenario()
-        let legacy = try await export(sc, tweaks: .standard, name: "legacy")
+        let legacy = try await export(sc, tweaks: .legacy, name: "legacy", parallelPrep: false)
         let fast = try await export(sc, tweaks: .fast, name: "fast")
         let frames = Int((sc.spec.total * 30).rounded())
         Self.log("export order legacy → fast (\(frames) frames, \(sc.spec.width)x\(sc.spec.height), SharedCIContext metal \(SharedCIContext.shared.usesMetal), lanes \(CompositorLanes.count))")
@@ -227,7 +284,7 @@ final class PerformanceBenchmarkTests: XCTestCase {
         executionTimeAllowance = 600
         let sc = try await scenario()
         let fast = try await export(sc, tweaks: .fast, name: "fast")
-        let legacy = try await export(sc, tweaks: .standard, name: "legacy")
+        let legacy = try await export(sc, tweaks: .legacy, name: "legacy", parallelPrep: false)
         let frames = Int((sc.spec.total * 30).rounded())
         Self.log("export order fast → legacy (\(frames) frames)")
         Self.log(Self.table([legacy, fast], frames: frames))
@@ -235,18 +292,17 @@ final class PerformanceBenchmarkTests: XCTestCase {
         _ = try await assertSameOutput(legacy, fast, maxDiff: 1.0)
     }
 
-    /// 速い形に、元のコマを YUV のまま受け取る形(yuvSource)を足したもの。色の変換が変わるので、差を測る
-    func test3_ExportYUVSource() async throws {
+    /// 速い形から IOSurface の受け渡し(surfaceBuffers)だけを外したものと比べる(その工夫だけの効き目を測る)
+    func test3_ExportSurfaceBuffersEffect() async throws {
         executionTimeAllowance = 600
         let sc = try await scenario()
+        let noSurface = try await export(sc, tweaks: CompositingTweaks.fast.subtracting(.surfaceBuffers), name: "fast-surface")
         let fast = try await export(sc, tweaks: .fast, name: "fast")
-        let yuv = try await export(sc, tweaks: CompositingTweaks.fast.union(.yuvSource), name: "fast+yuv")
         let frames = Int((sc.spec.total * 30).rounded())
-        Self.log("export order fast → fast+yuv (\(frames) frames)")
-        Self.log(Self.table([fast, yuv], frames: frames))
-        Self.log(String(format: "export ratio fast/fast+yuv %.2f", fast.seconds / yuv.seconds))
-        // 色の変換の違いを測るだけ(既定では使わない)。前からの合成の見た目の比べ方(差 < 8)を満たすかを見る
-        _ = try await assertSameOutput(fast, yuv, maxDiff: 8)
+        Self.log("export order fast-surface → fast (\(frames) frames)")
+        Self.log(Self.table([noSurface, fast], frames: frames))
+        Self.log(String(format: "export ratio (fast-surface)/fast %.2f", noSurface.seconds / fast.seconds))
+        _ = try await assertSameOutput(noSurface, fast, maxDiff: 1.0)
     }
 
     // MARK: - 合成の 1 コマの手間(1920×1080)

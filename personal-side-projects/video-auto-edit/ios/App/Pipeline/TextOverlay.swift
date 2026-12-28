@@ -22,6 +22,16 @@ struct TextOverlay: @unchecked Sendable {
     }
 }
 
+/// 並べて作った結果を、番号の順に集める入れ物(別々のスレッドから set する)
+final class Slots<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [T?]
+    init(_ n: Int) { items = [T?](repeating: nil, count: n) }
+    func set(_ i: Int, _ v: T) { lock.lock(); items[i] = v; lock.unlock() }
+    /// 作れなかったもの(nil)を除いて、番号の順に
+    var values: [T] { lock.lock(); defer { lock.unlock() }; return items.compactMap { $0 } }
+}
+
 /// 文字を画像にする(UIKit。日本語はシステムのフォント = ヒラギノ角ゴシック)
 enum TextRenderer {
     /// 字幕の見た目(Python の字幕の「clean」: 太めのゴシック、白、黒の縁取りとやわらかい影)。
@@ -207,15 +217,17 @@ enum TextRenderer {
         let font = subtitleFont(fontSize)
         let outline = subtitleOutline(fontSize)
         let blur = halo(outline)
-        var out: [TextOverlay] = []
-        for e in events {
-            guard let cg = image(lines: e.lines, font: font, outline: outline, shadow: blur) else { continue }
+        // 表示ごとの画像は互いに関係ないので、CPU のコアの数だけ並べて作る(順番と中身は 1 つずつ作ったときと同じ)
+        let slots = Slots<TextOverlay>(events.count)
+        DispatchQueue.concurrentPerform(iterations: events.count) { k in
+            let e = events[k]
+            guard let cg = image(lines: e.lines, font: font, outline: outline, shadow: blur) else { return }
             let x = (Double(width) - Double(cg.width)) / 2
             let y = Double(height) * bottom - outline * 2 - blur * 2 - 2
             let ci = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: CGFloat(x), y: CGFloat(max(0, y))))
-            out.append(TextOverlay(image: ci, start: e.s, end: e.e, fadeIn: 0.08, fadeOut: 0.08))
+            slots.set(k, TextOverlay(image: ci, start: e.s, end: e.e, fadeIn: 0.08, fadeOut: 0.08))
         }
-        return out
+        return slots.values
     }
 
     /// 冒頭のタイトル → 重ねる文字(Vlog = 左下・日付と曜日、シネマ = 下寄りの中央・字間を空けて)

@@ -41,13 +41,16 @@ struct CompositingTweaks: OptionSet, Sendable {
     static let opaqueBase = CompositingTweaks(rawValue: 32)
     /// 合成の依頼を、1 本の直列のキューではなく、2〜3 本のキューで並べて描く(CPU で組み立てる間に、前のコマを GPU が描ける)
     static let concurrentFrames = CompositingTweaks(rawValue: 64)
-    /// 元の動画のコマを BGRA に変換させず、YUV(4:2:0)のまま受け取る(1 コマごとの変換と、大きな BGRA の画素の入れ物を省く)。
-    /// 色の変換を Core Image が行うので、わずかに色が違うことがある(速さのテストで差を測る)
-    static let yuvSource = CompositingTweaks(rawValue: 128)
-    /// 既定: 結果の変わらない skipIdleText だけ。ほかの 2 つは CI のシミュレーターで速くならなかった(IOS_APP.md の測定)
-    static let standard: CompositingTweaks = [.skipIdleText]
-    /// 速さのテストで比べる、結果の変わらない工夫をすべて入れた形
-    static let fast: CompositingTweaks = [.skipIdleText, .sharedContext, .cachedStatics, .opaqueBase, .concurrentFrames]
+    /// 元のコマ・書き出すコマの画素の入れ物を、GPU(Metal)が直接読み書きできる IOSurface にしてもらう(Core Image が
+    /// CPU で写し替えない)。結果は同じ。速さのテスト(2026-12-28)で、合成の 1 コマが 1080p の単体の測定(8 ms)の 25〜60 倍
+    /// (360p で 200〜500 ms)かかっていたため
+    static let surfaceBuffers = CompositingTweaks(rawValue: 128)
+    /// 前からの形(2026-12-28 まで): 結果の変わらない skipIdleText だけ。速さのテストで新しい形と比べる
+    static let legacy: CompositingTweaks = [.skipIdleText]
+    /// 既定: 結果の変わらない工夫をすべて(色の調整を 1 回・ぼかしを縮小 は見た目がわずかに変わり、CI で速くならなかったので入れない)
+    static let standard: CompositingTweaks = [.skipIdleText, .sharedContext, .cachedStatics, .opaqueBase, .concurrentFrames, .surfaceBuffers]
+    /// 速さのテストで比べる形(= 既定)
+    static let fast: CompositingTweaks = standard
 }
 
 /// アプリで 1 つの CIContext(CompositingTweaks.sharedContext)。CIContext はどのスレッドから使ってもよい
@@ -160,6 +163,13 @@ class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
     }
 
+    /// GPU が直接読み書きできる画素の入れ物(IOSurface・Metal)の指定(VAECompositorSurface)
+    static let surfaceAttributes: [String: any Sendable] = [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferIOSurfacePropertiesKey as String: [String: Int](),
+        kCVPixelBufferMetalCompatibilityKey as String: true,
+    ]
+
     /// HDR(HLG・Dolby Vision・PQ)の動画は、AVFoundation に SDR(BT.709)へ変換してから渡してもらう。
     /// 8 bit の BGRA で受け取り、SDR の H.264 で書き出すため(HDR のまま受けると色が白っぽく・暗くずれる)
     var supportsHDRSourceFrames: Bool { false }
@@ -212,6 +222,9 @@ class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         var base: CIImage? = tweaks.contains(.opaqueBase) ? nil : black
         for layer in inst.layers {
             guard let src = request.sourceFrame(byTrackID: layer.trackID) else { continue }
+            if perf.enabled {                                               // 速さのテストで、画素の入れ物の種類を数える
+                perf.add(CVPixelBufferGetIOSurface(src) != nil ? "export.buffer.source.iosurface" : "export.buffer.source.plain", 0)
+            }
             let img = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size, tweaks: tweaks)
             if let below = base {
                 base = img.composited(over: below)
@@ -235,6 +248,9 @@ class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
                 img = img.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(a))])
             }
             image = img.composited(over: image).cropped(to: canvas)
+        }
+        if perf.enabled {
+            perf.add(CVPixelBufferGetIOSurface(out) != nil ? "export.buffer.output.iosurface" : "export.buffer.output.plain", 0)
         }
         let ctx = tweaks.contains(.sharedContext) ? SharedCIContext.shared.context : ownContext()
         let renderTok = perf.begin("export.compose.render")
@@ -343,13 +359,12 @@ class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
 }
 
 
-/// 元の動画のコマを YUV(4:2:0)のまま受け取る合成(CompositingTweaks.yuvSource)。ほかは VAECompositor と同じ
-final class VAECompositorYUV: VAECompositor {
-    override var sourcePixelBufferAttributes: [String: any Sendable]? {
-        [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                                                      kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-                                                      kCVPixelFormatType_32BGRA]]
-    }
+/// 元のコマ・書き出すコマを IOSurface(GPU が直接読み書きできる入れ物)で受け渡す合成(CompositingTweaks.surfaceBuffers)。
+/// ほかは VAECompositor と同じ。
+/// (YUV のまま受け取る形も 2026-12-28 に測ったが、CI で 9% 遅く・色の差 2.2 だったのでやめた。IOS_APP.md)
+final class VAECompositorSurface: VAECompositor {
+    override var sourcePixelBufferAttributes: [String: any Sendable]? { Self.surfaceAttributes }
+    override var requiredPixelBufferAttributesForRenderContext: [String: any Sendable] { Self.surfaceAttributes }
 }
 
 /// 帯の端をなじませるための、ぼかした白い帯の画像(帯の位置と画面の大きさごとに 1 回だけ作って使い回す)

@@ -38,6 +38,45 @@ final class VideoRenderer {
 
     /// 合成の速さの工夫(VAEInstruction.tweaks)
     var tweaks: CompositingTweaks = .standard
+    /// BGM・字幕の画像を、元の音を読む間に別のタスクで並べて作る(結果は同じ。false = 前の形の順番どおり。速さのテストで比べる)
+    var parallelPrep = true
+
+    /// 字幕・タイトルの画像を作る仕事(別のタスクに渡せるように、要るものだけを持つ)
+    struct OverlayJob: Sendable {
+        var events: [SubtitleEvent]
+        var title: TitlePlanner.Title?
+        var width: Int
+        var height: Int
+        var fontSize: Double
+        var total: Double
+
+        func run() -> [TextOverlay] {
+            let tok = PerfStats.shared.begin("render.textImages")
+            defer { PerfStats.shared.end(tok) }
+            var out: [TextOverlay] = []
+            if !events.isEmpty {
+                out += TextRenderer.subtitleOverlays(events, width: width, height: height, fontSize: fontSize)
+            }
+            if let title, let o = TextRenderer.titleOverlay(title, width: width, height: height, total: total) {
+                out.append(o)
+            }
+            return out
+        }
+    }
+
+    /// BGM を作る仕事
+    struct MusicJob: Sendable {
+        var seconds: Double
+        var mood: String
+        var seed: UInt64
+        var end: Double
+
+        func run() -> [Float] {
+            let tok = PerfStats.shared.begin("render.audio.musicSynth")
+            defer { PerfStats.shared.end(tok) }
+            return MusicSynth.generate(seconds: seconds, mood: mood, seed: seed, end: end).samples
+        }
+    }
     /// これより短くしか使えない区間は外す
     static let minSegmentSec = 0.3
 
@@ -224,53 +263,9 @@ final class VideoRenderer {
         guard layers.count == segs.count else { throw VAEError.renderFailed("区間を組み立てられません") }
         progress(0.05)
 
-        // 音
-        let pcmTok = perf.begin("render.audio.readPCM")
-        var segAudio: [AudioMix.SegmentAudio] = []
-        for (i, s) in segs.enumerated() {
-            try Task.checkCancellation()
-            let pre = spec.pre[i], post = spec.post[i], tail = spec.tails[i]
-            let want = pre + s.dur + tail + post
-            var x: [Float] = []
-            if by[s.clip]?.hasAudio == true {
-                x = (try? await MediaIO.readPCM(asset: try asset(s.clip), start: s.start - pre, duration: want,
-                                               sampleRate: Self.sampleRate, channels: 2)) ?? []
-            }
-            let need = Int((want * Double(Self.sampleRate)).rounded()) * 2
-            if x.count < need { x += [Float](repeating: 0, count: need - x.count) }
-            segAudio.append(AudioMix.SegmentAudio(samples: x, timelineStart: spec.starts[i], pre: pre, dur: s.dur, tail: tail,
-                                                  post: post, speech: s.speech, dissolveIn: i > 0 && spec.tails[i - 1] > 0))
-        }
-        perf.end(pcmTok)
-        // 音楽なし(元の音だけ)のときは BGM を作らず、会話の無い区間の元の音も会話と同じ大きさにする。
-        // BGM は素材ごとに違う並びにし(seed。場面を外して書き出し直しても同じ曲)、動画の終わりに合わせて主和音で終える(end)
-        let musicTok = perf.begin("render.audio.musicSynth")
-        let music: [Float]? = musicOn
-            ? MusicSynth.generate(seconds: spec.total + 1, mood: plan.mood, seed: MusicSynth.seed(for: clips), end: spec.total).samples
-            : nil
-        perf.end(musicTok)
-        let mixTok = perf.begin("render.audio.mixAndLoudness")
-        let (mixed, info) = AudioMix.mix(segments: segAudio, music: music, total: total.seconds, xfade: spec.xfade,
-                                         sampleRate: Self.sampleRate,
-                                         ambientLevel: musicOn ? AudioMix.ambientDB : AudioMix.speechDB)
-        perf.end(mixTok)
-        let cafTok = perf.begin("render.audio.writeCAF")
-        let audioURL = workDir.appendingPathComponent("mix.caf")
-        try MediaIO.writeCAF(mixed, sampleRate: Self.sampleRate, to: audioURL)
-        let audioAsset = AVURLAsset(url: audioURL)
-        if let at = try await audioAsset.loadTracks(withMediaType: .audio).first,
-           let dst = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
-            let r = try await at.load(.timeRange)
-            try dst.insertTimeRange(CMTimeRange(start: .zero, duration: CMTimeMinimum(total, r.duration)), of: at, at: .zero)
-        }
-        perf.end(cafTok)
-        progress(0.15)
-
-        // 字幕(採用した区間の会話だけ。区間ごとに作り、カットをまたがない)と冒頭のタイトル
-        let textTok = perf.begin("render.textImages")
-        var overlays: [TextOverlay] = []
+        // 字幕(採用した区間の会話だけ。区間ごとに作り、カットをまたがない)と冒頭のタイトル。
+        // どの表示を出すかはここで決め、画像にするのは BGM と同じく別のタスクで、元の音を読む間に並べて行う(parallelPrep)
         var subStats = SubtitlePlanner.Stats()
-        var subCount = 0
         var subEvents: [SubtitleEvent] = []
         let fs = Self.subtitleFontSize(width: spec.width, height: spec.height)
         if let fixed = text.fixedSubtitles {
@@ -292,18 +287,76 @@ final class VideoRenderer {
             subStats = stats
             subEvents = evs
         }
-        if !subEvents.isEmpty {
-            subCount = subEvents.count
-            overlays += TextRenderer.subtitleOverlays(subEvents, width: spec.width, height: spec.height, fontSize: fs)
+        let overlayJob = OverlayJob(events: subEvents, title: text.title, width: spec.width, height: spec.height, fontSize: fs,
+                                    total: total.seconds)
+        // BGM は素材ごとに違う並びにし(seed。場面を外して書き出し直しても同じ曲)、動画の終わりに合わせて主和音で終える(end)
+        let musicJob = MusicJob(seconds: spec.total + 1, mood: plan.mood, seed: MusicSynth.seed(for: clips), end: spec.total)
+        let textTask: Task<[TextOverlay], Never>? = parallelPrep ? Task.detached(priority: .userInitiated) { overlayJob.run() } : nil
+        let musicTask: Task<[Float], Never>? = parallelPrep && musicOn
+            ? Task.detached(priority: .userInitiated) { musicJob.run() } : nil
+        defer {
+            textTask?.cancel()
+            musicTask?.cancel()
         }
-        if let t = text.title, let o = TextRenderer.titleOverlay(t, width: spec.width, height: spec.height, total: total.seconds) {
-            overlays.append(o)
+
+        // 音
+        let pcmTok = perf.begin("render.audio.readPCM")
+        var segAudio: [AudioMix.SegmentAudio] = []
+        for (i, s) in segs.enumerated() {
+            try Task.checkCancellation()
+            let pre = spec.pre[i], post = spec.post[i], tail = spec.tails[i]
+            let want = pre + s.dur + tail + post
+            var x: [Float] = []
+            if by[s.clip]?.hasAudio == true {
+                x = (try? await MediaIO.readPCM(asset: try asset(s.clip), start: s.start - pre, duration: want,
+                                               sampleRate: Self.sampleRate, channels: 2)) ?? []
+            }
+            let need = Int((want * Double(Self.sampleRate)).rounded()) * 2
+            if x.count < need { x += [Float](repeating: 0, count: need - x.count) }
+            segAudio.append(AudioMix.SegmentAudio(samples: x, timelineStart: spec.starts[i], pre: pre, dur: s.dur, tail: tail,
+                                                  post: post, speech: s.speech, dissolveIn: i > 0 && spec.tails[i - 1] > 0))
         }
-        perf.end(textTok)
+        perf.end(pcmTok)
+        // 音楽なし(元の音だけ)のときは BGM を作らず、会話の無い区間の元の音も会話と同じ大きさにする
+        let musicWait = perf.begin("render.audio.musicWait")
+        var music: [Float]?
+        if let musicTask {
+            music = await musicTask.value
+        } else if musicOn {
+            music = musicJob.run()
+        }
+        perf.end(musicWait)
+        let mixTok = perf.begin("render.audio.mixAndLoudness")
+        let (mixed, info) = AudioMix.mix(segments: segAudio, music: music, total: total.seconds, xfade: spec.xfade,
+                                         sampleRate: Self.sampleRate,
+                                         ambientLevel: musicOn ? AudioMix.ambientDB : AudioMix.speechDB)
+        perf.end(mixTok)
+        let cafTok = perf.begin("render.audio.writeCAF")
+        let audioURL = workDir.appendingPathComponent("mix.caf")
+        try MediaIO.writeCAF(mixed, sampleRate: Self.sampleRate, to: audioURL)
+        let audioAsset = AVURLAsset(url: audioURL)
+        if let at = try await audioAsset.loadTracks(withMediaType: .audio).first,
+           let dst = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            let r = try await at.load(.timeRange)
+            try dst.insertTimeRange(CMTimeRange(start: .zero, duration: CMTimeMinimum(total, r.duration)), of: at, at: .zero)
+        }
+        perf.end(cafTok)
+        progress(0.15)
+
+        // 字幕・タイトルの画像(並べて作っていれば、できあがりを待つ)
+        let textWait = perf.begin("render.textWait")
+        let overlays: [TextOverlay]
+        if let textTask {
+            overlays = await textTask.value
+        } else {
+            overlays = overlayJob.run()
+        }
+        perf.end(textWait)
+        let subCount = subEvents.count
 
         // 映像の合成の設定
         let vc = AVMutableVideoComposition()
-        vc.customVideoCompositorClass = tweaks.contains(.yuvSource) ? VAECompositorYUV.self : VAECompositor.self
+        vc.customVideoCompositorClass = tweaks.contains(.surfaceBuffers) ? VAECompositorSurface.self : VAECompositor.self
         vc.renderSize = CGSize(width: spec.width, height: spec.height)
         vc.frameDuration = CMTime(value: 1, timescale: 30)
         // 書き出しは SDR の BT.709(HDR・広色域の素材も 709 に変換して合成する。VAECompositor.supportsHDRSourceFrames = false)

@@ -145,19 +145,32 @@ final class VideoAnalyzer {
         var lastFeature: [Double]?
         let semantics = useSemantics
         let flags = self.flags
+        let overlap = overlapDecode
 
         // まとめて取り出したフレームを、順番どおりに処理する(Vision は数枚ずつ並行に)
         func process(_ batch: [(Int, CGImage?)]) async throws {
             let items = batch.compactMap { b in b.1.map { (b.0, $0) } }
-            let visionTok = perf.begin("analyze.vision")
-            var visions = await Self.visionBatch(items, semantics: semantics, flags: flags)
-            perf.end(visionTok)
-            // iOS 18 の美しさの評価(async の API)は、1 秒に 1 回、順番に
-            let aesTok = perf.begin("analyze.aesthetics")
-            for (i, cg) in items where i % 2 == 0 && semantics && flags.isOn("aesthetics") {
-                visions[i, default: VisionOut()].appeal = await Self.aesthetics(cg, flags: flags)
+            var visions: [Int: VisionOut]
+            var appeals: [Int: (Double, Double)?]
+            if overlap {
+                // 顔・分類(Vision の同期の処理)と美しさの評価(async の API)は互いに関係ないので、同時に進める(結果は同じ)
+                let visionTok = perf.begin("analyze.vision")
+                async let v = Self.visionBatch(items, semantics: semantics, flags: flags)
+                let aesTok = perf.begin("analyze.aesthetics")
+                appeals = await Self.aestheticsBatch(items, semantics: semantics, flags: flags)
+                perf.end(aesTok)
+                visions = await v
+                perf.end(visionTok)
+            } else {
+                let visionTok = perf.begin("analyze.vision")
+                visions = await Self.visionBatch(items, semantics: semantics, flags: flags)
+                perf.end(visionTok)
+                let aesTok = perf.begin("analyze.aesthetics")
+                appeals = await Self.aestheticsBatch(items, semantics: semantics, flags: flags)
+                perf.end(aesTok)
             }
-            perf.end(aesTok)
+            // iOS 18 の美しさの評価は、1 秒に 1 回(偶数のコマ)
+            for (i, a) in appeals { visions[i, default: VisionOut()].appeal = a }
             let metricsTok = perf.begin("analyze.metrics")
             defer { perf.end(metricsTok) }
             for (i, cg0) in batch {
@@ -192,20 +205,28 @@ final class VideoAnalyzer {
 
         // コマは 1 枚ずつ取り出し(images(for:) の非同期の列は、CI のシミュレーターで終わらないことがあったため使わない)、
         // Vision の処理だけを数枚まとめて並行に行う
-        var batch: [(Int, CGImage?)] = []
-        batch.reserveCapacity(max(1, parallel))
-        for (i, t) in times.enumerated() {
-            try Task.checkCancellation()
-            let decodeTok = perf.begin("analyze.decodeFrames")
-            let cg = try? await gen.image(at: t).image
-            perf.end(decodeTok)
-            batch.append((i, cg))
-            if batch.count >= max(1, parallel) {
+        let size = max(1, parallel)
+        let chunks: [[(Int, CMTime)]] = stride(from: 0, to: times.count, by: size).map { s in
+            (s..<min(times.count, s + size)).map { ($0, times[$0]) }
+        }
+        let generator = ImageGeneratorRef(generator: gen)
+        if overlapDecode {
+            // 次のまとまりのコマを取り出す間に、今のまとまりを調べる(取り出す順番・時刻は同じなので、結果も同じ)
+            var next: Task<[(Int, CGImage?)], Never>? = chunks.first.map { c in Task { await Self.decode(c, generator) } }
+            defer { next?.cancel() }
+            for k in chunks.indices {
+                try Task.checkCancellation()
+                guard let current = next else { break }
+                let batch = await current.value
+                next = k + 1 < chunks.count ? Task { [c = chunks[k + 1]] in await Self.decode(c, generator) } : nil
                 try await process(batch)
-                batch.removeAll(keepingCapacity: true)
+            }
+        } else {
+            for c in chunks {
+                try Task.checkCancellation()
+                try await process(await Self.decode(c, generator))
             }
         }
-        if !batch.isEmpty { try await process(batch) }
         if frames.isEmpty { throw VAEError.unreadableVideo(name) }
         if feats.count != frames.count { feats = [] } else { featuresUsed = true }
 
@@ -234,6 +255,39 @@ final class VideoAnalyzer {
                             created: created, createdSource: createdSource, frames: frames, emb: emb, shots: shots, cuts: cuts,
                             speech: speech.speech, words: speech.words, tsegments: speech.sentences, captureDate: captureDate,
                             features: feats)
+    }
+
+    /// 解析のコマを、次のまとまりを先に取り出しながら調べ、顔・分類と美しさの評価を同時に進める
+    /// (false = 1 つずつ順番に、前の形。結果は同じ。速さのテストで比べる)
+    var overlapDecode = true
+
+    /// コマの取り出し(AVAssetImageGenerator は Sendable ではない)を別のタスクに渡す入れ物。
+    /// 安全な理由: 取り出しは 1 度に 1 つのタスクだけが行い(前のまとまりを待ってから次を始める)、image(at:) はどのスレッドから呼んでもよい
+    struct ImageGeneratorRef: @unchecked Sendable {
+        let generator: AVAssetImageGenerator
+    }
+
+    /// iOS 18 の美しさの評価を、1 秒に 1 回(偶数のコマ)、順番に。値は (見どころ, 文字だけの画面への近さ)、使えなければ nil
+    static func aestheticsBatch(_ items: [(Int, CGImage)], semantics: Bool, flags: Flags) async -> [Int: (Double, Double)?] {
+        var out: [Int: (Double, Double)?] = [:]
+        for (i, cg) in items where i % 2 == 0 && semantics && flags.isOn("aesthetics") {
+            out[i] = await aesthetics(cg, flags: flags)
+        }
+        return out
+    }
+
+    /// 時刻の順にコマを取り出す(取り出せないコマは nil)
+    static func decode(_ chunk: [(Int, CMTime)], _ g: ImageGeneratorRef) async -> [(Int, CGImage?)] {
+        var out: [(Int, CGImage?)] = []
+        out.reserveCapacity(chunk.count)
+        for (i, t) in chunk {
+            if Task.isCancelled { break }
+            let tok = PerfStats.shared.begin("analyze.decodeFrames")
+            let cg = try? await g.generator.image(at: t).image
+            PerfStats.shared.end(tok)
+            out.append((i, cg))
+        }
+        return out
     }
 
     /// iPhone の動画の撮影日時(撮った場所の時差つきの文字列、com.apple.quicktime.creationdate)
