@@ -362,7 +362,7 @@ class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
 /// 元のコマ・書き出すコマを IOSurface(GPU が直接読み書きできる入れ物)で受け渡す合成(CompositingTweaks.surfaceBuffers)。
 /// ほかは VAECompositor と同じ。
 /// (YUV のまま受け取る形も 2026-12-28 に測ったが、CI で 9% 遅く・色の差 2.2 だったのでやめた。IOS_APP.md)
-final class VAECompositorSurface: VAECompositor {
+final class VAECompositorSurface: VAECompositor, @unchecked Sendable {
     override var sourcePixelBufferAttributes: [String: any Sendable]? { Self.surfaceAttributes }
     override var requiredPixelBufferAttributesForRenderContext: [String: any Sendable] { Self.surfaceAttributes }
 }
