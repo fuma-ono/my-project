@@ -202,6 +202,24 @@ public enum RenderPlanner {
         return win < 1.0 ? (left / (1.0 - win) * 10000).rounded() / 10000 : 0.5
     }
 
+    /// 顔を探すコマの数(Python の render.CROP_SAMPLES)
+    public static let cropSamples = 5
+
+    /// 切り抜きの中心を決める顔(Python の render.crop_center は区間から等間隔に 5 コマを取り出して顔を探す)。
+    /// 端末では、その時刻(区間の始まり + 長さ × (k + 0.5) / 5)に最も近い解析のフレームの顔の位置を使う(同じ近さなら前のフレーム)
+    public static func cropFaces(_ clip: ClipAnalysis, _ s: PlanSegment, n: Int = cropSamples) -> [FaceBox] {
+        let fr = clip.frames
+        guard !fr.isEmpty, n > 0 else { return [] }
+        var out: [FaceBox] = []
+        for k in 0..<n {
+            let t = s.start + s.dur * (Double(k) + 0.5) / Double(n)
+            var best = 0
+            for j in fr.indices where abs(fr[j].t - t) < abs(fr[best].t - t) { best = j }
+            out += fr[best].faceBoxes
+        }
+        return out
+    }
+
     /// 環境音どうしのカットで、前後に少し重ねる秒数(J/L カット、Q-24)
     public static func ambientOverlaps(_ segs: [PlanSegment], _ xf: [Bool], _ by: [Int: ClipAnalysis],
                                        d: Double = ambientOverlapSec) -> (pre: [Double], post: [Double]) {
@@ -245,7 +263,7 @@ public enum RenderPlanner {
         let expo = fr.map(exposureGamma)
         let crops: [Double?] = segs.indices.map { i -> Double? in
             guard st.fill == .crop, let c = by[segs[i].clip] else { return nil }
-            let faces = fr[i].flatMap { $0.faceBoxes }
+            let faces = cropFaces(c, segs[i])                                   // Q-38: Python と同じ 5 コマ(前は区間のすべてのフレーム)
             return cropCenter(sourceWidth: c.width, sourceHeight: c.height, canvasWidth: w, canvasHeight: h, faces: faces)
         }
         // Q-36: カットの明るさの段差は、書き出しで見える範囲(切り抜いた窓・帯と余白)の明るさで、カットの時刻に近いフレームで測る

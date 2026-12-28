@@ -50,7 +50,7 @@ final class Candidate {
 
 /// 構成の決定(Python の vae/highlight/planner.py の移植)。
 /// 区間の評価 → 重複の整理 → 選択 → 順番と章 → 長さ → 拍への合わせ込み。
-/// 端末では文字起こし(文の区切り)が未対応なので、文に関する処理(sentence_edges など)は移植していない
+/// 文の区切り(`ClipAnalysis.tsegments`。端末では音声認識の語から `SpeechIntervals.sentences`)で、文の途中で切らない(Q-04、Q-38 で移植)
 public enum Planner {
     static let fps = analysisFPS
     public static let minCutSec = 2.0
@@ -71,6 +71,11 @@ public enum Planner {
     public static let edgeSnap = 1.5
     public static let leadIn = 0.5, tailSec = 0.4
     public static let lenBonus = 0.15
+    // Q-04: 文の途中でカットしない(Python の SENT_MIN・SENT_MARGIN・SENT_PAD・SENT_MAX_LEN)
+    public static let sentMin = 0.5
+    public static let sentMargin = 0.2
+    public static let sentPad = 0.15
+    public static let sentMaxLen = 12.0
     /// ほぼ同じ場面とみなす見た目の近さ。CLIP では 0.93。signature 用の初期値(実機の素材で未校正)
     public static let dupSim = 0.95
     /// Vision の画像の特徴量(VNGenerateImageFeaturePrint)を使うときの「ほぼ同じ場面」の近さ(cos)。
@@ -116,7 +121,7 @@ public enum Planner {
         let fr = cl.frames
         let ia = min(max(0, Int(c.start * fps)), fr.count)
         let ib = min(max(ia, Int(c.end * fps)), fr.count)
-        let n = max(1, Int((nd * fps).rounded()))
+        let n = max(1, Int((nd * fps).rounded(.toNearestOrEven)))          // Python の round(偶数への丸め)
         let sc = fr[ia..<ib].map { $0.score }
         let i = sc.count >= n ? bestWindow(sc, n).index : 0
         c.start = r3(c.start + Double(i) / fps)
@@ -163,7 +168,7 @@ public enum Planner {
 
     /// 場面(shots)を、元動画の切り替わり(cuts)でも区切る
     static func shotPieces(_ c: ClipAnalysis) -> [(Int, Int)] {
-        let cutF = Set(c.cuts.map { Int(($0 * fps).rounded()) }).sorted()
+        let cutF = Set(c.cuts.map { Int(($0 * fps).rounded(.toNearestOrEven)) }).sorted()   // Python の round(4.25 秒 → 8)
         var out: [(Int, Int)] = []
         for sh in c.shots {
             let pts = [sh.start] + cutF.filter { sh.start < $0 && $0 < sh.end } + [sh.end]
@@ -174,6 +179,83 @@ public enum Planner {
 
     static func overlapsSpeech(_ c: ClipAnalysis, _ s: Double, _ e: Double) -> Bool {
         c.speech.contains { $0.count == 2 && $0[0] < e && $0[1] > s }
+    }
+
+    // MARK: - 文(Q-04)
+
+    /// 文字起こしの文の区切り [(始まり, 終わり)](Python の planner.sentences)。0.5 秒未満の文は使わない
+    static func sentences(_ c: ClipAnalysis) -> [(Double, Double)] {
+        c.tsegments.compactMap { $0.count == 2 && $0[1] - $0[0] >= sentMin ? ($0[0], $0[1]) : nil }
+    }
+
+    static func overlapsSentence(_ c: ClipAnalysis, _ s: Double, _ e: Double) -> Bool {
+        sentences(c).contains { $0.0 < e && $0.1 > s }
+    }
+
+    /// 話を含むか: 発話(VAD・音声認識)か、文が掛かる(Python の candidates の speech)
+    static func hasTalk(_ c: ClipAnalysis, _ s: Double, _ e: Double) -> Bool {
+        overlapsSpeech(c, s, e) || overlapsSentence(c, s, e)
+    }
+
+    /// 区間の始まり・終わりのうち、文の途中に落ちている数(Python の planner.cuts_sentence)
+    static func cutsSentence(_ start: Double, _ end: Double, _ c: ClipAnalysis) -> Int {
+        var n = 0
+        for (a, b) in sentences(c) where a < end && b > start {
+            for edge in [start, end] where a + sentMargin < edge && edge < b - sentMargin { n += 1 }
+        }
+        return n
+    }
+
+    /// 区間の端が文の途中に落ちていたら、文の端に寄せる(Python の planner.sentence_edges)。外へ広げて文を丸ごと含めるのを優先し、
+    /// 場面の範囲(lo〜hi)や長さの上限で広げられないときは、内側へ縮めてその文を外す(縮めると minLen に満たないときはそのまま)
+    static func sentenceEdges(_ start: Double, _ end: Double, _ c: ClipAnalysis, lo: Double = 0, hi: Double? = nil,
+                              minLen: Double = minCutSec, maxLen: Double = sentMaxLen) -> (Double, Double) {
+        let hi = hi ?? c.duration
+        let sents = sentences(c)
+        var s = start, e = end
+        for _ in 0..<4 {                                       // 広げた先が別の文に掛かることがあるので、落ち着くまで繰り返す
+            var changed = false
+            for (a, b) in sents {
+                if a + sentMargin < s && s < b - sentMargin {   // 始まりが文の途中
+                    let ns = max(lo, a - sentPad)
+                    if ns <= a + sentMargin && e - ns <= max(maxLen, e - s) {
+                        s = ns
+                        changed = true
+                    } else if e - (b + sentPad) >= minLen - 1e-6 {
+                        s = min(hi, b + sentPad)
+                        changed = true
+                    }
+                }
+                if a + sentMargin < e && e < b - sentMargin {   // 終わりが文の途中
+                    let ne = min(hi, b + sentPad)
+                    if ne >= b - sentMargin && ne - s <= max(maxLen, e - s) {
+                        e = ne
+                        changed = true
+                    } else if (a - sentPad) - s >= minLen - 1e-6 {
+                        e = max(lo, a - sentPad)
+                        changed = true
+                    }
+                }
+            }
+            if !changed { break }
+        }
+        return (r3(s), r3(e))
+    }
+
+    /// 話を含む区間 s0〜e0 を、場面 lo〜hi の内側で、拍の倍数の長さにする。話(発話・文)は切らない。できなければ nil
+    /// (Python の planner.fit_speech_to_beats)
+    static func fitSpeechToBeats(_ s0: Double, _ e0: Double, lo: Double, hi: Double, _ cl: ClipAnalysis, beat: Double) -> (Double, Double)? {
+        let talk = cl.speech.compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil } + sentences(cl)
+        let over = talk.filter { $0.0 < e0 && $0.1 > s0 }
+        let tLo = (over.map { $0.0 } + [e0]).min()!
+        let tHi = (over.map { $0.1 } + [s0]).max()!
+        let n = Int((min(hi, e0) - max(lo, s0)) / beat + 1e-6)
+        if n < 2 { return nil }
+        let L = Double(n) * beat
+        let aMin = max(lo, tHi - L), aMax = min(tLo, hi - L)
+        if aMin > aMax + 1e-6 { return nil }
+        let a = min(max(e0 - L, aMin), aMax)                   // 終わりの位置をなるべく保つ
+        return (r3(a), r3(a + L))
     }
 
     static func fmt1(_ x: Double) -> String { String(format: "%.1f", x) }
@@ -215,6 +297,8 @@ public enum Planner {
                 }
                 (s, e) = trimToShot(s, e, c.cuts)
                 (s, e) = naturalEdges(s, e, c.cuts, c.duration, speech: overlapsSpeech(c, s, e))
+                let (slo, shi) = shotBounds((s + e) / 2, c.cuts, c.duration)
+                (s, e) = sentenceEdges(s, e, c, lo: slo, hi: shi, minLen: minLen)   // 文の途中で始めない・終えない(Q-04)
                 if e - s < minLen - 1e-3 {                                // 動画の終端に掛かって短くなった: 場面の内側で手前に伸ばす
                     let (lo, hi) = shotBounds((s + e) / 2, c.cuts, c.duration)
                     if hi - lo >= minLen - 1e-3 {
@@ -224,7 +308,7 @@ public enum Planner {
                 }
                 if e - s < min(minLen, c.duration) - 1e-3 { continue }
                 var rng = frameRange(c, s, e)
-                let hasSpeech = overlapsSpeech(c, s, e)
+                let hasSpeech = hasTalk(c, s, e)
                 let meanMotion = fr[rng].map { $0.motion }.reduce(0, +) / Double(rng.count)
                 if e - s > stillMaxSec + 1e-6 && meanMotion < stillMotion && !hasSpeech {
                     // 話の無い、止まった画は短く(Q-08)
@@ -263,7 +347,7 @@ public enum Planner {
                 let n = Double(seg.count)
                 out.append(Candidate(
                     clip: c.idx, name: c.name, start: r3(s), end: r3(e), score: seg.map { $0.score }.reduce(0, +) / n, cat: top,
-                    faces: seg.map { $0.faces }.max() ?? 0, speech: overlapsSpeech(c, s, e), created: c.created, emb: emb,
+                    faces: seg.map { $0.faces }.max() ?? 0, speech: hasTalk(c, s, e), created: c.created, emb: emb,
                     unusable: Double(seg.filter(Scoring.frameUnusable).count) / n,
                     sharp: seg.map { $0.sharp }.reduce(0, +) / n, motion: seg.map { $0.motion }.reduce(0, +) / n))
             }
@@ -303,23 +387,46 @@ public enum Planner {
             return
         }
         for c in chosen {
+            let s0 = c.start, e0 = c.end
             let d = c.end - c.start
             let n: Int
             if c.speech {
                 n = Int(ceil(d / beat))                                  // 話は切らず、次の拍まで伸ばす
             } else {
-                n = max(Int(ceil(minCutSec / beat / 2)) * 2, Int((d / beat / 2).rounded()) * 2)   // 1 秒台の細切れにしない
+                n = max(Int(ceil(minCutSec / beat / 2)) * 2, Int((d / beat / 2).rounded(.toNearestOrEven)) * 2)   // 1 秒台の細切れにしない
             }
             c.beats = n
             var dur = Double(n) * beat
             guard let cl = byIdx[c.clip] else { continue }
             let (lo, hi) = shotBounds((c.start + c.end) / 2, cl.cuts, cl.duration)      // 元の切り替わりの内側に収める
             if dur > hi - lo {
-                dur = c.speech ? hi - lo : max(beat * 2, Double(Int((hi - lo) / beat / 2) * 2) * beat)
+                if !c.speech {
+                    dur = max(beat * 2, Double(Int((hi - lo) / beat / 2) * 2) * beat)
+                } else if let fit = fitSpeechToBeats(s0, e0, lo: lo, hi: hi, cl, beat: beat) {
+                    // 話が場面の端まで続き、次の拍まで伸ばせない: 話の無い端を削って 1 拍短くする(拍からずれたままにしない。Q-09)
+                    c.start = fit.0
+                    dur = fit.1 - fit.0
+                } else {
+                    dur = hi - lo
+                }
             }
             c.start = min(max(c.start, lo), max(lo, hi - dur))
             c.end = r3(min(hi, c.start + dur))
             c.start = r3(c.start)
+            if cutsSentence(c.start, c.end, cl) > cutsSentence(s0, e0, cl) {
+                // 拍に合わせたことで文の途中に掛かった: 拍の長さのまま端を寄せ直す。だめなら拍より文の区切りを優先して元の範囲に戻す
+                let L = c.end - c.start
+                let opts = [(s0, s0 + L), (e0 - L, e0), (s0, s0 + L + beat), (e0 - L - beat, e0)]
+                let base = cutsSentence(s0, e0, cl)
+                if let ok = opts.first(where: { o in lo - 1e-6 <= o.0 && o.1 <= hi + 1e-6 && o.0 <= s0 + 1e-6 && o.1 >= e0 - 1e-6
+                                                   && cutsSentence(o.0, o.1, cl) <= base }) {
+                    c.start = r3(ok.0)
+                    c.end = r3(ok.1)
+                } else {
+                    c.start = s0
+                    c.end = e0
+                }
+            }
             c.dur = r3(c.end - c.start)
         }
     }

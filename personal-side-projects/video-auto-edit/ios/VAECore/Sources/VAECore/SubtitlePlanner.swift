@@ -25,13 +25,13 @@ public enum SubtitlePlanner {
     /// 最後の語は越えていても入れる(Python の render.confident_words)
     public static func confidentGroups(_ words: [TranscriptWord], start: Double, end: Double,
                                        clipDuration: Double? = nil, minConf: Double = SubtitlePlanner.minConf,
-                                       minWordConf: Double = SubtitlePlanner.minWordConf) -> (groups: [[TranscriptWord]], dropped: Int) {
+                                       minWordConf: Double = SubtitlePlanner.minWordConf,
+                                       sentences: [[Double]]? = nil) -> (groups: [[TranscriptWord]], dropped: Int) {
         let tol = clipDuration.map { end >= $0 - endTolerance } == true ? 1.0 : endTolerance
         let inside = words.filter { start <= $0.s && $0.s < end && $0.e <= end + tol }
         var keep: [[TranscriptWord]] = []
         var dropped = 0
-        for r in SpeechIntervals.sentenceRanges(inside) {
-            let ws = Array(inside[r])
+        for ws in sentenceGroups(inside, start: start, end: end, sentences: sentences) {
             let ps = ws.compactMap { $0.p }
             let known = ps.contains { $0 > 0 }                     // 確信度が付いていない認識結果(すべて 0)は判定しない
             let confOK = !known || (ps.reduce(0, +) / Double(ps.count) >= minConf && (ps.min() ?? 1) >= minWordConf)
@@ -44,12 +44,35 @@ public enum SubtitlePlanner {
         return (keep, dropped)
     }
 
+    /// 語を文ごとに分ける。sentences(動画の文の区切り = ClipAnalysis.tsegments)があれば Python の render.confident_words と同じく、
+    /// 区間に掛かる文ごとに、語を重なりが最も大きい 1 つの文にだけ入れる(どの文とも重ならない語は出さない)。
+    /// 無ければ語の句読点・間で文に分ける(端末の tsegments も同じ分け方の 0.5 秒以上の文なので、0.7 秒以上の文を出す結果は同じ)
+    static func sentenceGroups(_ inside: [TranscriptWord], start: Double, end: Double, sentences: [[Double]]?) -> [[TranscriptWord]] {
+        guard let sentences else { return SpeechIntervals.sentenceRanges(inside).map { Array(inside[$0]) } }
+        let sgs = sentences.filter { $0.count == 2 && $0[1] > start && $0[0] < end }
+        var groups = [[TranscriptWord]](repeating: [], count: sgs.count)
+        for w in inside {
+            var best: Int?, bestOv = 0.0
+            for (i, sg) in sgs.enumerated() {
+                let ov = min(w.e, sg[1]) - max(w.s, sg[0])
+                if ov > bestOv {
+                    best = i
+                    bestOv = ov
+                }
+            }
+            if let best { groups[best].append(w) }
+        }
+        return groups.filter { !$0.isEmpty }
+    }
+
     /// segments と starts は書き出しの設計図(RenderPlanner.Spec)のもの。words は動画ごとの文字起こし
     /// durations は動画ごとの長さ(動画の終わりまで使う区間の最後の語を残すため。無ければ 0.06 秒の許容だけ)。
+    /// sentences: 動画ごとの文の区切り(ClipAnalysis.tsegments)。渡すと Python と同じく文の区切りで語を分ける(Q-38)。
     /// minConf・minWordConf: 確信度の下限(既定は端末の音声認識の値。Python の文字起こしと比べるテストでは Python の値を渡す)
     public static func events(segments: [PlanSegment], starts: [Double], words: [Int: [TranscriptWord]],
                               layout: SubtitleLayout, durations: [Int: Double] = [:], minConf: Double = SubtitlePlanner.minConf,
-                              minWordConf: Double = SubtitlePlanner.minWordConf) -> (events: [SubtitleEvent], stats: Stats) {
+                              minWordConf: Double = SubtitlePlanner.minWordConf,
+                              sentences: [Int: [[Double]]] = [:]) -> (events: [SubtitleEvent], stats: Stats) {
         var stats = Stats()
         var evs: [SubtitleEvent] = []
         for (i, s) in segments.enumerated() where i < starts.count {
@@ -57,7 +80,7 @@ public enum SubtitlePlanner {
             let a = starts[i], b = starts[i] + s.dur
             let segEnd = s.start + s.dur
             let (groups, dr) = confidentGroups(ws, start: s.start, end: segEnd, clipDuration: durations[s.clip],
-                                               minConf: minConf, minWordConf: minWordConf)
+                                               minConf: minConf, minWordConf: minWordConf, sentences: sentences[s.clip])
             stats.droppedLowConfidence += dr
             for g in groups {                                       // 文ごとに別の字幕にする
                 let (cleaned, why) = Captions.cleanWords(Captions.dedupeRepeats(g))

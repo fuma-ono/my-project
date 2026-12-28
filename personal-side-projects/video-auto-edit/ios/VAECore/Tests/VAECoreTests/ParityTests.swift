@@ -84,6 +84,9 @@ final class ParityTests: XCTestCase {
         var ambientPost: [Double]
         var title: ETitle?
         var subtitles: [ESub]
+        /// Python 版そのもの(BudouX の文節)の字幕。端末は BudouX を使わないので、比べるのは `subtitles`(端末と同じ文節の分け方で
+        /// Python が作ったもの)。こちらは違いの数を表に出すだけ
+        var subtitlesBudoux: [ESub]?
         var subtitleStats: EStats
     }
 
@@ -142,8 +145,8 @@ final class ParityTests: XCTestCase {
         }
         let layout = SubtitleLayout.forCanvas(width: spec.width, fontSize: fontSize)
         let (evs, stats) = SubtitlePlanner.events(segments: spec.segments, starts: spec.starts, words: words, layout: layout,
-                                                  durations: durations, minConf: pythonMinConf, minWordConf: pythonMinWordConf)
-        _ = sentences
+                                                  durations: durations, minConf: pythonMinConf, minWordConf: pythonMinWordConf,
+                                                  sentences: sentences)
         return Decided(plan: plan, spec: spec, title: title, subtitles: evs, stats: stats)
     }
 
@@ -165,6 +168,8 @@ final class ParityTests: XCTestCase {
         var subOK = true
         var titleOK = true
         var musicOK = true
+        /// BudouX(Python 版そのもの)と行の分け方が違う表示の数(参考。端末の文節の分け方による意図した違い)
+        var budouxLineDiffs = 0
     }
 
     static func near(_ a: Double, _ b: Double, _ tol: Double) -> Bool { abs(a - b) <= tol + 1e-9 }
@@ -253,6 +258,9 @@ final class ParityTests: XCTestCase {
             check(got.stats.skipped.count == exp.subtitleStats.skipped, "sub skipped \(got.stats.skipped.count) ≠ \(exp.subtitleStats.skipped)", \.subOK)
             check(got.stats.tooFast == exp.subtitleStats.tooFast, "sub tooFast \(got.stats.tooFast) ≠ \(exp.subtitleStats.tooFast)", \.subOK)
         }
+        if let bx = exp.subtitlesBudoux {
+            r.budouxLineDiffs = zip(got.subtitles, bx).filter { $0.0.lines != $0.1.lines }.count + abs(got.subtitles.count - bx.count)
+        }
         return r
     }
 
@@ -306,11 +314,11 @@ final class ParityTests: XCTestCase {
             }
         }
         func mark(_ b: Bool) -> String { b ? "OK" : "NG" }
-        print("PARITY | scenario | style | 構成 | 書き出し | 字幕 | タイトル | BGM | 一致 / 比べた数 | 許容 |")
+        print("PARITY | scenario | style | 構成 | 書き出し | 字幕 | タイトル | BGM | 一致 / 比べた数 | 許容 | BudouX との行の違い(参考) |")
         for r in rows {
             let allowed = r.allowed.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ",")
             print("PARITY | \(r.scenario) | \(r.style) | \(mark(r.segOK)) | \(mark(r.renderOK)) | \(mark(r.subOK)) | \(mark(r.titleOK)) | "
-                  + "\(mark(r.musicOK)) | \(r.checked - r.mismatches.count) / \(r.checked) | \(allowed) |")
+                  + "\(mark(r.musicOK)) | \(r.checked - r.mismatches.count) / \(r.checked) | \(allowed) | \(r.budouxLineDiffs) |")
         }
         let total = rows.reduce(0) { $0 + $1.checked }, bad = rows.reduce(0) { $0 + $1.mismatches.count }
         print("PARITY-TOTAL \(rows.filter { $0.mismatches.isEmpty }.count) / \(rows.count) scenario×style, \(total - bad) / \(total) checks")
