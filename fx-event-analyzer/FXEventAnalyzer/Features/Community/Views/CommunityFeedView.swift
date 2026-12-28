@@ -62,6 +62,9 @@ struct CommunityFeedView: View {
     private let onOpenPost: (CommunityPost) -> Void
     private let onCompose: (() -> Void)?
     private let embedded: Bool
+    /// 「ランキング」「分析履歴」の入口(親が画面を開く。nil のときはリンクを出さない)。
+    private let onOpenRanking: (() -> Void)?
+    private let onOpenHistory: (() -> Void)?
 
     @State private var didLoad = false
     /// 予想 OFF のとき、「投票」ピルで投票だけを見せる表示。
@@ -80,9 +83,13 @@ struct CommunityFeedView: View {
         access: CommunityAccessViewModel,
         onOpenPost: @escaping (CommunityPost) -> Void,
         onCompose: (() -> Void)? = nil,
-        embedded: Bool = false
+        embedded: Bool = false,
+        onOpenRanking: (() -> Void)? = nil,
+        onOpenHistory: (() -> Void)? = nil
     ) {
         self.embedded = embedded
+        self.onOpenRanking = onOpenRanking
+        self.onOpenHistory = onOpenHistory
         self.apiClient = apiClient
         self.onOpenPost = onOpenPost
         self.onCompose = onCompose
@@ -100,6 +107,7 @@ struct CommunityFeedView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: CommunityMetrics.u(28) + 1.1) {
                         feedKindRow
+                        hubLinksRow
                         conditionChips
                         if flags.showsPollSection(filter: feed.filter) {
                             CommunityPollSectionView(viewModel: polls)
@@ -247,17 +255,59 @@ struct CommunityFeedView: View {
     }
 
     /// 「新着」の中の切り替え(新着順 / おすすめ / フォロー中)。フィルタ行の 4 つのピルは変えず、新着を選んでいるときだけ一覧の上に出す。
+    /// 右端に「ランキング ›」「分析履歴 ›」の小さな文字リンクを並べる(`hubLinks`。切り替えの行が出ていないときは、リンクだけの細い行を出す)。
     @ViewBuilder private var feedKindRow: some View {
         let choices = flags.feedKindChoices
         if !choices.isEmpty,
            flags.isNewPillSelected(filter: feed.filter, pollsOnly: pollsOnly),
            flags.showsFeedList(pollsOnly: pollsOnly) {
-            CommunityFeedKindRow(choices: choices, selected: feed.filter.feed) { kind in
-                var next = feed.filter
-                next.feed = kind
-                applyDirect(next)
+            HStack(spacing: CommunityMetrics.u(14)) {
+                CommunityFeedKindRow(choices: choices, selected: feed.filter.feed) { kind in
+                    var next = feed.filter
+                    next.feed = kind
+                    applyDirect(next)
+                }
+                hubLinks
             }
         }
+    }
+
+    /// 切り替えの行が出ていないとき(通貨ペア別・イベント別・予想・投票を選んでいる、またはおすすめ・フォローが OFF)の、リンクだけの行。
+    @ViewBuilder private var hubLinksRow: some View {
+        let kindRowVisible = !flags.feedKindChoices.isEmpty
+            && flags.isNewPillSelected(filter: feed.filter, pollsOnly: pollsOnly)
+            && flags.showsFeedList(pollsOnly: pollsOnly)
+        if !kindRowVisible, onOpenRanking != nil || onOpenHistory != nil {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                hubLinks
+            }
+        }
+    }
+
+    @ViewBuilder private var hubLinks: some View {
+        HStack(spacing: CommunityMetrics.u(26)) {
+            if let onOpenRanking {
+                hubLink(title: CommunityRankingText.rankingTitle.text, id: "community.feed.link.ranking", action: onOpenRanking)
+            }
+            if let onOpenHistory {
+                hubLink(title: CommunityRankingText.historyTitle.text, id: "community.feed.link.history", action: onOpenHistory)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func hubLink(title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            CommunityFont.text(title + " ›", px: 19)
+                .foregroundStyle(CommunityPalette.linkLight)
+                .lineLimit(1)
+                .frame(minHeight: CommunityMetrics.u(46))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(id)
     }
 
     @ViewBuilder private var conditionChips: some View {

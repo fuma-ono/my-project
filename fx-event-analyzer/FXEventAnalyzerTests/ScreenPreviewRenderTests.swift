@@ -291,6 +291,33 @@ final class ScreenPreviewRenderTests: XCTestCase {
         }
     }
 
+    // MARK: - 入口(設定の「みんなの分析」・通知一覧の「運営からのお知らせ」)
+
+    func testRenderSettingsWithCommunityRow() throws {
+        try renderFullScreen(name: "settings-community") {
+            SettingsView(
+                apiClient: MockAPIClient(), authService: MockAuthService(),
+                onSignOut: {}, tabSelection: .constant(4)
+            )
+        }
+    }
+
+    /// 通知の記録があり、運営からのお知らせ(未読 2 件)があるとき(先頭に固定の行)。
+    func testRenderNotificationListWithNotice() throws {
+        let store = NotificationsStore.shared
+        store.removeAll()
+        store.recordSystem(targetID: "preview", title: "通知設定を更新しました", body: "通知の条件を変更しました。", now: Date().addingTimeInterval(-3600))
+        defer { store.removeAll() }
+        let page = try CommunityPollFixtures.decoder().decode(
+            CommunityNoticePage.self, from: CommunityPollFixtures.data(CommunityPollFixtures.noticePageTwoWithMore)
+        )
+        let api = MockAPIClient()
+        api.results["community/me/notices"] = .success(CommunityNoticePage(items: page.items, unreadCount: page.unreadCount, hasMore: false, nextOffset: nil))
+        try renderFullScreen(name: "notifications-community-notice") {
+            NotificationListView(apiClient: api, tabSelection: .constant(0))
+        }
+    }
+
     // MARK: - 分析ハブ全体(ヘッダー・4 区分・中身・ボトムバー)
 
     private func hubScreen(name: String, tab: StrategyAnalysisTab, scrollToBottom: Bool = false) throws {

@@ -9,7 +9,7 @@ enum CommunityHeaderText {
     static let myMenuTitle = CommunityDraftText(text: "マイメニュー", gate: .ungated)
     static let savedPosts = CommunityDraftText(text: "保存した投稿", gate: .ungated)
     static let ranking = CommunityDraftText(text: "ランキング", gate: .ungated)
-    static let history = CommunityDraftText(text: "分析履歴・答え合わせ", gate: .ungated)
+    static let history = CommunityDraftText(text: "分析履歴", gate: .ungated)
     static let blockedUsers = CommunityDraftText(text: "ブロックしたユーザー", gate: .ungated)
     static let displayName = CommunityDraftText(text: "表示名の変更", gate: .ungated)
     static let notices = CommunityDraftText(text: "運営からのお知らせ", gate: .ungated)
@@ -36,7 +36,7 @@ enum CommunityMyMenuRow: Equatable {
     case savedPosts
     /// ランキング(人気・継続投稿・分析精度)。
     case ranking
-    /// 分析履歴・答え合わせ。
+    /// 分析履歴。
     case history
     case blockedUsers
     case displayName
@@ -55,4 +55,10 @@ enum CommunityMyMenuRow: Equatable {
 enum CommunityHeaderRoute: Hashable {
     case notices
     case myMenu
+}
+
+/// みんなの分析のハブ(フィード)の「ランキング ›」「分析履歴 ›」から開く画面。
+enum CommunityHubLink: Hashable {
+    case ranking
+    case history
 }

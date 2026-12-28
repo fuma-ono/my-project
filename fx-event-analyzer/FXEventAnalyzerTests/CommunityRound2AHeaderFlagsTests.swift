@@ -131,6 +131,17 @@ final class CommunityHeaderLogicTests: XCTestCase {
         )
     }
 
+    func testHistoryNameIsShortEverywhere() {
+        XCTAssertEqual(CommunityHeaderText.history.text, "分析履歴")
+        XCTAssertEqual(CommunityRankingText.historyTitle.text, "分析履歴")
+    }
+
+    func testSettingsRowCountAddsCommunityRow() {
+        let base = SettingsView.group1RowCount(purchasesEnabled: false, priceFeaturesEnabled: false)
+        XCTAssertEqual(SettingsView.group1RowCount(purchasesEnabled: false, priceFeaturesEnabled: false, communityEnabled: true), base + 1)
+        XCTAssertTrue(StrategyAnalysisEntryPolicy.isCommunityTabVisible)
+    }
+
     func testEveryNoticeKeyHasItsOwnMessageAndUnknownIsGeneric() {
         let bases = CommunityNoticeBaseKey.allCases.filter { $0 != .unknown }
         XCTAssertEqual(bases.count, 9)

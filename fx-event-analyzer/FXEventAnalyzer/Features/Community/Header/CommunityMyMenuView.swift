@@ -110,3 +110,27 @@ struct CommunityMyMenuView: View {
         .contentShape(Rectangle())
     }
 }
+
+/// 設定画面の「みんなの分析」行から開くマイメニューの入口。
+/// 機能フラグ(退会の入口など)は、みんなの分析の画面と同じ `GET /community/me/access` の `features` から得る
+/// (読み込み中・失敗は安全側)。`flags` を渡すとそれを使う(プレビュー・テスト用)。
+struct CommunityMyMenuEntryView: View {
+    @Binding var tabSelection: Int
+    @StateObject private var access: CommunityAccessViewModel
+    private let apiClient: APIClient
+    private let flagsOverride: CommunityFeatureFlags?
+
+    init(apiClient: APIClient, tabSelection: Binding<Int>, flags: CommunityFeatureFlags? = nil) {
+        self.apiClient = apiClient
+        self.flagsOverride = flags
+        _tabSelection = tabSelection
+        _access = StateObject(wrappedValue: CommunityAccessViewModel(
+            service: CommunityAccessService(apiClient: apiClient)
+        ))
+    }
+
+    var body: some View {
+        CommunityMyMenuView(apiClient: apiClient, tabSelection: $tabSelection, flags: flagsOverride ?? access.featureFlags)
+            .task { await access.load() }
+    }
+}
