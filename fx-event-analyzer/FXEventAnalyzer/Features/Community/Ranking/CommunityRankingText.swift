@@ -6,7 +6,7 @@ import Foundation
 enum CommunityRankingText {
     // MARK: 画面の題名・入口
     static let rankingTitle = CommunityDraftText(text: "ランキング", gate: .ungated)
-    static let historyTitle = CommunityDraftText(text: "分析履歴・答え合わせ", gate: .ungated)
+    static let historyTitle = CommunityDraftText(text: "分析履歴", gate: .ungated)
     static let profileTitle = CommunityDraftText(text: "ユーザーの分析", gate: .ungated)
     static let comparisonTitle = CommunityDraftText(text: "アプリの分析と比較", gate: .ungated)
     static let comparisonEntry = CommunityDraftText(text: "アプリの分析と比べる", gate: .ungated)

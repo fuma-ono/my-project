@@ -21,6 +21,34 @@ struct NotificationListView: View {
     /// `nil`は「すべて」。
     @State private var filter: NotificationEntry.Kind?
     @Environment(\.dismiss) private var dismiss
+    /// 運営からのお知らせ(みんなの分析)。お知らせがあるときだけ、一覧の先頭に固定の行を出す(オーナー判断 2026-12-28)。
+    @StateObject private var notices: CommunityNoticeViewModel
+
+    init(apiClient: APIClient, tabSelection: Binding<Int>, noticeViewModel: CommunityNoticeViewModel? = nil) {
+        self.apiClient = apiClient
+        _tabSelection = tabSelection
+        _notices = StateObject(wrappedValue: noticeViewModel ?? CommunityNoticeViewModel(
+            service: CommunityNoticeService(apiClient: apiClient)
+        ))
+    }
+
+    /// 運営からのお知らせの行を出すか(みんなの分析が有効で、お知らせが 1 件以上あり、絞り込みが「すべて」か「システム」のとき)。
+    private var showsNoticeRow: Bool {
+        guard StrategyAnalysisEntryPolicy.isCommunityTabVisible else { return false }
+        guard filter == nil || filter == .system else { return false }
+        if case .loaded = notices.state { return true }
+        return false
+    }
+
+    private var noticeRow: some View {
+        NavigationLink {
+            CommunityNoticeListView(viewModel: notices, tabSelection: $tabSelection)
+        } label: {
+            CommunityNoticeEntryRow(unreadCount: notices.unreadCount)
+        }
+        .buttonStyle(SettingsRowPressStyle())
+        .accessibilityIdentifier("notifications.communityNotice")
+    }
 
     /// 絞り込み(下端78.5)との間を空ける(HQ指示 2026-10-06)。
     /// 2026-10-13: 絞り込みの下に未読件数の行(83..97)を置いたので、一覧は101から。
@@ -36,16 +64,21 @@ struct NotificationListView: View {
             statusBar
                 .position(x: V5P.W / 2, y: 90)
             if delivered.isEmpty {
-                FXEmptyState(
-                    icon: "bell.slash",
-                    title: "通知はまだありません",
-                    message: "通知設定の条件に合う経済指標・要人発言の発表前にお知らせします。"
-                )
-                .frame(width: V5P.W, height: 452 - Self.listTop, alignment: .center)
+                VStack(spacing: 0) {
+                    if showsNoticeRow { noticeRow.padding(.bottom, 4) }
+                    FXEmptyState(
+                        icon: "bell.slash",
+                        title: "通知はまだありません",
+                        message: "通知設定の条件に合う経済指標・要人発言の発表前にお知らせします。"
+                    )
+                    .frame(maxHeight: .infinity)
+                }
+                .frame(width: V5P.W, height: 452 - Self.listTop, alignment: .top)
                 .position(x: V5P.W / 2, y: (Self.listTop + 452) / 2)
             } else {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 4) {
+                        if showsNoticeRow { noticeRow }
                         ForEach(delivered) { entry in
                             if entry.isCancelledSpeechUpdate, let speechId = entry.speechId {
                                 // HQ指示(2026-10-29)「中止された要人発言の通知」: 中止の発言は
@@ -95,6 +128,7 @@ struct NotificationListView: View {
             store.pruneExpired(now: now)
         }
         .task {
+            await notices.load()
             await LocalNotificationScheduler(apiClient: apiClient).refresh()
             await loadInbox()
             now = Date()
@@ -324,6 +358,52 @@ private struct NotificationRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(isUnread ? "未読" : "")
+    }
+}
+
+/// 通知一覧の先頭に固定で置く「運営からのお知らせ」の行(押すとお知らせの一覧へ)。通常の通知の行と同じ大きさ・枠。
+private struct CommunityNoticeEntryRow: View {
+    let unreadCount: Int
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: "megaphone.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(V5P.cyan)
+                .frame(width: 24, height: 24)
+                .background(RoundedRectangle(cornerRadius: 6).fill(SettingsCardStyle.cardFill))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(SettingsCardStyle.cardBorder, lineWidth: 0.6))
+            VStack(alignment: .leading, spacing: 0.5) {
+                NotoText.text("みんなの分析", size: 5.5)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(Color(red: 0.05, green: 0.58, blue: 0.42)))
+                NotoText.text(CommunityNoticeText.title.text, size: 8.5)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                NotoText.text(unreadCount > 0 ? "未読 \(unreadCount)件" : "お知らせを確認できます", size: 6.5)
+                    .foregroundStyle(unreadCount > 0 ? V5P.red : SettingsCardStyle.subtitleColor)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(SettingsCardStyle.chevronColor)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .frame(width: 214, alignment: .leading)
+        .background(GradientCardBackground())
+        .overlay(alignment: .topLeading) {
+            if unreadCount > 0 {
+                Circle().fill(V5P.red).frame(width: 5, height: 5).offset(x: 4, y: 4)
+                    .accessibilityIdentifier("notifications.communityNotice.unreadDot")
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(unreadCount > 0 ? "未読\(unreadCount)件" : "")
     }
 }
 

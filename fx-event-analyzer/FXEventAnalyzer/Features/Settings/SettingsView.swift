@@ -139,13 +139,14 @@ struct SettingsView: View {
     // HQ指示(2026-10-20)「起動診断画面を追加」で「起動診断」を6行目に追加、6行に変更。
     /// 1グループ目の行数。常にある行(アカウント情報・通知設定・表示・地域設定・起動診断)の4行に、
     /// 「プラン・購読管理」(購入フラグ)と「ホーム通貨ペア編集」(価格フラグ)を、出すときだけ足す。
-    static func group1RowCount(purchasesEnabled: Bool, priceFeaturesEnabled: Bool) -> Int {
+    /// 「みんなの分析」の行(マイメニューへの入口。`StrategyAnalysisEntryPolicy.isCommunityTabVisible` が true のときだけ)も足す。
+    static func group1RowCount(purchasesEnabled: Bool, priceFeaturesEnabled: Bool, communityEnabled: Bool = false) -> Int {
         #if DEBUG
         let fixedRows = 4
         #else
         let fixedRows = 3 // リリースでは起動診断の行が無い
         #endif
-        return fixedRows + (purchasesEnabled ? 1 : 0) + (priceFeaturesEnabled ? 1 : 0)
+        return fixedRows + (purchasesEnabled ? 1 : 0) + (priceFeaturesEnabled ? 1 : 0) + (communityEnabled ? 1 : 0)
     }
 
     static func group2Top(group1Rows: Int) -> CGFloat {
@@ -157,8 +158,15 @@ struct SettingsView: View {
     }
 
     private var group1Rows: Int {
-        Self.group1RowCount(purchasesEnabled: plan.purchasesEnabled, priceFeaturesEnabled: plan.priceFeaturesEnabled)
+        Self.group1RowCount(
+            purchasesEnabled: plan.purchasesEnabled,
+            priceFeaturesEnabled: plan.priceFeaturesEnabled,
+            communityEnabled: communityEntryVisible
+        )
     }
+
+    /// 「みんなの分析」の行を出すか(みんなの分析のタブと同じ判定)。
+    private var communityEntryVisible: Bool { StrategyAnalysisEntryPolicy.isCommunityTabVisible }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -170,7 +178,8 @@ struct SettingsView: View {
                 // 表示・地域設定、(価格フラグがtrueのとき ホーム通貨ペア編集)、起動診断。
                 let displayIndex = plan.purchasesEnabled ? 3 : 2
                 let pairEditorIndex = displayIndex + 1
-                let diagnosticsIndex = displayIndex + (plan.priceFeaturesEnabled ? 2 : 1)
+                let communityIndex = displayIndex + (plan.priceFeaturesEnabled ? 2 : 1)
+                let diagnosticsIndex = communityIndex + (communityEntryVisible ? 1 : 0)
                 groupBackground(topY: g1, rowCount: group1Rows)
                 NavigationLink(value: AppRoute.account) {
                     rowLabel("person.fill", "アカウント情報", nudge: CGSize(width: 0, height: -0.75))
@@ -190,6 +199,18 @@ struct SettingsView: View {
                     NavigationLink(value: AppRoute.homeCurrencyPairEditor) {
                         rowLabel("arrow.left.arrow.right", "ホーム通貨ペア編集")
                     }.buttonStyle(SettingsRowPressStyle()).position(x: 117, y: rowY(topY: g1, index: pairEditorIndex))
+                }
+                // オーナー判断(2026-12-28): マイメニュー(保存した投稿・ブロックしたユーザー・表示名の変更・
+                // ランキング・分析履歴)は設定から開く。
+                if communityEntryVisible {
+                    NavigationLink {
+                        CommunityMyMenuEntryView(apiClient: apiClient, tabSelection: $tabSelection)
+                    } label: {
+                        rowLabel("person.2.fill", "みんなの分析")
+                    }
+                    .buttonStyle(SettingsRowPressStyle())
+                    .position(x: 117, y: rowY(topY: g1, index: communityIndex))
+                    .accessibilityIdentifier("settings.row.community")
                 }
                 // HQ指示(2026-10-20)「起動診断画面」。ui-screens.mdの参考画像
                 // には無い行だが、HQから直接「設定画面に『起動診断』という

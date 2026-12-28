@@ -28,6 +28,8 @@ struct CommunityFeedRootView: View {
     @StateObject private var notices: CommunityNoticeViewModel
     @State private var openedPost: CommunityOpenedPost?
     @State private var headerRoute: CommunityHeaderRoute?
+    /// ハブの「ランキング ›」「分析履歴 ›」から開く画面。
+    @State private var hubLink: CommunityHubLink?
 
     /// 固定の機能フラグ(プレビュー・テスト用)。nil のときは backend の値(`access.featureFlags`。失敗時は安全側)を使う。
     private let flagsOverride: CommunityFeatureFlags?
@@ -85,6 +87,9 @@ struct CommunityFeedRootView: View {
             )
                 .environment(\.communityFeatureFlags, flags)
         }
+        .navigationDestination(item: $hubLink) { link in
+            hubLinkDestination(link)
+        }
     }
 
     private var standaloneBody: some View {
@@ -108,6 +113,9 @@ struct CommunityFeedRootView: View {
             .navigationDestination(item: $headerRoute) { route in
                 headerDestination(route)
             }
+            .navigationDestination(item: $hubLink) { link in
+                hubLinkDestination(link)
+            }
         }
     }
 
@@ -120,7 +128,9 @@ struct CommunityFeedRootView: View {
                 onCompose?()
                 showPostFlow = true
             },
-            embedded: embedded
+            embedded: embedded,
+            onOpenRanking: { hubLink = .ranking },
+            onOpenHistory: { hubLink = .history }
         )
         .id(feedReloadToken)
         .fullScreenCover(isPresented: $showPostFlow) {
@@ -142,6 +152,16 @@ struct CommunityFeedRootView: View {
             onBell: { headerRoute = .notices },
             onAvatar: { headerRoute = .myMenu }
         )
+    }
+
+    @ViewBuilder
+    private func hubLinkDestination(_ link: CommunityHubLink) -> some View {
+        switch link {
+        case .ranking:
+            CommunityRankingView(apiClient: apiClient, tabSelection: $tabSelection)
+        case .history:
+            CommunityHistoryView(apiClient: apiClient, tabSelection: $tabSelection)
+        }
     }
 
     @ViewBuilder
