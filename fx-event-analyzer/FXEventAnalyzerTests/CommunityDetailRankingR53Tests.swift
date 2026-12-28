@@ -9,8 +9,8 @@ final class CommunityDetailRankingR53Tests: XCTestCase {
 
     func testPostDecodesFocusPriceBandAndThumbnailAttachment() {
         let post = CommunityPreviewFixtures.decode(CommunityPost.self, CommunityPreviewFixtures.postCPI)
-        XCTAssertEqual(post.focusPriceBand, CommunityPostPriceBand(low: "149.50", high: "150.00"))
-        XCTAssertEqual(post.focusPriceBand?.text, "149.50 – 150.00")
+        XCTAssertEqual(post.focusPriceBand, CommunityPostPriceBand(low: "149.5", high: "150"))
+        XCTAssertEqual(post.focusPriceBand?.text(pairSymbol: post.fxPair?.symbol), "149.50 – 150.00")
         XCTAssertEqual(post.attachments?.count, 1)
     }
 
