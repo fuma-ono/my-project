@@ -54,6 +54,17 @@ export const COMMUNITY_ROUTE_CLASSES: Readonly<Record<string, CommunityRouteClas
   'DELETE /community/posts/:id/like': { class: 'NOT_STOPPED', reason: 'Idempotent; creates no new content.' },
   'PUT /community/posts/:id/save': { class: 'NOT_STOPPED', reason: 'Idempotent; creates no new content.' },
   'DELETE /community/posts/:id/save': { class: 'NOT_STOPPED', reason: 'Idempotent; creates no new content.' },
+  'PUT /community/follows/:author_id': {
+    class: 'NOT_STOPPED',
+    reason:
+      'Following an author creates no post or comment (idempotent, rate-limited in follow_user, switched off by COMMUNITY_FOLLOW_ENABLED). ' +
+      'Not an allow-list controlled operation (posts and comments only); a suspended / banned author gets 403 ACCOUNT_RESTRICTED.',
+  },
+  'DELETE /community/follows/:author_id': {
+    class: 'NOT_STOPPED',
+    reason:
+      'Unfollowing reduces nothing but a relation; creates no content and always works (also while paused / flag off).',
+  },
   'PUT /community/me': {
     class: 'NOT_STOPPED',
     reason: 'Display name change; the owner must be able to fix an inappropriate name while paused.',

@@ -152,9 +152,21 @@ export interface CommunityPostRow {
   prediction: { direction: 'UP' | 'DOWN'; window_minutes: 15 | 30 | 60 } | null;
 }
 
+/** Follow numbers of one author as the viewer sees them (follow_author_stats). */
+export interface AuthorFollowStats {
+  follower_count: number;
+  following_count: number;
+  followed_by_me: boolean;
+}
+
 export interface CommunityViewerPostFlags {
   likedPostIds: ReadonlySet<string>;
   savedPostIds: ReadonlySet<string>;
+  /**
+   * Keyed by community_authors.id. Absent (feature off, tombstone / erased author, or not loaded) = the author object
+   * carries no follow fields at all (the app treats them as optional).
+   */
+  authorFollow?: ReadonlyMap<string, AuthorFollowStats> | undefined;
 }
 
 export interface CommunityFrameItem {
@@ -186,7 +198,14 @@ export function toCommunityPostItem(
     kind: row.kind,
     title: row.title,
     body: row.body,
-    author: row.author ? { id: row.author.id, handle: row.author.handle, display_name: row.author.display_name } : null,
+    author: row.author
+      ? {
+          id: row.author.id,
+          handle: row.author.handle,
+          display_name: row.author.display_name,
+          ...(flags.authorFollow?.get(row.author.id) ?? {}),
+        }
+      : null,
     is_mine: isOwn,
     fx_pair: row.fx_pair ? { id: row.fx_pair.id, symbol: row.fx_pair.symbol } : null,
     event: row.event

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   communityFeaturesFrom,
+  parseCommunityDefaultOnFlag,
   parseCommunityPollsEnabled,
   parseCommunityWithdrawalEntryEnabled,
 } from '../../src/config/communityFeatures.js';
@@ -28,7 +29,23 @@ describe('community feature flag parsing', () => {
         COMMUNITY_PREDICTIONS_ENABLED: true,
         COMMUNITY_POLLS_ENABLED: false,
         COMMUNITY_WITHDRAWAL_ENTRY_ENABLED: false,
+        COMMUNITY_FOLLOW_ENABLED: true,
+        COMMUNITY_RECOMMENDED_ENABLED: false,
       }),
-    ).toEqual({ predictions_enabled: true, polls_enabled: false, withdrawal_entry_enabled: false });
+    ).toEqual({
+      predictions_enabled: true,
+      polls_enabled: false,
+      withdrawal_entry_enabled: false,
+      follow_enabled: true,
+      recommended_enabled: false,
+    });
+  });
+
+  it('follow / recommended: default ON, only "false" turns OFF', () => {
+    expect(parseCommunityDefaultOnFlag(undefined)).toBe(true);
+    expect(parseCommunityDefaultOnFlag('')).toBe(true);
+    expect(parseCommunityDefaultOnFlag('garbage')).toBe(true);
+    expect(parseCommunityDefaultOnFlag('0')).toBe(true);
+    expect(parseCommunityDefaultOnFlag(' False ')).toBe(false);
   });
 });

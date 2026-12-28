@@ -3,6 +3,7 @@ import {
   COMMUNITY_COMMENT_LIMITS,
   COMMUNITY_EDIT_WINDOW_MINUTES,
   COMMUNITY_POST_LIMITS,
+  type AuthorFollowStats,
   type CommunityCommentRow,
   type CommunityPostRow,
 } from '../domain/communityPosts.js';
@@ -26,10 +27,12 @@ export interface CommunityAuthorRow {
   created_at: string;
   /** B11: end of a time-limited restriction (muted / suspended); null / absent = none or no expiry. */
   restricted_until?: string | null;
+  /** Set on a withdrawn author (and the tombstone); null / absent = a live author. */
+  erased_at?: string | null;
 }
 
 const AUTHOR_COLUMNS =
-  'id, user_id, handle, display_name, status, terms_version, terms_accepted_at, created_at, restricted_until';
+  'id, user_id, handle, display_name, status, terms_version, terms_accepted_at, created_at, restricted_until, erased_at';
 
 /** Raised by the community_insert_* functions when a limit is exceeded; the hint says which one. */
 const RATE_LIMITED = 'P0429';
@@ -222,6 +225,8 @@ export function normalizePostRow(raw: unknown): CommunityPostRow {
 export interface ListPostsParams {
   viewerAuthorId: string | null;
   excludeAuthorIds: readonly string[];
+  /** When set, only posts by these authors (the 「フォロー中」 feed). An empty list matches nothing. */
+  onlyAuthorIds?: readonly string[] | undefined;
   fxPairId?: string | undefined;
   eventId?: string | undefined;
   kind?: 'ANALYSIS' | 'PREDICTION' | undefined;
@@ -246,6 +251,10 @@ export async function listPosts(supabase: SupabaseClient, params: ListPostsParam
     : query.neq('status', 'held');
   if (params.excludeAuthorIds.length > 0) {
     query = query.not('author_id', 'in', `(${params.excludeAuthorIds.join(',')})`);
+  }
+  if (params.onlyAuthorIds !== undefined) {
+    if (params.onlyAuthorIds.length === 0) return [];
+    query = query.in('author_id', [...params.onlyAuthorIds]);
   }
   if (params.fxPairId) query = query.eq('fx_pair_id', params.fxPairId);
   if (params.eventId) query = query.eq('event_id', params.eventId);
@@ -378,14 +387,23 @@ export async function softDeletePost(supabase: SupabaseClient, postId: string, a
   return true;
 }
 
-/** Which of the given posts the user has liked / saved. */
+/**
+ * Which of the given posts the user has liked / saved. When `authorIds` is given (follow feature ON), it also returns the
+ * follow numbers of those authors (one follow_author_stats call); otherwise `authorFollow` stays undefined.
+ */
 export async function getViewerPostFlags(
   supabase: SupabaseClient,
   userId: string,
   postIds: readonly string[],
-): Promise<{ likedPostIds: Set<string>; savedPostIds: Set<string> }> {
+  authorIds?: readonly string[],
+): Promise<{
+  likedPostIds: Set<string>;
+  savedPostIds: Set<string>;
+  authorFollow?: Map<string, AuthorFollowStats> | undefined;
+}> {
   if (postIds.length === 0) return { likedPostIds: new Set(), savedPostIds: new Set() };
-  const [likes, saves] = await Promise.all([
+  const uniqueAuthorIds = authorIds === undefined ? [] : [...new Set(authorIds)];
+  const [likes, saves, stats] = await Promise.all([
     supabase
       .from('likes')
       .select('post_id')
@@ -396,13 +414,34 @@ export async function getViewerPostFlags(
       .select('post_id')
       .eq('user_id', userId)
       .in('post_id', [...postIds]),
+    uniqueAuthorIds.length === 0
+      ? Promise.resolve({ data: null, error: null })
+      : supabase.rpc('follow_author_stats', { p_author_ids: uniqueAuthorIds, p_viewer_id: userId }),
   ]);
   if (likes.error) throw likes.error;
   if (saves.error) throw saves.error;
-  return {
+  if (stats.error) throw stats.error;
+  const result: {
+    likedPostIds: Set<string>;
+    savedPostIds: Set<string>;
+    authorFollow?: Map<string, AuthorFollowStats>;
+  } = {
     likedPostIds: new Set(((likes.data ?? []) as { post_id: string }[]).map((row) => row.post_id)),
     savedPostIds: new Set(((saves.data ?? []) as { post_id: string }[]).map((row) => row.post_id)),
   };
+  if (uniqueAuthorIds.length > 0) {
+    result.authorFollow = new Map(
+      ((stats.data ?? []) as (AuthorFollowStats & { author_id: string })[]).map((row) => [
+        row.author_id,
+        {
+          follower_count: row.follower_count,
+          following_count: row.following_count,
+          followed_by_me: row.followed_by_me,
+        },
+      ]),
+    );
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------

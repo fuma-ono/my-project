@@ -5,6 +5,7 @@ import { communityWriteHookCount } from '../../src/authorization/community.js';
 import { loadEnv } from '../../src/config/env.js';
 import { COMMUNITY_ROUTE_CLASSES, routeKey } from '../../src/domain/communityRouteClasses.js';
 import * as moderationRepo from '../../src/repositories/communityModerationRepository.js';
+import * as followRepo from '../../src/repositories/communityFollowsRepository.js';
 import * as repo from '../../src/repositories/communityPostsRepository.js';
 import { authorRow, OTHER_AUTHOR_ID, POST_ID, postRow } from '../helpers/communityFixtures.js';
 
@@ -39,6 +40,7 @@ vi.mock('../../src/auth/jwt.js', async (importOriginal) => {
 });
 vi.mock('../../src/repositories/communityPostsRepository.js');
 vi.mock('../../src/repositories/communityModerationRepository.js');
+vi.mock('../../src/repositories/communityFollowsRepository.js');
 vi.mock('../../src/repositories/communityAllowlistRepository.js', () => ({
   isBetaMember: () => Promise.resolve(true),
   listBetaMembers: () => Promise.resolve([]),
@@ -133,6 +135,10 @@ beforeEach(() => {
   mm.addBlock.mockResolvedValue(undefined);
   mm.removeBlock.mockResolvedValue(undefined);
   mm.dismissReport.mockResolvedValue(undefined);
+  vi.mocked(followRepo.followUser).mockResolvedValue(true);
+  vi.mocked(followRepo.unfollowUser).mockResolvedValue(true);
+  vi.mocked(followRepo.getFollowerCount).mockResolvedValue(0);
+  m.hasBlocked.mockResolvedValue(false);
   m.getAuthorById.mockResolvedValue(
     authorRow({ id: OTHER_AUTHOR_ID, user_id: '99999999-aaaa-4aaa-8aaa-000000000009' }),
   );

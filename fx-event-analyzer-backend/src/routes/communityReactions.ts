@@ -4,12 +4,12 @@ import { ApiError } from '../errors/ApiError.js';
 import {
   getAuthorByUserId,
   getPostById,
-  getViewerPostFlags,
   listBlockedAuthorIds,
   listSavedPosts,
   setReaction,
   type ReactionKind,
 } from '../repositories/communityPostsRepository.js';
+import { viewerFlagsFor } from './communityFollows.js';
 import { communityIdParamsSchema, listSavesQuerySchema } from '../schemas/communityPosts.js';
 
 /**
@@ -78,11 +78,7 @@ export function registerCommunityReactionRoutes(app: FastifyInstance): void {
     const posts = items.flatMap((entry) =>
       entry.post !== null && !blocked.includes(entry.post.author_id) ? [entry.post] : [],
     );
-    const flags = await getViewerPostFlags(
-      app.supabase,
-      userId,
-      posts.map((post) => post.id),
-    );
+    const flags = await viewerFlagsFor(app, userId, posts);
     return {
       items: posts.map((post) => toCommunityPostItem(post, viewer?.id ?? null, flags)).filter((item) => item !== null),
       next_cursor: nextCursor,

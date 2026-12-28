@@ -10,6 +10,7 @@ struct CommunityPostDetailView: View {
     @StateObject private var detail: CommunityPostDetailViewModel
     @StateObject private var composer: CommunityCommentComposerViewModel
     @StateObject private var keyboard = CommunityKeyboardObserver()
+    @StateObject private var follows: CommunityFollowRegistry
     @ObservedObject private var access: CommunityAccessViewModel
     @Environment(\.communityFeatureFlags) private var flags
     @Environment(\.dismiss) private var dismiss
@@ -38,6 +39,7 @@ struct CommunityPostDetailView: View {
             service: CommunityCommentService(apiClient: apiClient),
             postId: post.id
         ))
+        _follows = StateObject(wrappedValue: CommunityFollowRegistry(service: CommunityFollowService(apiClient: apiClient)))
         _access = ObservedObject(wrappedValue: access)
     }
 
@@ -128,10 +130,12 @@ struct CommunityPostDetailView: View {
                 onAction: { Task { await detail.load() } }
             )
         case .loaded(let post):
+            let follow = flags.followEnabled ? follows.viewModel(for: post) : nil
             VStack(spacing: CommunityMetrics.u(16)) {
                 CommunityPostCardView(
                     display: CommunityPostCardDisplay.make(post: post, flags: flags),
                     reaction: detail.reaction,
+                    follow: follow,
                     isDetail: true,
                     onReport: reportAction(for: post),
                     onBlock: blockAction(for: post),
@@ -141,6 +145,9 @@ struct CommunityPostDetailView: View {
                 )
                 if let reaction = detail.reaction {
                     CommunityReactionFailureNotice(viewModel: reaction)
+                }
+                if let follow {
+                    CommunityFollowFailureNotice(viewModel: follow)
                 }
                 if detail.refreshFailed {
                     CommunityInlineNotice(text: CommunityFeedText.errorNetwork.text, accessibilityId: "community.detail.refreshFailed")

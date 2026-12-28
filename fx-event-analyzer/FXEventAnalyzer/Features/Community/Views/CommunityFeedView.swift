@@ -54,6 +54,7 @@ struct CommunityFeedView: View {
     @StateObject private var feed: CommunityFeedViewModel
     @StateObject private var polls: CommunityPollViewModel
     @StateObject private var reactions: CommunityReactionRegistry
+    @StateObject private var follows: CommunityFollowRegistry
     @ObservedObject private var access: CommunityAccessViewModel
     @Environment(\.communityFeatureFlags) private var flags
 
@@ -88,6 +89,7 @@ struct CommunityFeedView: View {
         _feed = StateObject(wrappedValue: CommunityFeedViewModel(service: CommunityPostService(apiClient: apiClient)))
         _polls = StateObject(wrappedValue: CommunityPollViewModel(service: CommunityPollService(apiClient: apiClient)))
         _reactions = StateObject(wrappedValue: CommunityReactionRegistry(service: CommunityReactionService(apiClient: apiClient)))
+        _follows = StateObject(wrappedValue: CommunityFollowRegistry(service: CommunityFollowService(apiClient: apiClient)))
         _access = ObservedObject(wrappedValue: access)
     }
 
@@ -97,6 +99,7 @@ struct CommunityFeedView: View {
             ZStack(alignment: .bottom) {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: CommunityMetrics.u(28) + 1.1) {
+                        feedKindRow
                         conditionChips
                         if flags.showsPollSection(filter: feed.filter) {
                             CommunityPollSectionView(viewModel: polls)
@@ -166,6 +169,7 @@ struct CommunityFeedView: View {
 
     private func reloadAll() async {
         reactions.reset()
+        follows.reset()
         async let reloadedFeed: Void = feed.reload()
         async let reloadedPolls: Void = polls.load()
         await reloadedFeed
@@ -179,6 +183,7 @@ struct CommunityFeedView: View {
         if filter.fxPairId == nil { pairLabel = nil }
         if filter.eventId == nil { eventLabel = nil }
         reactions.reset()
+        follows.reset()
         await feed.applyFilter(filter)
     }
 
@@ -186,6 +191,7 @@ struct CommunityFeedView: View {
         if filter.fxPairId == nil { pairLabel = nil }
         if filter.eventId == nil { eventLabel = nil }
         reactions.reset()
+        follows.reset()
         Task { await feed.applyFilter(filter) }
     }
 
@@ -238,6 +244,20 @@ struct CommunityFeedView: View {
         .padding(.bottom, CommunityMetrics.filterRowVerticalInsets(embedded: embedded).bottom)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("community.feed.filterRow")
+    }
+
+    /// 「新着」の中の切り替え(新着順 / おすすめ / フォロー中)。フィルタ行の 4 つのピルは変えず、新着を選んでいるときだけ一覧の上に出す。
+    @ViewBuilder private var feedKindRow: some View {
+        let choices = flags.feedKindChoices
+        if !choices.isEmpty,
+           flags.isNewPillSelected(filter: feed.filter, pollsOnly: pollsOnly),
+           flags.showsFeedList(pollsOnly: pollsOnly) {
+            CommunityFeedKindRow(choices: choices, selected: feed.filter.feed) { kind in
+                var next = feed.filter
+                next.feed = kind
+                applyDirect(next)
+            }
+        }
     }
 
     @ViewBuilder private var conditionChips: some View {
@@ -298,7 +318,13 @@ struct CommunityFeedView: View {
     }
 
     @ViewBuilder private var emptyView: some View {
-        if feed.filter.isEmpty {
+        if feed.filter.feed == .following {
+            CommunityStatusView(
+                title: CommunityFollowText.emptyFollowingTitle.text,
+                message: CommunityFollowText.emptyFollowingMessage.text,
+                accessibilityId: "community.feed.empty"
+            )
+        } else if feed.filter.isEmpty {
             CommunityStatusView(
                 title: CommunityFeedText.emptyTitle.text,
                 message: "",
@@ -334,10 +360,12 @@ struct CommunityFeedView: View {
 
     private func postRow(_ post: CommunityPost) -> some View {
         let reaction = reactions.viewModel(for: post)
+        let follow = flags.followEnabled ? follows.viewModel(for: post) : nil
         return VStack(spacing: CommunityMetrics.u(12)) {
             CommunityPostCardView(
                 display: CommunityPostCardDisplay.make(post: post, flags: flags),
                 reaction: reaction,
+                follow: follow,
                 onOpenDetail: post.state.showsBody ? { onOpenPost(post) } : nil,
                 onReport: canModerate(post) ? { reportTarget = CommunityReportTarget(type: .post, id: post.id) } : nil,
                 onBlock: canModerate(post) ? { blockTarget = blockTargetFor(post) } : nil,
@@ -347,6 +375,9 @@ struct CommunityFeedView: View {
             )
             if let reaction {
                 CommunityReactionFailureNotice(viewModel: reaction)
+            }
+            if let follow {
+                CommunityFollowFailureNotice(viewModel: follow)
             }
         }
     }

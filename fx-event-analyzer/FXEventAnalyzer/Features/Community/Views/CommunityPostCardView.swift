@@ -10,6 +10,8 @@ struct CommunityPostCardView: View {
     let display: CommunityPostCardDisplay
     /// いいね・保存の ViewModel(公開中の投稿だけ。nil のときは数だけを出し、押せない)。
     let reaction: CommunityReactionViewModel?
+    /// 作者のフォロー(他人の公開中の投稿で、フォロー機能が ON のときだけ渡す。nil なら出さない)。
+    var follow: CommunityFollowViewModel?
     var isDetail = false
     var onOpenDetail: (() -> Void)?
     var onReport: (() -> Void)?
@@ -83,6 +85,9 @@ struct CommunityPostCardView: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(CommunityViewText.a11yAuthorLine(author: display.authorName, time: display.timeText))
+                if isDetail, let follow {
+                    CommunityFollowerCountText(viewModel: follow)
+                }
                 if display.pairText != nil || display.eventText != nil || display.predictionText != nil || display.predictionChip != nil {
                     HStack(spacing: CommunityMetrics.u(22)) {
                         if let pair = display.pairText {
@@ -101,6 +106,9 @@ struct CommunityPostCardView: View {
                 }
             }
             Spacer(minLength: 0)
+            if let follow {
+                CommunityFollowButton(viewModel: follow, authorName: display.authorName)
+            }
             menu
         }
     }

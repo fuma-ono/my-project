@@ -10,7 +10,10 @@ import {
 } from '../domain/communityPosts.js';
 import { predictionRejection } from '../domain/communityPredictions.js';
 import { ApiError } from '../errors/ApiError.js';
+import { decodeRecommendedCursor, pageRecommended, rankRecommended } from '../domain/communityFollows.js';
 import { registerCommunityCommentRoutes } from './communityComments.js';
+import { registerCommunityFollowRoutes, viewerFlagsFor } from './communityFollows.js';
+import { listFollowedAuthors, listRecommendedCandidates } from '../repositories/communityFollowsRepository.js';
 import { registerCommunityReactionRoutes } from './communityReactions.js';
 import {
   ensureAuthor,
@@ -21,7 +24,6 @@ import {
   getLatestTermsVersion,
   getPostById,
   getPredictionEventFacts,
-  getViewerPostFlags,
   insertPost,
   listBlockedAuthorIds,
   listPosts,
@@ -60,7 +62,7 @@ function toMeResponse(author: CommunityAuthorRow, latestTermsVersion: number | n
 export function registerCommunityPostRoutes(app: FastifyInstance): void {
   /** One viewer-shaped post item (a frame, a full item, or null = 404 for someone else's held post). */
   async function postItemFor(row: CommunityPostRow, userId: string, viewerAuthorId: string | null) {
-    const flags = await getViewerPostFlags(app.supabase, userId, [row.id]);
+    const flags = await viewerFlagsFor(app, userId, [row]);
     return toCommunityPostItem(row, viewerAuthorId, flags);
   }
 
@@ -106,25 +108,61 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
   app.get('/community/posts', async (request) => {
     const userId = request.user!.id;
     const query = listPostsQuerySchema.parse(request.query);
+    const kind = query.kind === undefined ? undefined : query.kind === 'analysis' ? 'ANALYSIS' : 'PREDICTION';
     const author = await getAuthorByUserId(app.supabase, userId);
     const excludeAuthorIds = await listBlockedAuthorIds(app.supabase, userId);
-    const rows = await listPosts(app.supabase, {
-      viewerAuthorId: author?.id ?? null,
-      excludeAuthorIds,
-      fxPairId: query.fx_pair_id,
-      eventId: query.event_id,
-      kind: query.kind === undefined ? undefined : query.kind === 'analysis' ? 'ANALYSIS' : 'PREDICTION',
-      cursor: query.cursor === undefined ? undefined : (decodeCursor(query.cursor) ?? undefined),
-      limit: query.limit,
-    });
-    const { items, nextCursor } = pageOf(rows, query.limit);
-    const flags = await getViewerPostFlags(
-      app.supabase,
-      userId,
-      items.map((row) => row.id),
-    );
+
+    let rows: CommunityPostRow[];
+    let nextCursor: string | null;
+    if (query.feed === 'recommended') {
+      if (!app.env.COMMUNITY_RECOMMENDED_ENABLED) {
+        throw new ApiError('VALIDATION_ERROR', 'This feed is not available right now.', { reason: 'FEED_DISABLED' });
+      }
+      // Scored at one fixed instant per feed session (the cursor carries it), so pages do not reshuffle.
+      const cursor = query.cursor === undefined ? null : decodeRecommendedCursor(query.cursor);
+      const now = cursor === null ? new Date() : new Date(cursor.asOf);
+      const candidates = await listRecommendedCandidates(app.supabase, {
+        viewerAuthorId: author?.id ?? null,
+        excludeAuthorIds,
+        now,
+      });
+      const ranked = rankRecommended(
+        candidates.filter(
+          (row) =>
+            (query.fx_pair_id === undefined || row.fx_pair_id === query.fx_pair_id) &&
+            (query.event_id === undefined || row.event_id === query.event_id) &&
+            (kind === undefined || row.kind === kind),
+        ),
+        now,
+      );
+      ({ items: rows, nextCursor } = pageRecommended(ranked, cursor?.offset ?? 0, query.limit, now.toISOString()));
+    } else {
+      let onlyAuthorIds: string[] | undefined;
+      if (query.feed === 'following') {
+        if (!app.env.COMMUNITY_FOLLOW_ENABLED) {
+          throw new ApiError('VALIDATION_ERROR', 'This feed is not available right now.', { reason: 'FEED_DISABLED' });
+        }
+        onlyAuthorIds = (await listFollowedAuthors(app.supabase, userId))
+          .map((followed) => followed.id)
+          .filter((id) => !excludeAuthorIds.includes(id));
+      }
+      const listed = await listPosts(app.supabase, {
+        viewerAuthorId: author?.id ?? null,
+        excludeAuthorIds,
+        onlyAuthorIds,
+        fxPairId: query.fx_pair_id,
+        eventId: query.event_id,
+        kind,
+        cursor: query.cursor === undefined ? undefined : (decodeCursor(query.cursor) ?? undefined),
+        limit: query.limit,
+      });
+      const page = pageOf(listed, query.limit);
+      rows = page.items;
+      nextCursor = page.nextCursor;
+    }
+    const flags = await viewerFlagsFor(app, userId, rows);
     return {
-      items: items.map((row) => toCommunityPostItem(row, author?.id ?? null, flags)).filter((item) => item !== null),
+      items: rows.map((row) => toCommunityPostItem(row, author?.id ?? null, flags)).filter((item) => item !== null),
       next_cursor: nextCursor,
     };
   });
@@ -228,4 +266,7 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
 
   // ----- likes / saves (B2c) -----------------------------------------------
   registerCommunityReactionRoutes(app);
+
+  // ----- follow / unfollow, who I follow ------------------------------------
+  registerCommunityFollowRoutes(app);
 }

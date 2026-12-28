@@ -73,17 +73,29 @@ struct CommunityFeaturesPayload: Decodable, Equatable {
     var predictionsEnabled: Bool?
     var pollsEnabled: Bool?
     var withdrawalEntryEnabled: Bool?
+    var followEnabled: Bool?
+    var recommendedEnabled: Bool?
 
     enum CodingKeys: String, CodingKey {
         case predictionsEnabled = "predictions_enabled"
         case pollsEnabled = "polls_enabled"
         case withdrawalEntryEnabled = "withdrawal_entry_enabled"
+        case followEnabled = "follow_enabled"
+        case recommendedEnabled = "recommended_enabled"
     }
 
-    init(predictionsEnabled: Bool? = nil, pollsEnabled: Bool? = nil, withdrawalEntryEnabled: Bool? = nil) {
+    init(
+        predictionsEnabled: Bool? = nil,
+        pollsEnabled: Bool? = nil,
+        withdrawalEntryEnabled: Bool? = nil,
+        followEnabled: Bool? = nil,
+        recommendedEnabled: Bool? = nil
+    ) {
         self.predictionsEnabled = predictionsEnabled
         self.pollsEnabled = pollsEnabled
         self.withdrawalEntryEnabled = withdrawalEntryEnabled
+        self.followEnabled = followEnabled
+        self.recommendedEnabled = recommendedEnabled
     }
 
     init(from decoder: Decoder) throws {
@@ -91,5 +103,7 @@ struct CommunityFeaturesPayload: Decodable, Equatable {
         predictionsEnabled = try? c.decode(Bool.self, forKey: .predictionsEnabled)
         pollsEnabled = try? c.decode(Bool.self, forKey: .pollsEnabled)
         withdrawalEntryEnabled = try? c.decode(Bool.self, forKey: .withdrawalEntryEnabled)
+        followEnabled = try? c.decode(Bool.self, forKey: .followEnabled)
+        recommendedEnabled = try? c.decode(Bool.self, forKey: .recommendedEnabled)
     }
 }

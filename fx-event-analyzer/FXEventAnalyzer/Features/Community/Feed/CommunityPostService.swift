@@ -22,6 +22,9 @@ struct CommunityPostService {
         if let kind = filter.kind?.queryValue {
             queryItems.append(URLQueryItem(name: "kind", value: kind))
         }
+        if let feed = filter.feed.queryValue {
+            queryItems.append(URLQueryItem(name: "feed", value: feed))
+        }
         if let cursor {
             queryItems.append(URLQueryItem(name: "cursor", value: cursor))
         }
