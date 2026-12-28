@@ -42,7 +42,7 @@ describe.skipIf(!integration)('community: rankings and prediction grading (DB)',
       .select('id')
       .single();
     if (result.error) throw result.error;
-    return (result.data).id;
+    return result.data.id;
   }
 
   async function insertPrediction(post: string, author: string, event: string, direction: 'UP' | 'DOWN', window = 15) {
