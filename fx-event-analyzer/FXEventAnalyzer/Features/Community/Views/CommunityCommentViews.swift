@@ -9,6 +9,9 @@ struct CommunityCommentRowView: View {
     var onDelete: (() -> Void)?
     var onReport: (() -> Void)?
     var onBlock: (() -> Void)?
+    /// コメントのいいね・返信(サーバーが項目を送らないときは nil のまま = ボタンを出さない)。
+    var onToggleLike: (() -> Void)?
+    var onReply: (() -> Void)?
 
     var body: some View {
         if let frame = display.frame {
@@ -43,14 +46,63 @@ struct CommunityCommentRowView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    if display.supportsLike {
+                        actionLine
+                            .padding(.top, CommunityMetrics.u(4))
+                    }
                 }
                 Spacer(minLength: 0)
                 menu
             }
-            .padding(.horizontal, CommunityMetrics.u(15))
+            .padding(.horizontal, CommunityMetrics.u(22))
+            .padding(.vertical, CommunityMetrics.u(18))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(CommunityCardBackground())
+            .padding(.leading, display.isReply ? CommunityMetrics.u(40) : 0)
             .opacity(isDeleting ? 0.5 : 1)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("community.comment.row.\(display.id)")
+        }
+    }
+
+    /// 👍 の件数(押すと切り替え)と「返信」(サーバーがいいねの項目を送るときだけ)。
+    private var actionLine: some View {
+        HStack(spacing: CommunityMetrics.u(34)) {
+            Button {
+                onToggleLike?()
+            } label: {
+                HStack(spacing: CommunityMetrics.u(10)) {
+                    Image(systemName: display.likedByMe ? "hand.thumbsup.fill" : "hand.thumbsup")
+                        .font(.system(size: CommunityMetrics.u(28), weight: .regular))
+                        .foregroundStyle(display.likedByMe ? CommunityPalette.liked : CommunityPalette.textCount)
+                    CommunityFont.text("\(display.likeCount ?? 0)", px: 23)
+                        .foregroundStyle(display.likedByMe ? CommunityPalette.liked : CommunityPalette.textCount)
+                }
+                .frame(minHeight: CommunityMetrics.u(50))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(onToggleLike == nil)
+            .accessibilityLabel(CommunityViewText.a11yLikeButton(liked: display.likedByMe))
+            .accessibilityAddTraits(display.likedByMe ? .isSelected : [])
+            .accessibilityIdentifier("community.comment.like.\(display.id)")
+            if let onReply {
+                Button(action: onReply) {
+                    HStack(spacing: CommunityMetrics.u(8)) {
+                        CommunityFont.text(CommunityViewText.commentReply.text, px: 23)
+                            .foregroundStyle(CommunityPalette.textCount)
+                        if let replies = display.replyCount, replies > 0 {
+                            CommunityFont.text("\(replies)", px: 21)
+                                .foregroundStyle(CommunityPalette.textSecondary)
+                        }
+                    }
+                    .frame(minHeight: CommunityMetrics.u(50))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("community.comment.reply.\(display.id)")
+            }
+            Spacer(minLength: 0)
         }
     }
 
@@ -84,16 +136,64 @@ struct CommunityCommentsSectionView: View {
     var onReport: (CommunityCommentItem) -> Void
     var onBlock: (CommunityCommentItem) -> Void
     var onDelete: (CommunityCommentItem) -> Void
+    /// 「返信」を押したとき(nil なら返信は出さない)。
+    var onReply: ((CommunityCommentItem) -> Void)?
+    /// 投稿のコメント数(見出しの「コメント (48)」。分からなければ数は出さない)。
+    var totalCount: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: CommunityMetrics.u(22)) {
-            CommunityFont.text(CommunityViewText.commentsHeading.text, px: 26)
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, CommunityMetrics.u(15))
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .center) {
+                CommunityFont.text(
+                    totalCount.map { CommunityViewText.commentsHeadingWithCount($0) } ?? CommunityViewText.commentsHeading.text,
+                    px: 28
+                )
+                    .foregroundStyle(Color.white)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("community.comments.heading")
+                Spacer(minLength: 0)
+                if list.supportsExtras {
+                    sortMenu
+                }
+            }
+            .padding(.horizontal, CommunityMetrics.u(15))
             content
         }
         .accessibilityIdentifier("community.comments")
+    }
+
+    /// 「最新のコメント ▼」(最新 / 人気)。サーバーが並びに対応しているときだけ。
+    private var sortMenu: some View {
+        Menu {
+            ForEach(CommunityCommentSort.allCases, id: \.self) { sort in
+                Button {
+                    Task { await list.select(sort: sort) }
+                } label: {
+                    if sort == list.sort {
+                        Label(CommunityViewText.sortChoice(sort), systemImage: "checkmark")
+                    } else {
+                        Text(CommunityViewText.sortChoice(sort))
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: CommunityMetrics.u(8)) {
+                CommunityFont.text(CommunityViewText.sortTitle(list.sort), px: 23)
+                    .foregroundStyle(CommunityPalette.linkLight)
+                Image(systemName: "arrowtriangle.down.fill")
+                    .font(.system(size: CommunityMetrics.u(18)))
+                    .foregroundStyle(CommunityPalette.linkLight)
+            }
+            .padding(.horizontal, CommunityMetrics.u(22))
+            .frame(minHeight: CommunityMetrics.u(52))
+            .background(
+                Capsule()
+                    .fill(CommunityPalette.pillFill)
+                    .overlay(Capsule().stroke(CommunityPalette.pillBorder, lineWidth: CommunityMetrics.u(2)))
+            )
+            .contentShape(Capsule())
+        }
+        .accessibilityIdentifier("community.comments.sort")
     }
 
     @ViewBuilder private var content: some View {
@@ -158,12 +258,15 @@ struct CommunityCommentsSectionView: View {
 
     private func row(_ item: CommunityCommentItem) -> some View {
         let display = CommunityCommentDisplay.make(item: item)
+        let replyAction: (() -> Void)? = (display.supportsLike && onReply != nil) ? { onReply?(item) } : nil
         return CommunityCommentRowView(
             display: display,
             isDeleting: list.deletingIds.contains(item.id),
             onDelete: display.isOwn && display.frame == nil ? { onDelete(item) } : nil,
             onReport: display.blockableAuthorId != nil ? { onReport(item) } : nil,
-            onBlock: display.blockableAuthorId != nil ? { onBlock(item) } : nil
+            onBlock: display.blockableAuthorId != nil ? { onBlock(item) } : nil,
+            onToggleLike: display.supportsLike ? { Task { await list.toggleLike(commentId: item.id) } } : nil,
+            onReply: replyAction
         )
     }
 
@@ -225,6 +328,10 @@ struct CommunityCommentInputView: View {
 
     private var disabledBar: some View {
         HStack {
+            Image(systemName: "pencil.line")
+                .font(.system(size: CommunityMetrics.u(32), weight: .regular))
+                .foregroundStyle(CommunityComposePalette.iconBlue)
+                .accessibilityHidden(true)
             CommunityFont.text(CommunityCommentText.inputPlaceholder.text, px: 24)
                 .foregroundStyle(CommunityPalette.textPlaceholder)
             Spacer(minLength: 0)
@@ -252,8 +359,13 @@ struct CommunityCommentInputView: View {
     private var inputBar: some View {
         VStack(alignment: .leading, spacing: CommunityMetrics.u(10)) {
             resultNotice
+            replyChip
             VStack(alignment: .leading, spacing: CommunityMetrics.u(12)) {
                 HStack(alignment: .center, spacing: CommunityMetrics.u(16)) {
+                    Image(systemName: "pencil.line")
+                        .font(.system(size: CommunityMetrics.u(32), weight: .regular))
+                        .foregroundStyle(CommunityComposePalette.iconBlue)
+                        .accessibilityHidden(true)
                     TextField(
                         "",
                         text: $composer.draft,
@@ -356,7 +468,11 @@ struct CommunityCommentInputView: View {
         .frame(width: CommunityMetrics.u(160), height: CommunityMetrics.u(66))
         .background(
             Capsule()
-                .fill(isEnabled ? AnyShapeStyle(CommunityPalette.primaryGradient) : AnyShapeStyle(CommunityPalette.disabledButtonFill))
+                .fill(isEnabled
+                    ? AnyShapeStyle(LinearGradient(
+                        colors: [CommunityComposePalette.submitLeft, CommunityComposePalette.submitRight],
+                        startPoint: .leading, endPoint: .trailing))
+                    : AnyShapeStyle(CommunityPalette.disabledButtonFill))
                 .overlay(
                     Capsule().stroke(
                         isEnabled ? CommunityPalette.primaryBorder : CommunityPalette.disabledButtonBorder,
@@ -364,6 +480,34 @@ struct CommunityCommentInputView: View {
                     )
                 )
         )
+    }
+
+    // MARK: 返信の相手
+
+    /// 「返信」を押したとき、入力欄の上に「○○ に返信」と ×(取り消し)を出す。
+    @ViewBuilder private var replyChip: some View {
+        if let target = composer.replyTarget {
+            HStack(spacing: CommunityMetrics.u(12)) {
+                CommunityFont.text(target.authorName + CommunityViewText.replyingTo.text, px: 21)
+                    .foregroundStyle(CommunityPalette.linkLight)
+                    .lineLimit(1)
+                Button {
+                    composer.replyTarget = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: CommunityMetrics.u(28)))
+                        .foregroundStyle(CommunityPalette.textSecondary)
+                        .frame(minWidth: CommunityMetrics.u(50), minHeight: CommunityMetrics.u(50))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(CommunityViewText.cancel.text)
+                .accessibilityIdentifier("community.comment.replyCancel")
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, CommunityMetrics.u(20))
+            .accessibilityIdentifier("community.comment.replyTarget")
+        }
     }
 
     // MARK: 結果

@@ -5,13 +5,24 @@ import SwiftUI
 /// 分析精度は予想・答え合わせが OFF の間は「準備中」を出し、偽の数値は出さない(サーバーが PREPARING を返す)。
 struct CommunityRankingView: View {
     @StateObject private var viewModel: CommunityRankingViewModel
+    @StateObject private var follows: CommunityFollowRegistry
     @Binding var tabSelection: Int
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.communityFeatureFlags) private var environmentFlags
 
     private let apiClient: APIClient
+    /// 固定の機能フラグ(マイメニュー・プレビュー用)。nil のときは環境の値を使う。フォローのボタンはフォロー機能が ON のときだけ出す。
+    private let flagsOverride: CommunityFeatureFlags?
 
-    init(apiClient: APIClient, tabSelection: Binding<Int>, initialType: CommunityRankingType = .popularity) {
+    init(
+        apiClient: APIClient,
+        tabSelection: Binding<Int>,
+        initialType: CommunityRankingType = .popularity,
+        flags: CommunityFeatureFlags? = nil
+    ) {
         self.apiClient = apiClient
+        self.flagsOverride = flags
+        _follows = StateObject(wrappedValue: CommunityFollowRegistry(service: CommunityFollowService(apiClient: apiClient)))
         _viewModel = StateObject(wrappedValue: CommunityRankingViewModel(
             service: CommunityRankingService(apiClient: apiClient),
             initialType: initialType
@@ -55,6 +66,8 @@ struct CommunityRankingView: View {
         }
     }
 
+    private var showsFollow: Bool { (flagsOverride ?? environmentFlags).followEnabled }
+
     @ViewBuilder private func loaded(_ response: CommunityRankingResponse) -> some View {
         switch response.status {
         case .preparing:
@@ -73,75 +86,104 @@ struct CommunityRankingView: View {
             )
         case .ready, .unknown:
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 5) {
+                VStack(spacing: 6) {
                     if response.followerData == "PREPARING" && viewModel.selected == .popularity {
-                        NotoText.text(CommunityRankingText.followerPreparing.text, size: 7.5)
-                            .foregroundStyle(V5P.muted)
-                            .frame(width: 214, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("community.ranking.followerPreparing")
+                        HStack(spacing: 4) {
+                            Image(systemName: "trophy.fill")
+                                .font(.system(size: 8))
+                                .foregroundStyle(CommunityRankingMedal.gold.top)
+                                .accessibilityHidden(true)
+                            NotoText.text(CommunityRankingText.followerPreparing.text, size: 7.2)
+                                .foregroundStyle(CommunityPalette.textSecondary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(width: 214, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("community.ranking.followerPreparing")
                     }
                     ForEach(response.items) { item in
-                        NavigationLink {
-                            CommunityAuthorProfileView(
-                                apiClient: apiClient,
-                                authorId: item.author.id,
-                                tabSelection: $tabSelection
-                            )
-                        } label: {
-                            row(item)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("community.ranking.row.\(item.author.id)")
+                        row(item)
                     }
                 }
-                .padding(.bottom, 6)
+                .padding(.vertical, 4)
                 .frame(width: V5P.W)
             }
             .accessibilityIdentifier("community.ranking.list")
         }
     }
 
+    /// 1 行 = 光る角丸のカード。左にメダル(1〜3 位)か順位、丸いアバター、名前・数値・一言、右にフォロー。
+    /// 押すと作者のプロフィール(フォローのボタンだけは別に押せる)。
     private func row(_ item: CommunityRankingItem) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            NotoText.text("\(item.rank)", size: 11)
-                .foregroundStyle(rankColor(item.rank))
-                .frame(width: 20)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    NotoText.text(item.author.displayName, size: 9)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    if item.isMe {
-                        NotoText.text(CommunityRankingText.me.text, size: 7)
-                            .foregroundStyle(V5P.cyan)
-                    }
-                }
-                NotoText.text(
-                    CommunityRankingText.metricLine(type: viewModel.selected, metrics: item.metrics),
-                    size: 7.5
+        let follow: CommunityFollowViewModel? = (showsFollow && !item.isMe)
+            ? follows.viewModel(
+                authorId: item.author.id,
+                initial: CommunityFollowState(following: item.author.followedByMe ?? false)
+            )
+            : nil
+        return HStack(alignment: .center, spacing: 5) {
+            NavigationLink {
+                CommunityAuthorProfileView(
+                    apiClient: apiClient,
+                    authorId: item.author.id,
+                    tabSelection: $tabSelection
                 )
-                .foregroundStyle(SettingsCardStyle.subtitleColor)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+            } label: {
+                HStack(alignment: .center, spacing: 5) {
+                    CommunityRankBadge(rank: item.rank)
+                    CommunityAvatar(
+                        initial: CommunityPostCardDisplay.initial(of: item.author.displayName),
+                        name: item.author.displayName,
+                        diameterPx: 84
+                    )
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        HStack(spacing: 3) {
+                            NotoText.text(item.author.displayName, size: 8.6)
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            if item.rank == 1 {
+                                Image(systemName: "crown.fill")
+                                    .font(.system(size: 7))
+                                    .foregroundStyle(CommunityRankingMedal.gold.top)
+                                    .accessibilityHidden(true)
+                            }
+                            if item.isMe {
+                                NotoText.text(CommunityRankingText.me.text, size: 6.5)
+                                    .foregroundStyle(V5P.cyan)
+                            }
+                        }
+                        NotoText.text(metricText(item), size: 7)
+                            .foregroundStyle(CommunityPalette.textSecondary)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let bio = item.author.bio, !bio.isEmpty {
+                            NotoText.text(bio, size: 6.6)
+                                .foregroundStyle(CommunityPalette.textPlaceholder)
+                                .lineLimit(1)
+                                .accessibilityIdentifier("community.ranking.bio.\(item.author.id)")
+                        }
+                    }
+                    Spacer(minLength: 2)
+                }
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 2)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(V5P.muted)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("community.ranking.row.\(item.author.id)")
+            if let follow {
+                CommunityFollowButton(viewModel: follow, authorName: item.author.displayName)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
         .frame(width: 214, alignment: .leading)
-        .background(AccountCardBackground())
-        .contentShape(Rectangle())
+        .background(CommunityRankingCardBackground(rank: item.rank))
     }
 
-    private func rankColor(_ rank: Int) -> Color {
-        switch rank {
-        case 1: return V5P.yellow
-        case 2, 3: return V5P.cyan
-        default: return V5P.muted
+    private func metricText(_ item: CommunityRankingItem) -> String {
+        switch viewModel.selected {
+        case .popularity: return CommunityRankingText.popularityShortLine(item.metrics)
+        default: return CommunityRankingText.metricLine(type: viewModel.selected, metrics: item.metrics)
         }
     }
 }

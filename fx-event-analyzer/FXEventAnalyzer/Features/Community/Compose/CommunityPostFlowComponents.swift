@@ -186,7 +186,6 @@ struct CommunityFlowChrome<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @ObservedObject private var plan: PlanStore
-    @State private var showsHelp = false
 
     init(
         title: String,
@@ -212,7 +211,7 @@ struct CommunityFlowChrome<Content: View>: View {
         GeometryReader { proxy in
             let k = proxy.size.width / 852
             VStack(spacing: 0) {
-                Color.clear.frame(height: (composeStyle ? 113 : 118) * k)
+                Color.clear.frame(height: composeStyle ? Self.composeHeaderTop(proxy: proxy) : 118 * k)
                 ZStack {
                     NotoText.text(title, size: 43.59 * k)
                         .foregroundStyle(Color.white)
@@ -237,15 +236,10 @@ struct CommunityFlowChrome<Content: View>: View {
                         .allowsHitTesting(!transparentBackdrop)
                         .accessibilityIdentifier("community.postFlow.cancel")
                         Spacer()
-                        if composeStyle {
-                            // 「?」は「その他」のチップの真上(見本 852px 幅で中心 x≈729)、PRO バッジはその左(ハブと同じ部品)。
-                            HStack(spacing: 19 * k) {
-                                if StrategyAnalysisHubHeaderRules.showsProBadge(plan: plan.plan) {
-                                    CommunityComposeProBadge()
-                                }
-                                CommunityComposeHelpButton { showsHelp = true }
-                            }
-                            .padding(.trailing, (852 - 729 - 26) * k)
+                        if composeStyle, StrategyAnalysisHubHeaderRules.showsProBadge(plan: plan.plan) {
+                            // PRO バッジはハブ(イベント戦略分析)の見出しと同じ部品・同じ位置(右端 224.9/234)。
+                            CommunityComposeProBadge()
+                                .padding(.trailing, (V5P.W - 207 - 18) * 852 / V5P.W * k)
                         }
                     }
                 }
@@ -269,9 +263,6 @@ struct CommunityFlowChrome<Content: View>: View {
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
             .environment(\.flowUnit, k)
-            .sheet(isPresented: $showsHelp) {
-                CommunityComposeHelpSheet()
-            }
         }
         .background(
             ZStack {
@@ -308,6 +299,17 @@ struct CommunityFlowChrome<Content: View>: View {
                 .accessibilityHidden(true)
             }
         }
+    }
+
+    /// 作成画面の見出し帯の上端。ハブ(`StrategyAnalysisHubHeader`・`V5Viewport`)の題名の中心線
+    /// (キャンバス上 y=35.4)と帯の中心が同じ高さになるように、`V5Viewport` と同じ縮尺・レターボックスで求める。
+    private static func composeHeaderTop(proxy: GeometryProxy) -> CGFloat {
+        let fullWidth = proxy.size.width
+        let fullHeight = proxy.size.height + proxy.safeAreaInsets.bottom
+        let scale = min(fullWidth / V5P.W, fullHeight / V5P.H)
+        let gap = (fullHeight - V5P.H * scale) / 2
+        let k = fullWidth / 852
+        return max(0, gap + 35.4 * scale - 31 * k)
     }
 
     /// タブバーの上端から画面の下端までの高さ(`V5Viewport` の縮尺とレターボックスの隙間を含む)から、下の安全領域を引いた値。

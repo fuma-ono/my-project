@@ -48,6 +48,11 @@ struct CommunityCommentItem: Decodable, Equatable, Identifiable {
     let author: CommunityCommentAuthor?
     let isMine: Bool?
     let createdAt: Date
+    /// コメントのいいね・返信(古いサーバーには無い。無ければ画面にいいね・返信を出さない)。
+    var likeCount: Int? = nil
+    var likedByMe: Bool? = nil
+    var replyCount: Int? = nil
+    var parentCommentId: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -57,7 +62,14 @@ struct CommunityCommentItem: Decodable, Equatable, Identifiable {
         case author
         case isMine = "is_mine"
         case createdAt = "created_at"
+        case likeCount = "like_count"
+        case likedByMe = "liked_by_me"
+        case replyCount = "reply_count"
+        case parentCommentId = "parent_comment_id"
     }
+
+    /// いいねの数と状態をサーバーが送ってきたか(送らない古いサーバーではいいねのボタンを出さない)。
+    var supportsLike: Bool { likeCount != nil || likedByMe != nil }
 
     /// 自分のコメントか(枠・不明は false)。削除ボタンの出し分けに使う。
     var isOwn: Bool { isMine == true }
@@ -77,4 +89,17 @@ struct CommunityCommentPage: Decodable, Equatable {
 /// POST /community/posts/:id/comments の body: { body }。backend は .strict() のため、他のキーは送らない。
 struct CommunityCommentCreateRequest: Encodable, Equatable {
     let body: String
+    /// 返信のときだけ送る(nil のキーは送らない)。
+    var parentCommentId: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case body
+        case parentCommentId = "parent_comment_id"
+    }
+}
+
+/// コメント一覧の並び(`?sort=latest|popular`)。
+enum CommunityCommentSort: String, CaseIterable, Equatable {
+    case latest
+    case popular
 }

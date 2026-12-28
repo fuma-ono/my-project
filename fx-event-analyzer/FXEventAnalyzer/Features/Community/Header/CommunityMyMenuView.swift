@@ -56,7 +56,7 @@ struct CommunityMyMenuView: View {
             .accessibilityIdentifier("community.myMenu.saves")
         case .ranking:
             NavigationLink {
-                CommunityRankingView(apiClient: apiClient, tabSelection: $tabSelection)
+                CommunityRankingView(apiClient: apiClient, tabSelection: $tabSelection, flags: flags)
             } label: {
                 entryRow(CommunityHeaderText.ranking.text, showsChevron: true, isEnabled: true)
             }

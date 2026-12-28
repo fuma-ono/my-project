@@ -15,9 +15,9 @@ enum CommunityRankingFixtures {
         try! decoder().decode(T.self, from: Data(json.utf8))
     }
 
-    static let authorK = #"{ "id": "aaaaaaaa-0000-4000-8000-000000000412", "handle": null, "display_name": "FXトレーダーK" }"#
+    static let authorK = #"{ "id": "aaaaaaaa-0000-4000-8000-000000000412", "handle": null, "display_name": "FXトレーダーK", "bio": "米指標の発表後の値動きを中心に分析しています。", "followed_by_me": false }"#
     static let authorMe = #"{ "id": "aaaaaaaa-0000-4000-8000-000000000001", "handle": null, "display_name": "為替の森" }"#
-    static let author233 = #"{ "id": "aaaaaaaa-0000-4000-8000-000000000233", "handle": null, "display_name": "ユーザー0233" }"#
+    static let author233 = #"{ "id": "aaaaaaaa-0000-4000-8000-000000000233", "handle": null, "display_name": "ユーザー0233", "bio": "ドル円とクロス円を日足で見ています。", "followed_by_me": true }"#
 
     // MARK: ランキング
 

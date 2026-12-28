@@ -132,17 +132,32 @@ struct CommunityPostDetailView: View {
         case .loaded(let post):
             let follow = flags.followEnabled ? follows.viewModel(for: post) : nil
             VStack(spacing: CommunityMetrics.u(16)) {
-                CommunityPostCardView(
-                    display: CommunityPostCardDisplay.make(post: post, flags: flags),
-                    reaction: detail.reaction,
-                    follow: follow,
-                    isDetail: true,
-                    onReport: reportAction(for: post),
-                    onBlock: blockAction(for: post),
-                    ownActions: CommunityOwnPostActions(post: post, now: Date()),
-                    onEdit: { editTarget = post },
-                    onDelete: { pendingPostDelete = post }
-                )
+                if post.state.showsBody {
+                    CommunityPostDetailCardView(
+                        display: CommunityPostCardDisplay.make(post: post, flags: flags),
+                        attachments: post.attachments ?? [],
+                        focusPriceBand: post.focusPriceBand,
+                        reaction: detail.reaction,
+                        follow: follow,
+                        onReport: reportAction(for: post),
+                        onBlock: blockAction(for: post),
+                        ownActions: CommunityOwnPostActions(post: post, now: Date()),
+                        onEdit: { editTarget = post },
+                        onDelete: { pendingPostDelete = post }
+                    )
+                } else {
+                    CommunityPostCardView(
+                        display: CommunityPostCardDisplay.make(post: post, flags: flags),
+                        reaction: detail.reaction,
+                        follow: follow,
+                        isDetail: true,
+                        onReport: reportAction(for: post),
+                        onBlock: blockAction(for: post),
+                        ownActions: CommunityOwnPostActions(post: post, now: Date()),
+                        onEdit: { editTarget = post },
+                        onDelete: { pendingPostDelete = post }
+                    )
+                }
                 if post.prediction != nil && flags.showsPredictionTag {
                     comparisonEntry(for: post)
                 }
@@ -215,7 +230,13 @@ struct CommunityPostDetailView: View {
                         blockTarget = CommunityBlockTarget(userId: author.id, displayName: author.displayName)
                     }
                 },
-                onDelete: { item in pendingDelete = item }
+                onDelete: { item in pendingDelete = item },
+                onReply: { item in
+                    composer.replyTarget = CommunityCommentReplyTarget(
+                        commentId: item.id, authorName: item.author?.displayName ?? ""
+                    )
+                },
+                totalCount: detail.post?.commentCount
             )
         }
     }

@@ -76,6 +76,16 @@ final class CommunityFollowRegistry: ObservableObject {
         return model
     }
 
+    /// 作者 ID だけで作る(ランキングの行など。投稿が無い画面)。初期の状態は最初の 1 回だけ使う。
+    func viewModel(authorId: String, initial: CommunityFollowState) -> CommunityFollowViewModel {
+        if let existing = models[authorId] {
+            return existing
+        }
+        let model = CommunityFollowViewModel(service: service, authorId: authorId, initial: initial)
+        models[authorId] = model
+        return model
+    }
+
     func reset() {
         models = [:]
     }

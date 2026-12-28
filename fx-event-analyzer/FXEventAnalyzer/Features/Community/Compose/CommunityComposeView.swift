@@ -11,6 +11,7 @@ struct CommunityComposeView: View {
     @StateObject private var tagOptions: CommunityComposeOptionsViewModel
     @State private var dialogMessage: String?
     @State private var reportedResult = false
+    @State private var showsHelp = false
     @State private var shouldDefaultPair: Bool
     @Environment(\.flowUnit) private var unit
 
@@ -74,6 +75,7 @@ struct CommunityComposeView: View {
                     Text(dialogMessage ?? "")
                 }
             )
+            .sheet(isPresented: $showsHelp) { CommunityComposeHelpSheet() }
             .accessibilityIdentifier("community.compose")
     }
 
@@ -247,7 +249,15 @@ struct CommunityComposeView: View {
 
     @ViewBuilder private var tagSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionLabel(CommunityPostFlowText.pairLabel.text)
+            // 「?」は見出しではなく「通貨ペア」の行の右(「その他」のチップの真上)。行の高さは変えない。
+            HStack(spacing: 0) {
+                sectionLabel(CommunityPostFlowText.pairLabel.text)
+                Spacer(minLength: 0)
+            }
+            .overlay(alignment: .trailing) {
+                CommunityComposeHelpButton { showsHelp = true }
+                    .padding(.trailing, 67 * unit)
+            }
             if tagOptions.hasLoadError {
                 CommunityFlowCaption(text: CommunityPostFlowText.tagsLoadFailed.text)
             }

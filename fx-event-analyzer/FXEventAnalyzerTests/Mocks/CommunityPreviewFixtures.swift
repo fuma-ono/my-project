@@ -31,7 +31,9 @@ enum CommunityPreviewFixtures {
       "prediction": { "direction": "UP", "window_minutes": 15, "status": null },
       "like_count": 342, "comment_count": 48, "save_count": 5,
       "liked_by_me": false, "saved_by_me": false,
-      "created_at": "\(iso(hoursFromNow: -2))", "edited_at": null, "attachments": []
+      "created_at": "\(iso(hoursFromNow: -2))", "edited_at": null,
+      "attachments": [ { "thumbnail_url": "" } ],
+      "focus_price_band": { "low": "149.50", "high": "150.00" }
     }
     """ }
 
@@ -114,13 +116,15 @@ enum CommunityPreviewFixtures {
         "id": "c0000000-0000-4000-8000-000000000201", "post_id": "\(postIdCPI)", "state": "PUBLISHED",
         "body": "同じ見方です。発表後2分の動きを確認してから考えます。",
         "author": { "id": "aaaaaaaa-0000-4000-8000-000000000233", "handle": null, "display_name": "ユキ" },
-        "is_mine": false, "created_at": "\(iso(hoursFromNow: -1))"
+        "is_mine": false, "created_at": "\(iso(hoursFromNow: -1))",
+        "like_count": 12, "liked_by_me": false, "reply_count": 2, "parent_comment_id": null
       },
       {
         "id": "c0000000-0000-4000-8000-000000000202", "post_id": "\(postIdCPI)", "state": "PUBLISHED",
         "body": "利下げ回数の見通しは分かれていますね。",
         "author": { "id": "aaaaaaaa-0000-4000-8000-000000000518", "handle": null, "display_name": "ポンド太郎" },
-        "is_mine": false, "created_at": "\(iso(hoursFromNow: -1))"
+        "is_mine": false, "created_at": "\(iso(hoursFromNow: -1))",
+        "like_count": 5, "liked_by_me": true, "reply_count": 0, "parent_comment_id": null
       }
     ], "next_cursor": null }
     """ }

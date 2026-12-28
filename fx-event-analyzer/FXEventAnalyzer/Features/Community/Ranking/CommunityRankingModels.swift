@@ -29,11 +29,17 @@ struct CommunityRankingAuthor: Decodable, Equatable {
     let id: String
     let handle: String?
     let displayName: String
+    /// 一言の自己紹介(API が送るときだけ。無ければ出さない)。
+    var bio: String? = nil
+    /// 自分がフォロー中か(API が送るときだけ。無ければ未フォロー扱い)。
+    var followedByMe: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
         case handle
         case displayName = "display_name"
+        case bio
+        case followedByMe = "followed_by_me"
     }
 }
 

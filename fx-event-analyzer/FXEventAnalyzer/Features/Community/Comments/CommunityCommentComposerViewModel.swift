@@ -21,6 +21,8 @@ enum CommunityCommentComposerState: Equatable {
 final class CommunityCommentComposerViewModel: ObservableObject {
     @Published var draft: String = ""
     @Published private(set) var state: CommunityCommentComposerState = .idle
+    /// 返信の相手(「返信」を押したコメント)。nil なら投稿へのコメント。送信が成功したら外す。
+    @Published var replyTarget: CommunityCommentReplyTarget?
 
     let postId: String
 
@@ -61,8 +63,9 @@ final class CommunityCommentComposerViewModel: ObservableObject {
         guard canSubmit, case .valid(let text) = validation else { return nil }
         state = .submitting
         do {
-            let item = try await service.create(postId: postId, body: text)
+            let item = try await service.create(postId: postId, body: text, parentCommentId: replyTarget?.commentId)
             draft = ""
+            replyTarget = nil
             if item.state == .held {
                 state = .held(item)
             } else {
@@ -74,4 +77,10 @@ final class CommunityCommentComposerViewModel: ObservableObject {
             return nil
         }
     }
+}
+
+/// 返信の相手(コメントの ID と、入力欄の上に出す名前)。
+struct CommunityCommentReplyTarget: Equatable {
+    let commentId: String
+    let authorName: String
 }

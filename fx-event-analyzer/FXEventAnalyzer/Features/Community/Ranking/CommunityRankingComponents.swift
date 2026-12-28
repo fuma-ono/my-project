@@ -29,7 +29,84 @@ struct CommunityRankingStatusCard: View {
     }
 }
 
-/// 人気・継続投稿・分析精度の切り替え(3 つのピル)。
+/// 1〜3 位のメダルの色(金・銀・銅)。
+struct CommunityRankingMedal {
+    let top: Color
+    let bottom: Color
+    let glow: Color
+
+    static let gold = CommunityRankingMedal(
+        top: CommunityPalette.hex(0xFFD86B), bottom: CommunityPalette.hex(0xC98F1E), glow: CommunityPalette.hex(0xFFC94D)
+    )
+    static let silver = CommunityRankingMedal(
+        top: CommunityPalette.hex(0xE8F0FA), bottom: CommunityPalette.hex(0x8D9DB3), glow: CommunityPalette.hex(0xB8CCE6)
+    )
+    static let bronze = CommunityRankingMedal(
+        top: CommunityPalette.hex(0xF0B27A), bottom: CommunityPalette.hex(0x9C5A2B), glow: CommunityPalette.hex(0xD98A4E)
+    )
+
+    /// 4 位以降は nil(数字だけ)。
+    static func medal(for rank: Int) -> CommunityRankingMedal? {
+        switch rank {
+        case 1: return .gold
+        case 2: return .silver
+        case 3: return .bronze
+        default: return nil
+        }
+    }
+}
+
+/// 順位の表示。1〜3 位は王冠つきの金・銀・銅のメダル、4 位以降は数字だけ。
+struct CommunityRankBadge: View {
+    let rank: Int
+
+    var body: some View {
+        Group {
+            if let medal = CommunityRankingMedal.medal(for: rank) {
+                ZStack {
+                    Circle()
+                        .fill(LinearGradient(colors: [medal.top, medal.bottom], startPoint: .top, endPoint: .bottom))
+                        .overlay(Circle().stroke(Color.white.opacity(0.55), lineWidth: 0.5))
+                        .shadow(color: medal.glow.opacity(0.7), radius: 2.5)
+                        .frame(width: 15, height: 15)
+                    NotoText.text("\(rank)", size: 8.5)
+                        .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.0))
+                    Image(systemName: "crown.fill")
+                        .font(.system(size: 6))
+                        .foregroundStyle(medal.top)
+                        .offset(y: -10)
+                }
+                .frame(width: 20, height: 22)
+            } else {
+                NotoText.text("\(rank)", size: 10)
+                    .foregroundStyle(CommunityPalette.textSecondary)
+                    .frame(width: 20, height: 22)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(rank)位")
+        .accessibilityIdentifier("community.ranking.rank.\(rank)")
+    }
+}
+
+/// ランキングの行の背景(角丸・紺のグラデーション・青い枠と光。1〜3 位は枠と光がメダルの色)。
+struct CommunityRankingCardBackground: View {
+    let rank: Int
+
+    var body: some View {
+        let medal = CommunityRankingMedal.medal(for: rank)
+        let border = medal?.glow ?? CommunityPalette.cardBorder
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(CommunityPalette.postCardGradient)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .stroke(border.opacity(medal == nil ? 1 : 0.85), lineWidth: 0.7)
+            )
+            .shadow(color: border.opacity(medal == nil ? 0.35 : 0.55), radius: 3)
+    }
+}
+
+/// 人気・継続投稿・分析精度の切り替え(3 つ。選択中は青いグラデーションの光るカプセル)。
 struct CommunityRankingTypePills: View {
     let selected: CommunityRankingType
     let onSelect: (CommunityRankingType) -> Void
@@ -37,25 +114,33 @@ struct CommunityRankingTypePills: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(CommunityRankingType.allCases, id: \.self) { type in
+                let isSelected = type == selected
                 Button {
                     onSelect(type)
                 } label: {
-                    NotoText.text(CommunityRankingText.typeTitle(type).text, size: 8)
-                        .foregroundStyle(type == selected ? Color.white : CommunityPalette.textSecondary)
+                    NotoText.text(CommunityRankingText.typeTitle(type).text, size: 8.5)
+                        .foregroundStyle(isSelected ? Color.white : CommunityPalette.textSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 18)
+                        .frame(height: 21)
                         .background(
-                            Capsule().fill(type == selected ? CommunityPalette.pillSelectedBottom : CommunityPalette.pillFill)
+                            Capsule().fill(
+                                isSelected
+                                    ? AnyShapeStyle(LinearGradient(
+                                        colors: [CommunityPalette.pillSelectedTop, CommunityPalette.pillSelectedBottom],
+                                        startPoint: .top, endPoint: .bottom))
+                                    : AnyShapeStyle(CommunityPalette.pillFill)
+                            )
                         )
                         .overlay(
-                            Capsule().stroke(type == selected ? Color.clear : CommunityPalette.pillBorder, lineWidth: 0.6)
+                            Capsule().stroke(isSelected ? CommunityPalette.accent.opacity(0.8) : CommunityPalette.pillBorder, lineWidth: 0.7)
                         )
+                        .shadow(color: isSelected ? CommunityPalette.pillSelectedBottom.opacity(0.6) : .clear, radius: 3)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(type == selected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
                 .accessibilityIdentifier("community.ranking.type.\(type.rawValue)")
             }
         }

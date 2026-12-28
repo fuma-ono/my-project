@@ -108,8 +108,37 @@ struct CommunityPostPrediction: Decodable, Equatable {
     }
 }
 
-/// 添付。フェーズ 1 では常に空配列(価格・チャート・画像は無い)。中身は読まない。
-struct CommunityPostAttachment: Decodable, Equatable {}
+/// 添付。フェーズ 1 では常に空配列。画像(チャートのサムネイル)が付く場合のため、画像の場所だけを任意で読む
+/// (形が違っても失敗しない。読めない項目は nil)。
+struct CommunityPostAttachment: Decodable, Equatable {
+    var url: String? = nil
+    var thumbnailUrl: String? = nil
+
+    enum CodingKeys: String, CodingKey {
+        case url
+        case thumbnailUrl = "thumbnail_url"
+    }
+
+    init(url: String? = nil, thumbnailUrl: String? = nil) {
+        self.url = url
+        self.thumbnailUrl = thumbnailUrl
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try? decoder.container(keyedBy: CodingKeys.self)
+        url = (try? container?.decodeIfPresent(String.self, forKey: .url)) ?? nil
+        thumbnailUrl = (try? container?.decodeIfPresent(String.self, forKey: .thumbnailUrl)) ?? nil
+    }
+}
+
+/// 注目価格帯(`focus_price_band: { low, high }`。10 進数の文字列。古いサーバーには無い)。
+struct CommunityPostPriceBand: Decodable, Equatable {
+    let low: String
+    let high: String
+
+    /// 「149.50 – 150.00」。
+    var text: String { "\(low) – \(high)" }
+}
 
 /// 投稿 1 件。枠だけの状態(非表示・削除済みなど)では kind 以降が全て nil。
 /// title は予想つき投稿で null のことがある(実応答の例 No.29)。
@@ -132,6 +161,8 @@ struct CommunityPost: Decodable, Equatable, Identifiable {
     let createdAt: Date
     let editedAt: Date?
     let attachments: [CommunityPostAttachment]?
+    /// 注目価格帯(無ければ詳細に出さない)。
+    var focusPriceBand: CommunityPostPriceBand? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -152,6 +183,7 @@ struct CommunityPost: Decodable, Equatable, Identifiable {
         case createdAt = "created_at"
         case editedAt = "edited_at"
         case attachments
+        case focusPriceBand = "focus_price_band"
     }
 
     /// 自分の投稿か(枠では is_mine が無いので false)。

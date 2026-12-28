@@ -31,6 +31,15 @@ enum CommunityViewText {
     static let menuDelete = CommunityDraftText(text: "削除", gate: .ungated)
     static let detailTitle = CommunityDraftText(text: "投稿", gate: .ungated)
     static let commentsHeading = CommunityDraftText(text: "コメント", gate: .ungated)
+    static let focusPriceBand = CommunityDraftText(text: "注目価格帯", gate: .ungated)
+    static let likeButton = CommunityDraftText(text: "いいね", gate: .ungated)
+    static let likedButton = CommunityDraftText(text: "いいね済み", gate: .ungated)
+    static let commentReply = CommunityDraftText(text: "返信", gate: .ungated)
+    static let commentSortLatest = CommunityDraftText(text: "最新", gate: .ungated)
+    static let commentSortPopular = CommunityDraftText(text: "人気", gate: .ungated)
+    static let commentSortLatestTitle = CommunityDraftText(text: "最新のコメント", gate: .ungated)
+    static let commentSortPopularTitle = CommunityDraftText(text: "人気のコメント", gate: .ungated)
+    static let replyingTo = CommunityDraftText(text: "に返信", gate: .ungated)
     static let commentCountLabel = CommunityDraftText(text: "コメント", gate: .ungated)
     static let savedLabel = CommunityDraftText(text: "保存済み", gate: .ungated)
     static let accessDeniedTitle = CommunityDraftText(text: "アクセスできません", gate: .ungated)
@@ -81,6 +90,25 @@ enum CommunityViewText {
 
     // MARK: VoiceOver(最小限。設計資料にラベルの規則は無い=【仮】)
 
+    /// 「コメント (48)」。
+    static func commentsHeadingWithCount(_ count: Int) -> String {
+        "\(commentsHeading.text) (\(count))"
+    }
+
+    static func sortTitle(_ sort: CommunityCommentSort) -> String {
+        switch sort {
+        case .latest: return commentSortLatestTitle.text
+        case .popular: return commentSortPopularTitle.text
+        }
+    }
+
+    static func sortChoice(_ sort: CommunityCommentSort) -> String {
+        switch sort {
+        case .latest: return commentSortLatest.text
+        case .popular: return commentSortPopular.text
+        }
+    }
+
     static func a11yLikeButton(liked: Bool) -> String {
         liked ? CommunityReactionText.unlike.text : CommunityReactionText.like.text
     }
@@ -105,7 +133,8 @@ enum CommunityViewText {
     static let all: [CommunityDraftText] = [
         pillNew, pillPair, pillEvent, clearCondition, pairSheetTitle, eventSheetTitle, allPairs, allEvents,
         applyFilter, filterOptionsEmpty,
-        seeMore, seeLess, seeDetail, edited, menuTitle, menuEdit, menuEditExpired, menuDelete, detailTitle, commentsHeading, commentCountLabel, savedLabel,
+        seeMore, seeLess, seeDetail, edited, menuTitle, menuEdit, menuEditExpired, menuDelete, detailTitle, commentsHeading, focusPriceBand, likeButton, likedButton, commentReply, commentSortLatest, commentSortPopular,
+        commentSortLatestTitle, commentSortPopularTitle, replyingTo, commentCountLabel, savedLabel,
         accessDeniedTitle, postNotFoundTitle, backToFeed,
         composeBarTitle, composeBarSubtitle,
         frameUnderReview, frameDeleted, commentFrameDeleted,

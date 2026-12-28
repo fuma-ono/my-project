@@ -210,14 +210,14 @@ final class ScreenPreviewRenderTests: XCTestCase {
     func testRenderCommunityRankingPopularity() throws {
         let api = mockClient("community/rankings", CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.popularity))
         try renderFullScreen(name: "community-ranking-popularity") {
-            CommunityRankingView(apiClient: api, tabSelection: .constant(0))
+            CommunityRankingView(apiClient: api, tabSelection: .constant(0), flags: CommunityFeatureFlags(followEnabled: true))
         }
     }
 
     func testRenderCommunityRankingStreak() throws {
         let api = mockClient("community/rankings", CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.streak))
         try renderFullScreen(name: "community-ranking-streak") {
-            CommunityRankingView(apiClient: api, tabSelection: .constant(0), initialType: .streak)
+            CommunityRankingView(apiClient: api, tabSelection: .constant(0), initialType: .streak, flags: CommunityFeatureFlags(followEnabled: true))
         }
     }
 
@@ -225,14 +225,14 @@ final class ScreenPreviewRenderTests: XCTestCase {
     func testRenderCommunityRankingAccuracyPreparing() throws {
         let api = mockClient("community/rankings", CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.accuracyPreparing))
         try renderFullScreen(name: "community-ranking-accuracy-preparing") {
-            CommunityRankingView(apiClient: api, tabSelection: .constant(0), initialType: .accuracy)
+            CommunityRankingView(apiClient: api, tabSelection: .constant(0), initialType: .accuracy, flags: CommunityFeatureFlags(followEnabled: true))
         }
     }
 
     func testRenderCommunityRankingAccuracyReady() throws {
         let api = mockClient("community/rankings", CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.accuracyReady))
         try renderFullScreen(name: "community-ranking-accuracy") {
-            CommunityRankingView(apiClient: api, tabSelection: .constant(0), initialType: .accuracy)
+            CommunityRankingView(apiClient: api, tabSelection: .constant(0), initialType: .accuracy, flags: CommunityFeatureFlags(followEnabled: true))
         }
     }
 
@@ -323,8 +323,10 @@ final class ScreenPreviewRenderTests: XCTestCase {
 
     // MARK: - みんなの分析(架空のデータを ScriptedAPIClient から流して描く)
 
-    private func communityHub(name: String, client: ScriptedAPIClient, scrollToBottom: Bool = false, planStore: PlanStore = .shared,
+    private func communityHub(name: String, client: ScriptedAPIClient, scrollToBottom: Bool = false, planStore: PlanStore? = nil,
                               flags: CommunityFeatureFlags = CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true, followEnabled: true, recommendedEnabled: true)) throws {
+        // 既定は PRO プランの利用者(見出しの右に金色の PRO バッジ。ハブの見出しは 4 区分で共通)。
+        let pro = proPlanStore()
         let builders = StrategyAnalysisSectionBuilders(
             communityAnalysis: {
                 AnyView(CommunityFeedRootView(apiClient: client, tabSelection: .constant(0), embedded: true, flags: flags))
@@ -333,7 +335,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
         try renderFullScreen(name: name, settle: 4.0, scrollToBottom: scrollToBottom) {
             StrategyAnalysisHubView(
                 apiClient: client, tabSelection: .constant(1),
-                builders: builders, initialTab: .communityAnalysis, planStore: planStore
+                builders: builders, initialTab: .communityAnalysis, planStore: planStore ?? pro
             )
         }
     }

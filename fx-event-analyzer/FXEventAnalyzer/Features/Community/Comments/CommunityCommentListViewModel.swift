@@ -21,7 +21,12 @@ final class CommunityCommentListViewModel: ObservableObject {
     @Published private(set) var loadMoreFailed = false
     /// 削除を実行中のコメント ID(二重タップの防止と、行の無効化に使う)。
     @Published private(set) var deletingIds: Set<String> = []
+    private var likingIds: Set<String> = []
     @Published private(set) var deleteFailure: CommunityCommentFailure?
+    /// 並び。サーバーが並びの指定(いいね・返信の項目)に対応していないときは変えられない(`supportsSort`)。
+    @Published private(set) var sort: CommunityCommentSort = .latest
+    /// コメントのいいね・並びの切り替えに対応したサーバーか(いいね・返信の項目が 1 件でも届いたら true)。
+    @Published private(set) var supportsExtras = false
 
     /// 空のページが続いても自動で読み進める最大回数(無限ループの防止)。
     static let maxEmptyPageSkips = 5
@@ -39,6 +44,52 @@ final class CommunityCommentListViewModel: ObservableObject {
 
     var hasMore: Bool { nextCursor != nil }
 
+    /// 並びを切り替えたときだけ送る(初期の「最新」は何も送らず、古いサーバーと同じ要求のまま)。
+    private var requestedSort: CommunityCommentSort? {
+        supportsExtras || sort != .latest ? sort : nil
+    }
+
+    private func updateSupport() {
+        if items.contains(where: { $0.supportsLike }) { supportsExtras = true }
+    }
+
+    /// 並びを切り替えて読み直す。
+    func select(sort newSort: CommunityCommentSort) async {
+        guard newSort != sort else { return }
+        sort = newSort
+        await load()
+    }
+
+    /// コメントのいいねの切り替え(楽観的に反映し、失敗したら戻す)。送らないサーバー(`supportsLike` が false)・枠だけのコメントは何もしない。
+    func toggleLike(commentId: String) async {
+        guard !likingIds.contains(commentId),
+              let index = items.firstIndex(where: { $0.id == commentId }),
+              items[index].supportsLike, items[index].state.showsBody else { return }
+        likingIds.insert(commentId)
+        let previous = items[index]
+        let target = !(previous.likedByMe ?? false)
+        var updated = previous
+        updated.likedByMe = target
+        updated.likeCount = max(0, (previous.likeCount ?? 0) + (target ? 1 : -1))
+        replace(updated)
+        do {
+            if target {
+                try await service.like(commentId: commentId)
+            } else {
+                try await service.unlike(commentId: commentId)
+            }
+        } catch {
+            replace(previous)
+        }
+        likingIds.remove(commentId)
+    }
+
+    private func replace(_ item: CommunityCommentItem) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        items[index] = item
+        state = Self.state(for: items)
+    }
+
     func load() async {
         state = .loading
         loadMoreFailed = false
@@ -47,16 +98,17 @@ final class CommunityCommentListViewModel: ObservableObject {
         nextCursor = nil
         do {
             var skips = 0
-            var page = try await service.fetchComments(postId: postId, cursor: nil)
+            var page = try await service.fetchComments(postId: postId, cursor: nil, sort: requestedSort)
             items = page.items
             nextCursor = page.nextCursor
             while items.isEmpty, let cursor = nextCursor, skips < Self.maxEmptyPageSkips {
                 skips += 1
-                page = try await service.fetchComments(postId: postId, cursor: cursor)
+                page = try await service.fetchComments(postId: postId, cursor: cursor, sort: requestedSort)
                 items = page.items
                 nextCursor = page.nextCursor
             }
             state = Self.state(for: items)
+            updateSupport()
         } catch {
             items = []
             nextCursor = nil
@@ -76,12 +128,13 @@ final class CommunityCommentListViewModel: ObservableObject {
         isLoadingMore = true
         loadMoreFailed = false
         do {
-            let page = try await service.fetchComments(postId: postId, cursor: cursor)
+            let page = try await service.fetchComments(postId: postId, cursor: cursor, sort: requestedSort)
             // 自分が作ったコメント(appendCreated で先に足したもの)が後のページにも載ることがあるため、ID で重複を除く。
             let known = Set(items.map { $0.id })
             items.append(contentsOf: page.items.filter { !known.contains($0.id) })
             nextCursor = page.nextCursor
             state = Self.state(for: items)
+            updateSupport()
         } catch {
             loadMoreFailed = true
         }

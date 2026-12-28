@@ -61,6 +61,11 @@ enum CommunityRankingText {
         "スコア \(metrics.score ?? 0)(いいね \(metrics.likeTotal ?? 0)・フォロワー \(metrics.followerCount ?? 0))"
     }
 
+    /// ランキングの行の「いいね 342・フォロワー 0」。
+    static func popularityShortLine(_ metrics: CommunityRankingMetrics) -> String {
+        "いいね \(metrics.likeTotal ?? 0)・フォロワー \(metrics.followerCount ?? 0)"
+    }
+
     static func streakLine(_ metrics: CommunityRankingMetrics) -> String {
         "\(metrics.currentStreak ?? 0)週連続(最長 \(metrics.longestStreak ?? 0)週・投稿した週 \(metrics.activeWeeks ?? 0))"
     }
