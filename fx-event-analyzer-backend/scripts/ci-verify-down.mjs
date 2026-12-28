@@ -87,7 +87,7 @@ const ST = String.raw`with n as (
 )
 select 1 as no, 'community 表の数(20 名のうち存在)' as item,
        (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname in (select name from n))::text as actual
-union all select 2, 'public の表の総数(community 外の後続の表 policy_rates・prediction_gradings は数えない)', (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in ('policy_rates', 'prediction_gradings'))::text
+union all select 2, 'public の表の総数(community 外の後続の表 policy_rates・prediction_gradings・user_follows・user_follow_log は数えない)', (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relname not in ('policy_rates', 'prediction_gradings', 'user_follows', 'user_follow_log'))::text
 union all select 3, 'RLS 有効の community 表', (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and c.relrowsecurity and c.relname in (select name from n))::text
 union all select 4, 'community 表の policy 数', (select count(*) from pg_policies where schemaname = 'public' and tablename in (select name from n))::text
 union all select 5, 'community_ の関数の数', (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'community\_%')::text

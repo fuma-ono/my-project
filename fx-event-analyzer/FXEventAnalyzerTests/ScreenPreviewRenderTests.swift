@@ -324,7 +324,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
     // MARK: - みんなの分析(架空のデータを ScriptedAPIClient から流して描く)
 
     private func communityHub(name: String, client: ScriptedAPIClient, scrollToBottom: Bool = false, planStore: PlanStore = .shared,
-                              flags: CommunityFeatureFlags = CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true)) throws {
+                              flags: CommunityFeatureFlags = CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true, followEnabled: true, recommendedEnabled: true)) throws {
         let builders = StrategyAnalysisSectionBuilders(
             communityAnalysis: {
                 AnyView(CommunityFeedRootView(apiClient: client, tabSelection: .constant(0), embedded: true, flags: flags))
@@ -344,7 +344,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
 
     /// Pro プランの利用者(ヘッダー右に PRO バッジが出る)。
     func testRenderHubCommunityPro() throws {
-        try renderHubCommunityPro(name: "hub-community-pro", flags: CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true))
+        try renderHubCommunityPro(name: "hub-community-pro", flags: CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true, followEnabled: true, recommendedEnabled: true))
     }
 
     /// 本番の既定(予想 OFF)の見た目。予想のタグは出ず、絞り込みの題名は「投票」。
@@ -390,7 +390,7 @@ final class ScreenPreviewRenderTests: XCTestCase {
         let post = CommunityPreviewFixtures.decode(CommunityPost.self, CommunityPreviewFixtures.postCPI)
         try renderFullScreen(name: "community-detail", settle: 4.0) {
             CommunityPostDetailView(apiClient: client, post: post, access: access)
-                .environment(\.communityFeatureFlags, CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true))
+                .environment(\.communityFeatureFlags, CommunityFeatureFlags(predictionsEnabled: true, pollsEnabled: true, followEnabled: true, recommendedEnabled: true))
         }
     }
 

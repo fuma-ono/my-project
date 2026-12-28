@@ -9,11 +9,23 @@ struct CommunityFeatureFlags: Equatable {
     var pollsEnabled: Bool
     /// マイメニューに退会の入口の行を出すか(既定 OFF = 行ごと隠す)。DELETE /account はここでは配線しない。
     var showsWithdrawalEntry: Bool
+    /// フォローのボタンと「フォロー中」の切り替えを出すか(既定 OFF。古い backend は follow_enabled が無く、フォローの API も無いため)。
+    var followEnabled: Bool
+    /// 「おすすめ」の切り替えを出すか(既定 OFF。同じ理由)。
+    var recommendedEnabled: Bool
 
-    init(predictionsEnabled: Bool = false, pollsEnabled: Bool = true, showsWithdrawalEntry: Bool = false) {
+    init(
+        predictionsEnabled: Bool = false,
+        pollsEnabled: Bool = true,
+        showsWithdrawalEntry: Bool = false,
+        followEnabled: Bool = false,
+        recommendedEnabled: Bool = false
+    ) {
         self.predictionsEnabled = predictionsEnabled
         self.pollsEnabled = pollsEnabled
         self.showsWithdrawalEntry = showsWithdrawalEntry
+        self.followEnabled = followEnabled
+        self.recommendedEnabled = recommendedEnabled
     }
 
     /// 既定: 予想 OFF・投票 ON。
@@ -27,7 +39,9 @@ struct CommunityFeatureFlags: Equatable {
         return CommunityFeatureFlags(
             predictionsEnabled: payload?.predictionsEnabled ?? defaults.predictionsEnabled,
             pollsEnabled: payload?.pollsEnabled ?? cachedPolls ?? defaults.pollsEnabled,
-            showsWithdrawalEntry: payload?.withdrawalEntryEnabled ?? defaults.showsWithdrawalEntry
+            showsWithdrawalEntry: payload?.withdrawalEntryEnabled ?? defaults.showsWithdrawalEntry,
+            followEnabled: payload?.followEnabled ?? defaults.followEnabled,
+            recommendedEnabled: payload?.recommendedEnabled ?? defaults.recommendedEnabled
         )
     }
 
@@ -37,6 +51,15 @@ struct CommunityFeatureFlags: Equatable {
         if pollsEnabled { return CommunityFlagText.pillPoll.text }
         if predictionsEnabled { return CommunityFlagText.pillPrediction.text }
         return nil
+    }
+
+    /// 「新着」の中の切り替え(おすすめ / フォロー中)に出す選択肢。どちらも OFF のとき空 = 切り替えの行ごと出さない。
+    var feedKindChoices: [CommunityFeedKind] {
+        var choices: [CommunityFeedKind] = []
+        if recommendedEnabled || followEnabled { choices.append(.latest) }
+        if recommendedEnabled { choices.append(.recommended) }
+        if followEnabled { choices.append(.following) }
+        return choices
     }
 
     /// 投稿作成で予想の入力欄を出すか。

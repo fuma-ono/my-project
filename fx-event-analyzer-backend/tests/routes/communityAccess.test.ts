@@ -97,7 +97,13 @@ describe('GET /community/me/access (B10b)', () => {
         can_comment: true,
         reason: null,
         write_mode: 'open',
-        features: { predictions_enabled: false, polls_enabled: true, withdrawal_entry_enabled: false },
+        features: {
+          predictions_enabled: false,
+          polls_enabled: true,
+          withdrawal_entry_enabled: false,
+          follow_enabled: true,
+          recommended_enabled: true,
+        },
       });
       expect(reads).toEqual([]);
     },
@@ -111,7 +117,13 @@ describe('GET /community/me/access (B10b)', () => {
       can_comment: true,
       reason: null,
       write_mode: 'open',
-      features: { predictions_enabled: false, polls_enabled: true, withdrawal_entry_enabled: false },
+      features: {
+        predictions_enabled: false,
+        polls_enabled: true,
+        withdrawal_entry_enabled: false,
+        follow_enabled: true,
+        recommended_enabled: true,
+      },
     });
     expect(reads).toEqual(['community_beta_members']);
   });
@@ -125,7 +137,13 @@ describe('GET /community/me/access (B10b)', () => {
       can_comment: false,
       reason: 'NOT_INVITED',
       write_mode: 'open',
-      features: { predictions_enabled: false, polls_enabled: true, withdrawal_entry_enabled: false },
+      features: {
+        predictions_enabled: false,
+        polls_enabled: true,
+        withdrawal_entry_enabled: false,
+        follow_enabled: true,
+        recommended_enabled: true,
+      },
     });
   });
 
@@ -189,6 +207,15 @@ describe('features in GET /community/me/access', () => {
         withdrawal_entry_enabled: true,
       },
     });
+  });
+
+  it('follow and recommended default ON and are switched off by "false"', async () => {
+    const on = await call(AUTH, {});
+    expect(on.response.json()).toMatchObject({ features: { follow_enabled: true, recommended_enabled: true } });
+    const off = await call(AUTH, {
+      env: { COMMUNITY_FOLLOW_ENABLED: 'false', COMMUNITY_RECOMMENDED_ENABLED: 'false' },
+    });
+    expect(off.response.json()).toMatchObject({ features: { follow_enabled: false, recommended_enabled: false } });
   });
 
   it('garbage values fall back to the defaults', async () => {

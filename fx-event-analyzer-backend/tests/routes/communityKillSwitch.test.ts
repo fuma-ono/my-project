@@ -195,7 +195,13 @@ describe('K-1 open: everything works', () => {
       can_comment: true,
       reason: null,
       write_mode: 'open',
-      features: { predictions_enabled: false, polls_enabled: true, withdrawal_entry_enabled: false },
+      features: {
+        predictions_enabled: false,
+        polls_enabled: true,
+        withdrawal_entry_enabled: false,
+        follow_enabled: true,
+        recommended_enabled: true,
+      },
     });
   });
 });
@@ -261,7 +267,13 @@ describe('GET /community/me/access', () => {
       can_comment: false,
       reason: 'WRITES_PAUSED',
       write_mode: 'paused_all',
-      features: { predictions_enabled: false, polls_enabled: true, withdrawal_entry_enabled: false },
+      features: {
+        predictions_enabled: false,
+        polls_enabled: true,
+        withdrawal_entry_enabled: false,
+        follow_enabled: true,
+        recommended_enabled: true,
+      },
     });
   });
 

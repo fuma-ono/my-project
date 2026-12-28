@@ -62,11 +62,18 @@ struct CommunityPostAuthor: Decodable, Equatable {
     let id: String
     let handle: String?
     let displayName: String
+    /// フォロー機能(COMMUNITY_FOLLOW_ENABLED。20261229000001_community_follows.sql)が ON のときだけ付く。無ければ nil(省略可能として読む)。
+    var followerCount: Int? = nil
+    var followingCount: Int? = nil
+    var followedByMe: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
         case handle
         case displayName = "display_name"
+        case followerCount = "follower_count"
+        case followingCount = "following_count"
+        case followedByMe = "followed_by_me"
     }
 }
 
@@ -282,19 +289,34 @@ struct CommunityEventFilterPredictableResponse: Decodable, Equatable {
 
 // MARK: - フィードの絞り込み条件
 
-/// GET /community/posts の絞り込み(fx_pair_id・event_id・kind)。tab は new だけ(省略時の既定)なので持たない。
+/// 新着の中の並び・範囲(GET /community/posts の `feed`)。新着順(省略時の既定)・おすすめ・フォロー中のユーザー。
+/// 画面ではフィルタ行(4 つのピル)には足さず、「新着」の中の小さな切り替えの行で選ぶ。
+enum CommunityFeedKind: String, Equatable, CaseIterable {
+    case latest
+    case recommended
+    case following
+
+    /// `feed` クエリの値。新着順(既定)は送らない(古い backend との互換)。
+    var queryValue: String? {
+        self == .latest ? nil : rawValue
+    }
+}
+
+/// GET /community/posts の絞り込み(fx_pair_id・event_id・kind・feed)。tab は new だけ(省略時の既定)なので持たない。
 struct CommunityFeedFilter: Equatable {
     var fxPairId: String?
     var eventId: String?
     var kind: CommunityPostKind?
+    var feed: CommunityFeedKind
 
-    init(fxPairId: String? = nil, eventId: String? = nil, kind: CommunityPostKind? = nil) {
+    init(fxPairId: String? = nil, eventId: String? = nil, kind: CommunityPostKind? = nil, feed: CommunityFeedKind = .latest) {
         self.fxPairId = fxPairId
         self.eventId = eventId
         self.kind = kind
+        self.feed = feed
     }
 
-    /// 何も絞っていない。
+    /// 何も絞っていない(`feed` は絞り込みではなく並び・範囲なので含めない)。
     var isEmpty: Bool {
         fxPairId == nil && eventId == nil && kind?.queryValue == nil
     }

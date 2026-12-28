@@ -2235,6 +2235,57 @@ MVPでは外部Provider向けのIngestion APIをクライアント公開APIと�
 
 ---
 
+# 32.5 みんなの分析: フォローと「おすすめ」「フォロー中」フィード(2026-12-29)
+
+オーナー仕様 ④-2「フォロー」・④-3「おすすめ投稿」「フォロー中のユーザー」。実装は `fx-event-analyzer-backend/src/routes/communityFollows.ts`、`src/routes/communityPosts.ts`、`src/domain/communityFollows.ts`、migration `20261229000001_community_follows.sql`。
+
+## フォロー
+
+`:author_id` は作者の公開 ID(`community_authors.id`。ブロックの `:user_id` と同じ)。どちらも JWT 必須。
+
+| メソッド / パス | 内容 |
+|---|---|
+| `PUT /api/v1/community/follows/:author_id` | フォローする。冪等。`200 { following: true, follower_count }` |
+| `DELETE /api/v1/community/follows/:author_id` | 解除する。冪等。常に可能(機能 OFF・ブロック中でも)。`200 { following: false, follower_count }` |
+| `GET /api/v1/community/me/follows` | 自分がフォロー中の作者(新しい順、最大 100)と自分の数。`{ follower_count, following_count, items: [{ id, display_name, followed_at }] }` |
+
+エラー: 自分自身 `422 CANNOT_FOLLOW_SELF` / 存在しない・退会済み(墓標)・ブロックの関係がある(どちらの向きでも)`404` / 停止・永久停止の利用者 `403 ACCOUNT_RESTRICTED`(muted は可。投票と同じ規則) / 機能 OFF `403 FOLLOW_DISABLED` / レート制限 `429 RATE_LIMITED`(`details.reason` = `MINUTE_LIMIT`(10 件/分)・`DAILY_LIMIT`(50 件/24 時間。解除して付け直しても `user_follow_log` が数える)・`FOLLOW_LIMIT`(フォロー中 100 人まで))。
+
+- 規約への同意は要らない(投票と同じ)。許可リスト(ベータ)の制御対象は投稿の作成・編集とコメントの作成だけ(K1-1b)なので、フォローは許可リストの対象外。
+- キルスイッチ(write_mode)の対象外(新しい投稿・コメントを作らない)。`communityRouteClasses.ts` で両方 `NOT_STOPPED`。止めたいときは機能フラグで OFF にする。
+- ブロックすると双方向のフォローを外す(`PUT /community/blocks/:user_id` の中で `unfollow_user` を両方向に呼ぶ)。ブロック中・ブロックされている間は新しくフォローできない(`follow_user` が 404 を返す)。
+- 退会(アカウント削除)では `profiles` の CASCADE で `user_follows` / `user_follow_log` の行が消える。数の集計は退会済み・墓標の作者を返さない。
+- テーブル: `user_follows(follower_id, followed_id, created_at)`、`user_follow_log`(追記のみ。レート制限用)。両方 RLS 有効、anon / authenticated の権限なし(service_role のみ)。
+
+## 作者の情報(投稿の `author`)
+
+機能 ON のとき、投稿(一覧・詳細・保存一覧)の `author` に `follower_count` / `following_count` / `followed_by_me` が付く(`follow_author_stats` で 1 回にまとめて取得)。機能 OFF・墓標・退会済みの作者では付かない(アプリは省略可能として読む)。
+
+## 投稿一覧のフィード `GET /api/v1/community/posts?feed=`
+
+`feed` は `latest`(既定。新しい順)/ `following` / `recommended`。`fx_pair_id` / `event_id` / `kind` はどのフィードにも使える。`cursor` は不透明で、返ってきたフィードでだけ有効(別のフィードのものは 422)。
+
+- `following`: フォロー中の作者の投稿だけ(新しい順、通常のカーソル)。ブロックした作者は除く。誰もフォローしていなければ空。`COMMUNITY_FOLLOW_ENABLED=false` のときは `422 FEED_DISABLED`。
+- `recommended`: 下の式の順。`COMMUNITY_RECOMMENDED_ENABLED=false` のときは `422 FEED_DISABLED`。
+
+### おすすめの順位の式(個人化なし・説明できる決定的な式)
+
+```
+engagement = 1 * like_count + 2 * comment_count + 3 * save_count
+score      = engagement * 0.5 ^ (age_hours / 24)        # 半減期 24 時間
+```
+
+- 候補: 公開(`published`)で、直近 7 日(168 時間)に作られた投稿の新しい順 200 件。ブロックした作者・保留・制限中・非表示・削除済み・墓標の作者の投稿は含めない。自分の投稿は他と同じに扱う。
+- 並び: `score` 降順 → 作成日時の新しい順 → `id` 降順。反応のない投稿も、反応のある投稿の後ろに新しい順で並ぶ。
+- ページング: 全ページ合わせて最大 100 件。カーソルは「順位の位置」と「順位を計算した時刻」を持ち、次のページも同じ時刻で採点するので、減衰で並びが入れ替わらない。
+- 使うのは各カードに出ている公開の数(いいね・コメント・保存)と作成時刻だけ。閲覧者の履歴・フォロー関係・位置情報などは使わない。
+
+## 機能フラグ(`GET /community/me/access` の `features`)
+
+`follow_enabled`(`COMMUNITY_FOLLOW_ENABLED`)・`recommended_enabled`(`COMMUNITY_RECOMMENDED_ENABLED`)。どちらも既定 ON で、文字列 `false` のときだけ OFF。サーバーでも強制する(上記の 403 / 422)。アプリはこの値でボタンと選択肢を出し分ける。
+
+---
+
 # 33. Provider Abstraction
 
 外部データProviderへの依存をAPI内部に直接埋め込まない。Provider Adapterを設ける。

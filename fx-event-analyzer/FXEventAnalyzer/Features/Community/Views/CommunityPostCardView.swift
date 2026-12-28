@@ -10,6 +10,8 @@ struct CommunityPostCardView: View {
     let display: CommunityPostCardDisplay
     /// いいね・保存の ViewModel(公開中の投稿だけ。nil のときは数だけを出し、押せない)。
     let reaction: CommunityReactionViewModel?
+    /// 作者のフォロー(他人の公開中の投稿で、フォロー機能が ON のときだけ渡す。nil なら出さない)。
+    var follow: CommunityFollowViewModel?
     var isDetail = false
     var onOpenDetail: (() -> Void)?
     var onReport: (() -> Void)?
@@ -67,22 +69,30 @@ struct CommunityPostCardView: View {
             CommunityAvatar(initial: display.avatarInitial, name: display.authorName)
             VStack(alignment: .leading, spacing: CommunityMetrics.u(14)) {
                 HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(14)) {
-                    CommunityFont.text(display.authorName, px: 25)
-                        .foregroundStyle(Color.white)
-                        .lineLimit(1)
-                    CommunityFont.text(display.timeText, px: 21)
-                        .foregroundStyle(CommunityPalette.textSecondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                    if display.isEdited {
-                        CommunityFont.text(CommunityViewText.edited.text, px: 19)
+                    HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(14)) {
+                        CommunityFont.text(display.authorName, px: 25)
+                            .foregroundStyle(Color.white)
+                            .lineLimit(1)
+                        CommunityFont.text(display.timeText, px: 21)
                             .foregroundStyle(CommunityPalette.textSecondary)
                             .lineLimit(1)
                             .fixedSize()
+                        if display.isEdited {
+                            CommunityFont.text(CommunityViewText.edited.text, px: 19)
+                                .foregroundStyle(CommunityPalette.textSecondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CommunityViewText.a11yAuthorLine(author: display.authorName, time: display.timeText))
+                    if let follow {
+                        CommunityFollowButton(viewModel: follow, authorName: display.authorName)
                     }
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(CommunityViewText.a11yAuthorLine(author: display.authorName, time: display.timeText))
+                if isDetail, let follow {
+                    CommunityFollowerCountText(viewModel: follow)
+                }
                 if display.pairText != nil || display.eventText != nil || display.predictionText != nil || display.predictionChip != nil {
                     HStack(spacing: CommunityMetrics.u(22)) {
                         if let pair = display.pairText {

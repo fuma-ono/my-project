@@ -10,6 +10,7 @@ import {
   decodeCursor,
   isReservedDisplayName,
 } from '../domain/communityPosts.js';
+import { decodeRecommendedCursor } from '../domain/communityFollows.js';
 import { PREDICTION_DIRECTIONS } from '../domain/communityPredictions.js';
 
 const uuid = z.guid();
@@ -39,17 +40,30 @@ export function limitParam(max: number = COMMUNITY_PAGE_MAX_LIMIT, fallback: num
 
 export const communityIdParamsSchema = z.object({ id: uuid }).strict();
 
-/** GET /community/posts. tab=popular is a phase 2 feature (no popularity ranking in phase 1). */
+/**
+ * GET /community/posts. `feed` picks the list: latest (default, newest first), following (posts by followed users, newest
+ * first) or recommended (engagement score, see src/domain/communityFollows.ts). The cursor is opaque and belongs to the
+ * feed it came from; a malformed one is a 422. fx_pair_id / event_id / kind narrow every feed.
+ */
 export const listPostsQuerySchema = z
   .object({
     tab: z.literal('new').default('new'),
+    feed: z.enum(['latest', 'following', 'recommended']).default('latest'),
     fx_pair_id: uuid.optional(),
     event_id: uuid.optional(),
     kind: z.enum(['analysis', 'prediction']).optional(),
-    cursor: cursorParam.optional(),
+    cursor: z.string().min(1).optional(),
     limit: limitParam(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.cursor === undefined) return;
+    const valid = value.feed === 'recommended' ? decodeRecommendedCursor(value.cursor) : decodeCursor(value.cursor);
+    if (valid === null) ctx.addIssue({ code: 'custom', path: ['cursor'], message: 'invalid cursor' });
+  });
+
+/** PUT / DELETE /community/follows/:author_id (community_authors.id). */
+export const followParamsSchema = z.object({ author_id: uuid }).strict();
 
 /** The prediction part of POST /community/posts (B4): direction + window only. The pair and the event are the post's own. */
 export const predictionInputSchema = z

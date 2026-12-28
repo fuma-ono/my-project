@@ -3,7 +3,11 @@ import { parsePriceFeaturesEnabled } from './priceFeatures.js';
 import { parseTechnicalAnalysisEnabled } from './technicalAnalysis.js';
 import { parsePriceBandRealEnabled } from './priceBandReal.js';
 import { parseSpeechTextExposed } from './speechText.js';
-import { parseCommunityPollsEnabled, parseCommunityWithdrawalEntryEnabled } from './communityFeatures.js';
+import {
+  parseCommunityDefaultOnFlag,
+  parseCommunityPollsEnabled,
+  parseCommunityWithdrawalEntryEnabled,
+} from './communityFeatures.js';
 import { parseCommunityPredictionsEnabled, parsePredictionDeadlineMinutes } from './communityPredictions.js';
 import { parseCommunityBetaAllowlistEnabled } from './communityAccess.js';
 import { parseCommunityWriteEnabled } from './communityWrite.js';
@@ -85,6 +89,9 @@ const envSchema = z.object({
   COMMUNITY_RANKINGS_ENABLED: z.string().optional().transform(parseCommunityRankingsEnabled),
   COMMUNITY_COMPARISON_ENABLED: z.string().optional().transform(parseCommunityComparisonEnabled),
   COMMUNITY_GRADING_ENABLED: z.string().optional().transform(parseCommunityGradingEnabled),
+  // フォロー・おすすめ(config/communityFeatures.ts)。どちらも既定 ON で、'false' のときだけ OFF。サーバー側でも強制する(フォロー 403 / 該当フィード 422)。
+  COMMUNITY_FOLLOW_ENABLED: z.string().optional().transform(parseCommunityDefaultOnFlag),
+  COMMUNITY_RECOMMENDED_ENABLED: z.string().optional().transform(parseCommunityDefaultOnFlag),
   // コミュニティの招待制ベータ(許可リスト = 方式 c。投稿・コメントの書き込みだけを許可リストの利用者に限る)。'true' のときだけ有効、既定 false(config/communityAccess.ts)。
   COMMUNITY_BETA_ALLOWLIST_ENABLED: z.string().optional().transform(parseCommunityBetaAllowlistEnabled),
   // 『みんなの分析』運営用の API(/admin/community/*)の秘密。未設定または 32 文字未満のときは admin は無効(常に 401)。
