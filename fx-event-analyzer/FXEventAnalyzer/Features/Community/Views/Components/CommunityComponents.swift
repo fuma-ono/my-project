@@ -8,6 +8,8 @@ import UIKit
 struct CommunityCardBackground: View {
     var border: Color = CommunityPalette.cardBorder
     var cornerRadius: CGFloat = CommunityMetrics.u(24)
+    /// 枠の外側の光の広がり(見本の詳細のコメントカードは強めに光る)。
+    var glow: CGFloat = 1.5
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -17,7 +19,7 @@ struct CommunityCardBackground: View {
                     .stroke(border, lineWidth: CommunityMetrics.u(2))
             )
             // 見本の枠の外側のうっすらした光(約 1.5 の幅)。
-            .shadow(color: border.opacity(0.3), radius: 1.5)
+            .shadow(color: border.opacity(glow > 1.5 ? 0.55 : 0.3), radius: glow)
     }
 }
 
@@ -167,16 +169,29 @@ struct CommunityAvatar: View {
     let name: String
     /// 見本の丸の直径(投稿 88px・コメント 56px)。
     var diameterPx: CGFloat = 88
+    /// true のとき丸みのある四角(詳細のデザイン画像の写真風アバター)。既定は丸。
+    var rounded = false
 
     var body: some View {
-        Circle()
+        let side = CommunityMetrics.u(diameterPx)
+        AvatarShape(rounded: rounded)
             .fill(Self.color(for: name))
-            .frame(width: CommunityMetrics.u(diameterPx), height: CommunityMetrics.u(diameterPx))
+            .frame(width: side, height: side)
             .overlay(
                 CommunityFont.text(initial, px: diameterPx * 0.42)
                     .foregroundStyle(Color.white)
             )
             .accessibilityHidden(true)
+    }
+
+    private struct AvatarShape: Shape {
+        let rounded: Bool
+        func path(in rect: CGRect) -> Path {
+            if rounded {
+                return RoundedRectangle(cornerRadius: rect.width * 0.3, style: .continuous).path(in: rect)
+            }
+            return Circle().path(in: rect)
+        }
     }
 
     /// 名前の文字から決める(プロセスをまたいで同じ色。`hashValue` は起動ごとに変わるため使わない)。

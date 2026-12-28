@@ -10,7 +10,7 @@ enum CommunityCommentText {
 
     static let title = CommunityDraftText(text: "コメント", gate: .ungated)
     static let emptyTitle = CommunityDraftText(text: "コメントはまだありません", gate: .ungated)
-    static let inputPlaceholder = CommunityDraftText(text: "コメントを書く", gate: .ungated)
+    static let inputPlaceholder = CommunityDraftText(text: "コメントを入力…", gate: .ungated)
     static let send = CommunityDraftText(text: "送信", gate: .ungated)
     static let sending = CommunityDraftText(text: "送信しています...", gate: .ungated)
     static let delete = CommunityDraftText(text: "削除", gate: .ungated)
