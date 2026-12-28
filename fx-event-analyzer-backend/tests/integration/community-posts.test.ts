@@ -87,7 +87,7 @@ describe.skipIf(!integration)('community: posts API', () => {
       attachments: [],
     });
     expect(post.fx_pair.symbol).toBe('USDJPY');
-    expect(JSON.stringify(post)).not.toMatch(/price|pips|chart/i);
+    expect(JSON.stringify(post).replace('"focus_price_band":null', '')).not.toMatch(/price|pips|chart/i);
 
     const again = await api(alice, 'POST', '/community/posts', { title: 'もう一つ', body: '本文' });
     expect(again.statusCode).toBe(429);

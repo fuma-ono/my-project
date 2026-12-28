@@ -202,7 +202,10 @@ describe.skipIf(!integration)('community: comment likes, replies, sorts, focus b
   });
 
   it('focus price band: create, read on detail and list, edit, remove, CHECK constraints', async () => {
-    const created = await api(alice, 'POST', '/community/posts', {
+    // A fresh author: the 60 s post cooldown counts posts inserted earlier by alice.
+    const dana = await createTestUser(ctx);
+    const danaAuthorId = (await api(dana, 'POST', '/community/terms/accept', { version: 1 })).json().id as string;
+    const created = await api(dana, 'POST', '/community/posts', {
       title: '注目帯',
       body: '150円付近',
       fx_pair_id: USDJPY_FX_PAIR_ID,
@@ -218,7 +221,7 @@ describe.skipIf(!integration)('community: comment likes, replies, sorts, focus b
     }>();
     expect(list.items.find((item) => item.id === post.id)?.focus_price_band).toEqual({ low: '149.5', high: '150.25' });
 
-    const edited = await api(alice, 'PATCH', `/community/posts/${post.id}`, {
+    const edited = await api(dana, 'PATCH', `/community/posts/${post.id}`, {
       focus_price_band: { low: '150', high: '151' },
     });
     expect(edited.statusCode).toBe(200);
@@ -229,25 +232,25 @@ describe.skipIf(!integration)('community: comment likes, replies, sorts, focus b
     // Not the author's: 404. Window expired: 403 (made old through the service client).
     expect((await api(bob, 'PATCH', `/community/posts/${post.id}`, { focus_price_band: null })).statusCode).toBe(404);
     await ctx.serviceClient.from('posts').update({ created_at: '2026-01-01T00:00:00Z' }).eq('id', post.id);
-    const expired = await api(alice, 'PATCH', `/community/posts/${post.id}`, { focus_price_band: null });
+    const expired = await api(dana, 'PATCH', `/community/posts/${post.id}`, { focus_price_band: null });
     expect(expired.statusCode).toBe(403);
     expect(expired.json().error.reason).toBe('EDIT_WINDOW_EXPIRED');
 
-    const fresh = await insertPost(ctx, aliceAuthorId, { fx_pair_id: USDJPY_FX_PAIR_ID });
+    const fresh = await insertPost(ctx, danaAuthorId, { fx_pair_id: USDJPY_FX_PAIR_ID });
     const withBand = await ctx.serviceClient.from('post_focus_bands').insert({ post_id: fresh, low: 151, high: 150 });
     expect(withBand.error).not.toBeNull();
     const zero = await ctx.serviceClient.from('post_focus_bands').insert({ post_id: fresh, low: 0, high: 1 });
     expect(zero.error).not.toBeNull();
-    const removed = await api(alice, 'PATCH', `/community/posts/${fresh}`, {
+    const removed = await api(dana, 'PATCH', `/community/posts/${fresh}`, {
       focus_price_band: { low: '150', high: '151' },
     });
     expect(removed.statusCode).toBe(200);
     expect(
-      (await api(alice, 'PATCH', `/community/posts/${fresh}`, { focus_price_band: null })).json().focus_price_band,
+      (await api(dana, 'PATCH', `/community/posts/${fresh}`, { focus_price_band: null })).json().focus_price_band,
     ).toBeNull();
     // 422 from the route for an implausible JPY price.
     expect(
-      (await api(alice, 'PATCH', `/community/posts/${fresh}`, { focus_price_band: { low: '0.5', high: '1' } }))
+      (await api(dana, 'PATCH', `/community/posts/${fresh}`, { focus_price_band: { low: '0.5', high: '1' } }))
         .statusCode,
     ).toBe(422);
   });
