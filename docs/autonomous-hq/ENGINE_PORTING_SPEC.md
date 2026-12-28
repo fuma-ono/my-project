@@ -157,7 +157,7 @@ BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 - フェード(Q-35): **最初は黒からフェードインしない**(`FIRST_FADE_IN_SEC = 0`。最初のコマから絵にして、写真のサムネイル・共有のプレビューを黒くしない)。最後の区間は 1.2 秒のフェードアウト(`LAST_FADE_OUT_SEC`)。
   Swift: `VideoRenderer` の最初の層の `fadeIn: 0`、`RenderPlanner.fadeOut = 1.2`(`RenderPlanner.fadeIn = 0.6` の定数は残っているが書き出しでは使わない)
 - ディゾルブ(`dissolve_after`、Q-21): §6 の規則で、どちらの区間もディゾルブの長さの 2 倍以上のときだけ。前の区間をディゾルブの長さだけ長く書き出して
-  次の区間の頭に重ねる(**完成の長さ・字幕の時刻は変わらない**)。元の動画が足りなければ最後のコマを伸ばす。元の音も同じ長さで重ねて入れ替える
+  次の区間の頭に重ねる(**完成の長さ・字幕の時刻は変わらない**)。元の動画が足りなければ最後のコマを伸ばす(Swift: `VideoRenderer` が最後の 1 コマを `scaleTimeRange` で伸ばす。音は伸ばさない)。元の音も同じ長さで重ねて入れ替える
 - Ken Burns(`wants_ken_burns`、Q-19): 区間が 1.5 秒以上で、motion < 1.0 のフレームが 4 割以上なら、区間の終わりまでに中央へ 6% 寄る(直線)
 - 切り抜き(`crop_center`、Q-23、SNS だけ): 素材が出力より横長(幅×出力の高さ > 高さ×出力の幅×1.05)で、縦いっぱいにする拡大(出力の高さ / 素材の高さ)が **2.7 倍以下**のとき(`CROP_MAX_UPSCALE`、Q-35 で 2.0 → 2.7。Swift は `RenderPlanner.cropMaxUpscale`。1080p = 1.78 倍・720p = 2.67 倍は切り抜く、540p = 3.56 倍はぼかし)。
   区間から等間隔に 5 コマで顔を探し、顔が無ければ中央。顔の左右の広がりが切り抜く幅を超えるなら切り抜かない(ぼかし)。
@@ -280,7 +280,7 @@ sharp と motion の定義(§1、短辺 360 px・2 fps)を同じにすれば同�
   ②字幕の確信度の下限は音声認識ごと(Python 0.70・0.10、端末 0.5・0.05)→ テストは Python の値を渡す(`SubtitlePlanner.events(minConf:minWordConf:)`)
   ③文節: 端末は BudouX を使わない(§9 の端末での注意)。比べる字幕は、端末と同じ文節の分け方(`parity_fixtures.DevicePhraser` = `SubtitleLayout.phrases`)で Python が作ったもの。BudouX の字幕との行の違いは表に参考で出す
   ④字幕の幅はフォントで測らず、両方で `SubtitleLayout.approxMeasure` の式。字の大きさは Python の値(`subtitle_font_size`。iOS の `VideoRenderer.subtitleFontSize` は App の中で、同じ値は Q-37 のテストで確かめている)
-  ⑤ディゾルブ: 元の動画に続きが足りないとき、Python は最後のコマを伸ばして重ね、iOS はディゾルブをやめる(その所の J/L カットも変わる)。許容 `dissolveNeedsSourceTail`
+  ⑤(違いではなくなった)ディゾルブ: 元の動画に続きが足りないときも、iOS は Python と同じく最後のコマを伸ばして重ねる(iOS 0a717a8: `RenderPlanner.makeSpec` はディゾルブをやめず、`VideoRenderer` が最後のコマを `scaleTimeRange` で伸ばす。音は伸ばさず無音)。前の許容 `dissolveNeedsSourceTail` は無くし、ディゾルブ・J/L カット・重ねの長さを完全一致で比べる(iOS run 52288411901: 45 / 45 通り・4746 / 4746 項目)
   ⑥切り抜きの顔: Python は区間から等間隔に 5 コマを動画から取り出し、iOS はその時刻に最も近い解析のフレーム(2 fps、最大 0.25 秒ずれ)。フィクスチャの Python 側も同じ近いフレームの顔で計算する
   ⑦BGM の音そのもの(iOS は作り直した合成)。比べるのは雰囲気・BPM・拍の長さだけ
 - **見つかって直した移植の漏れ**(iOS 9ee4534): Q-04 の `sentence_edges`(候補の端を文の端に寄せる・会話の有無に文を数える・止まった画の短縮と止まった端の削りを文があればしない)、
