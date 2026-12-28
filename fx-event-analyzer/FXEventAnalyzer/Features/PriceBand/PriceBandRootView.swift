@@ -595,12 +595,12 @@ struct PriceBandRootView: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 7.5, weight: .semibold))
-                NotoText.text(title, size: 8)
+                Image(systemName: icon).font(.system(size: 10, weight: .semibold))
+                NotoText.text(title, size: 10.5)
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 6).fill(V5P.panel2.opacity(0.6)))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(V5P.blue.opacity(0.85), lineWidth: 0.8))
         }
