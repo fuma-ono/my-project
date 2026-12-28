@@ -176,7 +176,8 @@ final class Milestone3Tests: XCTestCase {
         let aDur = try await aTrack.load(.timeRange).duration.seconds
         XCTAssertEqual(vDur, spec.total, accuracy: 0.05, "映像の長さ")
         XCTAssertEqual(aDur, spec.total, accuracy: 0.05, "音の長さ")
-        let pcm = try XCTUnwrap(try await MediaIO.readPCM(asset: asset, start: 0, duration: nil, sampleRate: 48000, channels: 2))
+        let pcmRead = try await MediaIO.readPCM(asset: asset, start: 0, duration: nil, sampleRate: 48000, channels: 2)
+        let pcm = try XCTUnwrap(pcmRead)
         let pcmSec = Double(pcm.count / 2) / 48000
         XCTAssertEqual(pcmSec, spec.total, accuracy: 0.05, "音の標本の長さ")
         // 重ねの途中は、伸ばした赤の最後のコマと青が混ざる
