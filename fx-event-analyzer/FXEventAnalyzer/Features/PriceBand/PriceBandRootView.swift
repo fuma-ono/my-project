@@ -477,9 +477,8 @@ struct PriceBandRootView: View {
                     .foregroundStyle(V5P.yellow)
                 NotoText.text(title, size: 8).foregroundStyle(.white)
             }
-            HStack(alignment: .top, spacing: 4) {
-                RoundedRectangle(cornerRadius: 1).fill(V5P.blue).frame(width: 2)
-                VStack(alignment: .leading, spacing: 2) {
+            // 左の青い線は本文の高さに合わせる(overlay なので高さが広がらない)。
+            VStack(alignment: .leading, spacing: 2) {
                     ForEach(lines, id: \.self) { line in
                         NotoText.text(line, size: 7.5)
                             .foregroundStyle(.white)
@@ -491,7 +490,10 @@ struct PriceBandRootView: View {
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("priceBandEstimateLimit")
-                }
+            }
+            .padding(.leading, 6)
+            .overlay(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 1).fill(V5P.blue).frame(width: 2)
             }
         }
         .padding(.horizontal, 7)
