@@ -84,6 +84,13 @@ enum PriceBandSampleData {
         )
     }
 
+    /// 過去の反応履歴の見本(架空。実データはバックエンドの `reaction_history` 対応後)。
+    static let reactionHistory: [PriceBandReactionHistoryItem] = [
+        PriceBandReactionHistoryItem(date: PriceBandMockData.baseTime.addingTimeInterval(-86_400 * 12), kind: .supportBounce, pips: 42),
+        PriceBandReactionHistoryItem(date: PriceBandMockData.baseTime.addingTimeInterval(-86_400 * 19), kind: .resistanceReject, pips: -35),
+        PriceBandReactionHistoryItem(date: PriceBandMockData.baseTime.addingTimeInterval(-86_400 * 33), kind: .supportBounce, pips: 28)
+    ]
+
     /// 発表の時刻(印)。
     static func releaseTime(timeframe: TechnicalTimeframe) -> Date {
         PriceBandMockData.baseTime.addingTimeInterval(PriceBandMockData.stepSeconds(for: timeframe) * Double(releaseIndex) + 60)
@@ -124,7 +131,8 @@ final class SamplePriceBandDataSource: PriceBandDataSource, PriceBandContextProv
                 importance: nil, name: "見本の発表"
             )],
             lastBarTime: nil,
-            eventReactions: [PriceBandSampleData.eventReaction(symbol: symbol, timeframe: timeframe)]
+            eventReactions: [PriceBandSampleData.eventReaction(symbol: symbol, timeframe: timeframe)],
+            reactionHistory: PriceBandSampleData.reactionHistory
         )
         return PriceBandSampleData.response(symbol: symbol, timeframe: timeframe)
     }

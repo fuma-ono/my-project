@@ -97,6 +97,25 @@ final class PriceBandRealTests: XCTestCase {
         XCTAssertNil(PriceBandContext.message(forMissingReason: "SOME_FUTURE_CODE"))
     }
 
+    // MARK: - 過去の反応履歴
+
+    func testDecodeReactionHistoryIsOptionalAndDropsUnknownKinds() throws {
+        let absent = try makeDecoder().decode(PriceBandsResponse.self, from: #"{"data":{"candles":[]}}"#.data(using: .utf8)!)
+        XCTAssertTrue(absent.context.reactionHistory.isEmpty)
+        let json = """
+        {"data":{"candles":[],"reaction_history":[
+          {"date":"2000-01-03T00:30:00Z","kind":"SUPPORT_BOUNCE","pips":42},
+          {"date":"2000-01-02T00:30:00Z","kind":"RESISTANCE_REJECT","pips":-35},
+          {"date":"2000-01-01T00:30:00Z","kind":"FUTURE_KIND","pips":10}
+        ]}}
+        """
+        let response = try makeDecoder().decode(PriceBandsResponse.self, from: json.data(using: .utf8)!)
+        let history = response.context.reactionHistory
+        XCTAssertEqual(history.count, 2)
+        XCTAssertEqual(PriceBandText.historyText(history[0]), "支持帯付近で反発 (+42 pips)")
+        XCTAssertEqual(PriceBandText.historyText(history[1]), "抵抗帯付近で反落 (-35 pips)")
+    }
+
     // MARK: - 発表前後の値動き
 
     func testDecodeEventReactionsKeepsMissingAsNil() throws {

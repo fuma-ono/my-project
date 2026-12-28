@@ -130,6 +130,10 @@ enum PriceBandText {
     static let reactionRangeLabel = "変動幅"
     static let distanceTitle = "現在価格からの距離"
     static let basisTitle = "価格帯の根拠"
+    static let overviewTitle = "価格帯の概要"
+    static let currentPriceLabel = "現在価格"
+    static let historyTitle = "過去の反応履歴"
+    static let releaseTimeLabel = "発表時刻"
     static let editTitle = "価格帯の編集"
     static let pointTitle = "ポイント"
     static let resistanceDistanceLabel = "抵抗帯まで"
@@ -138,13 +142,13 @@ enum PriceBandText {
     static let noBandPoint = "表示できる価格帯がありません。"
     static let disclaimer = "これは過去の値動きの傾向であり、将来を保証するものではありません。(仮)"
     static let releaseTag = "発表時刻"
-    static let userBandNote = "自分の帯は端末内だけに保存され、サーバーには送られません。(仮)"
-    static let sampleEditNote = "見本表示のため、編集は保存されません。(仮)"
+    static let userBandNote = "自分の帯は端末内だけに保存され、サーバーには送られません。"
+    static let sampleEditNote = "見本表示のため、編集は保存されません。"
 
     static let legendResistance = "抵抗帯"
     static let legendSupport = "支持帯"
     static let legendUser = "自分の帯"
-    static let estimateLimitNote = "AI推定・実データの帯は、発表の前後2時間以内の値動きだけが対象です。(仮)"
+    static let estimateLimitNote = "推定の帯は、発表の前後2時間以内の値動きだけが対象です。"
     static let userBandHint = "ドラッグで移動・端で幅を変更。数値でも修正できます"
 
     static func timeframePreparing(_ label: String) -> String { "\(label)は準備中です(データなし)" }
@@ -194,6 +198,28 @@ enum PriceBandText {
             return "現在価格は\(range)の\(name)の中にあり、これまでの反応が多い価格帯です。"
         }
         return "\(range)の\(name)が近く、これまでの反応が多い価格帯です。"
+    }
+
+    /// 過去の反応履歴 1 行(「支持帯付近で反発 (+42 pips)」)。種類が不明なら nil。
+    static func historyText(_ item: PriceBandReactionHistoryItem) -> String? {
+        guard let kind = item.kind else { return nil }
+        let name = kind == .supportBounce ? "支持帯付近で反発" : "抵抗帯付近で反落"
+        let sign = item.pips > 0 ? "+" : (item.pips < 0 ? "-" : "")
+        return "\(name) (\(sign)\(String(format: "%.0f", abs(item.pips))) pips)"
+    }
+
+    /// 帯の「価格に最も近い端」の価格(帯の中なら現在価格)。概要カードの括弧書き。
+    static func nearEdgePrice(level: PriceBandLevel, currentPrice: Double) -> Double {
+        if level.lower > currentPrice { return level.lower }
+        if level.upper < currentPrice { return level.upper }
+        return currentPrice
+    }
+
+    /// 発表時刻の表示用タイムゾーン略称(東京は JST)。
+    static func timeZoneAbbreviation(_ zone: TimeZone) -> String {
+        if zone.identifier == "Asia/Tokyo" { return "JST" }
+        if zone.identifier == "UTC" || zone.identifier == "GMT" { return "UTC" }
+        return zone.abbreviation() ?? zone.identifier
     }
 
     /// 価格帯の根拠(2 行)。接触回数などがあればそれを使い、無ければ既定の 2 行。

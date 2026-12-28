@@ -34,7 +34,8 @@ struct PriceBandChartView: View {
     var height: CGFloat = 168
     private static let axisWidth: CGFloat = 34
     private static let topMargin: CGFloat = 14
-    private static let bottomMargin: CGFloat = 4
+    /// 下端の時刻ラベルの高さぶん。
+    private static let bottomMargin: CGFloat = 13
 
     static func tint(for kind: PriceBandKind) -> Color {
         switch kind {
@@ -122,6 +123,15 @@ struct PriceBandChartView: View {
                 }
             }
 
+            // 横軸の時刻(発表時刻はタグで示す)。
+            ForEach(timeAxisLabels(candles: candles, geo: geo), id: \.index) { label in
+                NotoText.text(label.text, size: 6.5)
+                    .foregroundStyle(SettingsCardStyle.subtitleColor)
+                    .frame(width: 30)
+                    .offset(x: min(max(geo.x(index: label.index) - 15, 0), geo.plotWidth - 30), y: height - 11)
+                    .accessibilityHidden(true)
+            }
+
             // 現在価格のピル。
             NotoText.text(PriceBandMath.formatPrice(snapshot.currentPrice, symbol: symbol), size: 7.5)
                 .foregroundStyle(.white)
@@ -152,6 +162,34 @@ struct PriceBandChartView: View {
             }
         }
         .frame(width: Self.width, height: height, alignment: .topLeading)
+    }
+
+    // MARK: - 時刻の軸
+
+    struct TimeAxisLabel: Equatable {
+        let index: Int
+        let text: String
+    }
+
+    /// 横軸に出す時刻(等間隔の 4 点)。分足は時:分、日足・週足は月/日。表示タイムゾーンは設定どおり。
+    private func timeAxisLabels(candles: [PriceBandChartCandle], geo: PriceBandChartGeometry) -> [TimeAxisLabel] {
+        Self.timeAxisLabels(
+            times: candles.map { $0.time }, intraday: snapshot.timeframe == .m15 || snapshot.timeframe == .h1,
+            timeZone: AppPreferences.shared.timeZone
+        )
+    }
+
+    static func timeAxisLabels(times: [Date], intraday: Bool, timeZone: TimeZone, count: Int = 4) -> [TimeAxisLabel] {
+        guard times.count >= 2, count >= 2 else { return [] }
+        let last = times.count - 1
+        var result: [TimeAxisLabel] = []
+        for slot in 0..<count {
+            let index = Int((Double(last) * Double(slot) / Double(count - 1)).rounded())
+            if result.last?.index == index { continue }
+            let text = AppPreferences.format(times[index], pattern: intraday ? "HH:mm" : "M/d", timeZone: timeZone)
+            result.append(TimeAxisLabel(index: index, text: text))
+        }
+        return result
     }
 
     // MARK: - 操作・読み上げ
