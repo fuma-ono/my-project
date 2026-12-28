@@ -11,6 +11,8 @@ export const COMMUNITY_TITLE_MAX_CHARS = 40;
 export const COMMUNITY_BODY_MAX_CHARS = 400;
 export const COMMUNITY_COMMENT_MAX_CHARS = 200;
 export const COMMUNITY_DISPLAY_NAME_MAX_CHARS = 24;
+/** Author bio (self introduction). The DB column allows 160; the API accepts 80. */
+export const COMMUNITY_BIO_MAX_CHARS = 80;
 
 /** Rate limits passed to community_insert_post / community_insert_comment (null = no limit). Settings values (B.3 / B.4). */
 export const COMMUNITY_POST_LIMITS = {
@@ -118,6 +120,40 @@ export function pageOf<T extends { created_at: string; id: string }>(
 }
 
 // ---------------------------------------------------------------------------
+// Comment cursors. A cursor belongs to its sort: oldest (no `sort` parameter = the original list, created_at asc),
+// latest (created_at desc) or popular (like_count desc, then created_at desc). Mixing them is a 422.
+// ---------------------------------------------------------------------------
+
+export const COMMENT_SORTS = ['latest', 'popular'] as const;
+export type CommentSort = (typeof COMMENT_SORTS)[number];
+/** What the SQL function takes: `oldest` is the list without a `sort` parameter. */
+export type CommentListOrder = CommentSort | 'oldest';
+
+export interface CommentCursor extends CommunityCursor {
+  /** popular only: the like_count of the last item of the previous page. */
+  likes?: number;
+}
+
+export function encodeCommentCursor(order: CommentListOrder, cursor: CommentCursor): string {
+  if (order === 'oldest') return encodeCursor(cursor);
+  const payload: Record<string, unknown> = { c: cursor.createdAt, i: cursor.id, s: order };
+  if (order === 'popular') payload.l = cursor.likes ?? 0;
+  return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+}
+
+/** null = malformed, or a cursor of another sort. */
+export function decodeCommentCursor(value: string, order: CommentListOrder): CommentCursor | null {
+  const base = decodeCursor(value);
+  if (base === null) return null;
+  const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as { s?: unknown; l?: unknown };
+  if (order === 'oldest') return parsed.s === undefined && parsed.l === undefined ? base : null;
+  if (parsed.s !== order) return null;
+  if (order === 'latest') return parsed.l === undefined ? base : null;
+  if (typeof parsed.l !== 'number' || !Number.isInteger(parsed.l) || parsed.l < 0) return null;
+  return { ...base, likes: parsed.l };
+}
+
+// ---------------------------------------------------------------------------
 // Response shaping
 // ---------------------------------------------------------------------------
 
@@ -125,6 +161,8 @@ export interface CommunityAuthorSummary {
   id: string;
   handle: string | null;
   display_name: string;
+  /** community_authors.bio; absent / null = none. */
+  bio?: string | null;
 }
 
 /** A posts row with its joins, as the repository returns it. */
@@ -167,6 +205,14 @@ export interface CommunityViewerPostFlags {
    * carries no follow fields at all (the app treats them as optional).
    */
   authorFollow?: ReadonlyMap<string, AuthorFollowStats> | undefined;
+  /** Keyed by posts.id. Absent entry = no focus price band. */
+  focusBands?: ReadonlyMap<string, FocusPriceBand> | undefined;
+}
+
+/** 注目価格帯: decimal strings (no exponent, no trailing zeros), low < high. */
+export interface FocusPriceBand {
+  low: string;
+  high: string;
 }
 
 export interface CommunityFrameItem {
@@ -203,6 +249,7 @@ export function toCommunityPostItem(
           id: row.author.id,
           handle: row.author.handle,
           display_name: row.author.display_name,
+          bio: row.author.bio ?? null,
           ...(flags.authorFollow?.get(row.author.id) ?? {}),
         }
       : null,
@@ -225,6 +272,7 @@ export function toCommunityPostItem(
     like_count: row.like_count,
     comment_count: row.comment_count,
     save_count: row.save_count,
+    focus_price_band: flags.focusBands?.get(row.id) ?? null,
     liked_by_me: flags.likedPostIds.has(row.id),
     saved_by_me: flags.savedPostIds.has(row.id),
     created_at: toIso(row.created_at),
@@ -235,7 +283,7 @@ export function toCommunityPostItem(
 }
 
 // ---------------------------------------------------------------------------
-// Comments (one level only: no replies, no likes on comments in phase 1)
+// Comments (one level of replies; likes on comments behind COMMUNITY_COMMENT_LIKES_ENABLED)
 // ---------------------------------------------------------------------------
 
 /** A comments row with its author, as the repository returns it. */
@@ -249,13 +297,36 @@ export interface CommunityCommentRow {
   author: CommunityAuthorSummary | null;
 }
 
+/** What the route adds to a comment: the parent (replies), the reply count (top-level) and the like numbers (flag ON). */
+export interface CommunityCommentExtras {
+  /** The parent comment's id for a reply; null / absent for a top-level comment. */
+  parentCommentId?: string | null;
+  /** Top-level comments only; absent = the field is not sent (replies). */
+  replyCount?: number | undefined;
+  /** Absent (flag OFF) = like_count / liked_by_me are not sent. */
+  like?: { like_count: number; liked_by_me: boolean } | undefined;
+}
+
 /** null = the viewer must not see it at all (someone else's held comment). Frames carry no body and no author. */
-export function toCommunityCommentItem(row: CommunityCommentRow, viewerAuthorId: string | null) {
+export function toCommunityCommentItem(
+  row: CommunityCommentRow,
+  viewerAuthorId: string | null,
+  extras: CommunityCommentExtras = {},
+) {
   const isOwn = viewerAuthorId !== null && row.author_id === viewerAuthorId;
   const state = contentStateFor(row.status, isOwn);
   if (state === null) return null;
+  const parentCommentId = extras.parentCommentId ?? null;
+  const replyCount = extras.replyCount === undefined ? {} : { reply_count: extras.replyCount };
   if (state !== 'PUBLISHED' && state !== 'HELD') {
-    const frame: CommunityFrameItem = { id: row.id, state, created_at: toIso(row.created_at) };
+    // A frame stays minimal: the parent only for a reply, the reply count only when there are replies to reach.
+    const frame: CommunityFrameItem & { parent_comment_id?: string; reply_count?: number } = {
+      id: row.id,
+      state,
+      created_at: toIso(row.created_at),
+      ...(parentCommentId === null ? {} : { parent_comment_id: parentCommentId }),
+      ...(extras.replyCount ? { reply_count: extras.replyCount } : {}),
+    };
     return frame;
   }
   return {
@@ -263,8 +334,65 @@ export function toCommunityCommentItem(row: CommunityCommentRow, viewerAuthorId:
     post_id: row.post_id,
     state,
     body: row.body,
-    author: row.author ? { id: row.author.id, handle: row.author.handle, display_name: row.author.display_name } : null,
+    author: row.author
+      ? {
+          id: row.author.id,
+          handle: row.author.handle,
+          display_name: row.author.display_name,
+          bio: row.author.bio ?? null,
+        }
+      : null,
     is_mine: isOwn,
     created_at: toIso(row.created_at),
+    parent_comment_id: parentCommentId,
+    ...replyCount,
+    ...(extras.like === undefined ? {} : { like_count: extras.like.like_count, liked_by_me: extras.like.liked_by_me }),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Focus price band (注目価格帯)
+// ---------------------------------------------------------------------------
+
+export const FOCUS_BAND_MAX_DECIMALS = 5;
+const DECIMAL_STRING = /^\d{1,9}(\.\d{1,5})?$/;
+
+/** Strips trailing zeros ("150.500" -> "150.5", "150.0" -> "150"). The input must be a valid decimal string. */
+export function normalizeDecimalString(value: string): string {
+  if (!value.includes('.')) return value.replace(/^0+(?=\d)/, '');
+  return value
+    .replace(/0+$/, '')
+    .replace(/\.$/, '')
+    .replace(/^0+(?=\d)/, '');
+}
+
+/** Scaled integer (5 decimals) so two decimal strings compare exactly. */
+function scaled(value: string): bigint {
+  const [whole = '0', fraction = ''] = value.split('.');
+  return BigInt(whole) * 100000n + BigInt(fraction.padEnd(FOCUS_BAND_MAX_DECIMALS, '0'));
+}
+
+/**
+ * Sane price range per pair, on the symbol: a JPY-quoted pair (USDJPY, EURJPY ...) 1 .. 1000, anything else
+ * 0.0001 .. 100000 (also covers metals / indices). Returns null when the band is acceptable, else the reason.
+ */
+export function focusBandProblem(
+  band: { low: string; high: string },
+  symbol: string | null,
+): 'FOCUS_BAND_INVALID' | 'FOCUS_BAND_OUT_OF_RANGE' | null {
+  if (!DECIMAL_STRING.test(band.low) || !DECIMAL_STRING.test(band.high)) return 'FOCUS_BAND_INVALID';
+  const low = scaled(band.low);
+  const high = scaled(band.high);
+  if (low >= high) return 'FOCUS_BAND_INVALID';
+  const jpy = symbol !== null && symbol.toUpperCase().endsWith('JPY');
+  const min = jpy ? 100000n : 10n; // 1 / 0.0001
+  const max = jpy ? 1000n * 100000n : 100000n * 100000n;
+  if (low < min || high > max) return 'FOCUS_BAND_OUT_OF_RANGE';
+  return null;
+}
+
+/** numeric(14,5) as PostgREST sends it (a JSON number or a string) -> the normalized decimal string. */
+export function bandValueToString(value: number | string): string {
+  const text = typeof value === 'number' ? value.toFixed(FOCUS_BAND_MAX_DECIMALS) : value;
+  return normalizeDecimalString(text);
 }

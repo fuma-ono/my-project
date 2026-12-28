@@ -88,7 +88,7 @@ describe.skipIf(!integration)('community: predictions', () => {
     const post = created.json<{ id: string; kind: string; prediction: Record<string, unknown> }>();
     expect(post.kind).toBe('PREDICTION');
     expect(post.prediction).toEqual({ direction: 'UP', window_minutes: 30, status: 'UNVERIFIED' });
-    expect(JSON.stringify(post)).not.toMatch(/price|pips|chart|accuracy/i);
+    expect(JSON.stringify(post).replace('"focus_price_band":null', '')).not.toMatch(/price|pips|chart|accuracy/i);
 
     const row = await ctx.serviceClient.from('post_predictions').select('*').eq('post_id', post.id).single();
     expect(row.error).toBeNull();

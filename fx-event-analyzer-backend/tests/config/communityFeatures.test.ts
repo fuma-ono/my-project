@@ -31,6 +31,7 @@ describe('community feature flag parsing', () => {
         COMMUNITY_WITHDRAWAL_ENTRY_ENABLED: false,
         COMMUNITY_FOLLOW_ENABLED: true,
         COMMUNITY_RECOMMENDED_ENABLED: false,
+        COMMUNITY_COMMENT_LIKES_ENABLED: true,
       }),
     ).toEqual({
       predictions_enabled: true,
@@ -38,6 +39,7 @@ describe('community feature flag parsing', () => {
       withdrawal_entry_enabled: false,
       follow_enabled: true,
       recommended_enabled: false,
+      comment_likes_enabled: true,
     });
   });
 

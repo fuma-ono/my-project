@@ -7,7 +7,7 @@ import { COMMUNITY_ROUTE_CLASSES, routeKey } from '../../src/domain/communityRou
 import * as moderationRepo from '../../src/repositories/communityModerationRepository.js';
 import * as followRepo from '../../src/repositories/communityFollowsRepository.js';
 import * as repo from '../../src/repositories/communityPostsRepository.js';
-import { authorRow, OTHER_AUTHOR_ID, POST_ID, postRow } from '../helpers/communityFixtures.js';
+import { authorRow, commentRow, OTHER_AUTHOR_ID, POST_ID, postRow } from '../helpers/communityFixtures.js';
 
 /**
  * Deny-by-default coverage of the community write paths (first_batch_task_cards.txt "write-path guard coverage"):
@@ -147,6 +147,9 @@ beforeEach(() => {
   m.listBlockedAuthorIds.mockResolvedValue([]);
   m.getViewerPostFlags.mockResolvedValue({ likedPostIds: new Set(), savedPostIds: new Set() });
   m.getPostById.mockResolvedValue(postRow());
+  m.getCommentById.mockResolvedValue(commentRow());
+  m.setCommentLike.mockResolvedValue(true);
+  m.getCommentLikeStats.mockResolvedValue(new Map());
   m.ensureAuthor.mockResolvedValue(authorRow());
   m.setAuthorDisplayName.mockResolvedValue(authorRow());
   m.setAuthorTerms.mockResolvedValue(authorRow());

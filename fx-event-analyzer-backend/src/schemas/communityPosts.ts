@@ -1,13 +1,17 @@
 import { z } from 'zod';
 import {
   charLength,
+  COMMENT_SORTS,
+  COMMUNITY_BIO_MAX_CHARS,
   COMMUNITY_BODY_MAX_CHARS,
   COMMUNITY_COMMENT_MAX_CHARS,
   COMMUNITY_DISPLAY_NAME_MAX_CHARS,
   COMMUNITY_PAGE_DEFAULT_LIMIT,
   COMMUNITY_PAGE_MAX_LIMIT,
   COMMUNITY_TITLE_MAX_CHARS,
+  decodeCommentCursor,
   decodeCursor,
+  focusBandProblem,
   isReservedDisplayName,
 } from '../domain/communityPosts.js';
 import { decodeRecommendedCursor } from '../domain/communityFollows.js';
@@ -65,6 +69,20 @@ export const listPostsQuerySchema = z
 /** PUT / DELETE /community/follows/:author_id (community_authors.id). */
 export const followParamsSchema = z.object({ author_id: uuid }).strict();
 
+/**
+ * 注目価格帯: decimal strings (digits, at most 5 decimals), low < high. The pair-specific sane range is checked by the route
+ * (it needs the post's pair); here only the shape and the order are.
+ */
+const decimalString = z.string().regex(/^\d{1,9}(\.\d{1,5})?$/, 'must be a decimal string with at most 5 decimals');
+export const focusPriceBandSchema = z
+  .object({ low: decimalString, high: decimalString })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (focusBandProblem(value, null) === 'FOCUS_BAND_INVALID') {
+      ctx.addIssue({ code: 'custom', path: ['high'], message: 'high must be greater than low' });
+    }
+  });
+
 /** The prediction part of POST /community/posts (B4): direction + window only. The pair and the event are the post's own. */
 export const predictionInputSchema = z
   .object({
@@ -87,9 +105,13 @@ export const createPostBodySchema = z
     fx_pair_id: uuid.nullish(),
     event_id: uuid.nullish(),
     prediction: predictionInputSchema.optional(),
+    focus_price_band: focusPriceBandSchema.nullish(),
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (value.focus_price_band && !value.fx_pair_id) {
+      ctx.addIssue({ code: 'custom', path: ['fx_pair_id'], message: 'fx_pair_id is required with focus_price_band' });
+    }
     if (value.prediction === undefined) {
       if (value.kind === 'PREDICTION') {
         ctx.addIssue({ code: 'custom', path: ['prediction'], message: 'prediction is required for kind PREDICTION' });
@@ -107,15 +129,19 @@ export const createPostBodySchema = z
     }
   });
 
-/** PATCH /community/posts/:id. Only the title / body can change; kind, pair, event and prediction fields are immutable. */
+/**
+ * PATCH /community/posts/:id. Only the title / body / focus_price_band can change (same edit window); kind, pair, event and
+ * prediction fields are immutable. `focus_price_band: null` removes the band.
+ */
 export const editPostBodySchema = z
   .object({
     title: title.optional(),
     body: body.optional(),
+    focus_price_band: focusPriceBandSchema.nullable().optional(),
   })
   .strict()
-  .refine((value) => value.title !== undefined || value.body !== undefined, {
-    message: 'title or body is required',
+  .refine((value) => value.title !== undefined || value.body !== undefined || value.focus_price_band !== undefined, {
+    message: 'title, body or focus_price_band is required',
   });
 
 /** Cursor + limit only (GET comments, GET /community/me/saves). */
@@ -126,19 +152,42 @@ const pageQuerySchema = z
   })
   .strict();
 
-/** GET /community/posts/:id/comments (oldest first). */
-export const listCommentsQuerySchema = pageQuerySchema;
+/**
+ * GET /community/posts/:id/comments: top-level comments. Without `sort` oldest first (the original list); sort=latest newest
+ * first; sort=popular like_count desc, then newest. The cursor belongs to its sort (a mix is a 422).
+ */
+export const listCommentsQuerySchema = z
+  .object({
+    sort: z.enum(COMMENT_SORTS).optional(),
+    cursor: z.string().min(1).optional(),
+    limit: limitParam(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.cursor === undefined) return;
+    if (decodeCommentCursor(value.cursor, value.sort ?? 'oldest') === null) {
+      ctx.addIssue({ code: 'custom', path: ['cursor'], message: 'invalid cursor' });
+    }
+  });
+
+/** GET /community/comments/:id/replies (oldest first). */
+export const listRepliesQuerySchema = pageQuerySchema;
 
 /** GET /community/me/saves (most recently saved first). */
 export const listSavesQuerySchema = pageQuerySchema;
 
-/** POST /community/posts/:id/comments. One level only: no parent_id (replies), no likes on comments in phase 1. */
-export const createCommentBodySchema = z.object({ body: communityText(COMMUNITY_COMMENT_MAX_CHARS) }).strict();
+/** POST /community/posts/:id/comments. `parent_comment_id` makes it a reply (one level: the parent is a top-level comment of the same post). */
+export const createCommentBodySchema = z
+  .object({ body: communityText(COMMUNITY_COMMENT_MAX_CHARS), parent_comment_id: uuid.nullish() })
+  .strict();
 
 /** POST /community/terms/accept. */
 export const acceptTermsBodySchema = z.object({ version: z.number().int().min(1) }).strict();
 
-/** PUT /community/me. Only the display name is editable in phase 1 (handle / bio are not exposed). */
+/**
+ * PUT /community/me. display_name and / or bio (at least one). bio: at most 80 characters; an empty string or null clears it.
+ * The route sends both through the same content filter as the display name.
+ */
 export const putMeBodySchema = z
   .object({
     display_name: z
@@ -148,9 +197,21 @@ export const putMeBodySchema = z
       .refine((value) => charLength(value) <= COMMUNITY_DISPLAY_NAME_MAX_CHARS, {
         message: `must be at most ${COMMUNITY_DISPLAY_NAME_MAX_CHARS} characters`,
       })
-      .refine((value) => !isReservedDisplayName(value), { message: 'this display name is not available' }),
+      .refine((value) => !isReservedDisplayName(value), { message: 'this display name is not available' })
+      .optional(),
+    bio: z
+      .string()
+      .trim()
+      .refine((value) => charLength(value) <= COMMUNITY_BIO_MAX_CHARS, {
+        message: `must be at most ${COMMUNITY_BIO_MAX_CHARS} characters`,
+      })
+      .nullable()
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine((value) => value.display_name !== undefined || value.bio !== undefined, {
+    message: 'display_name or bio is required',
+  });
 
 export type CreatePostBody = z.infer<typeof createPostBodySchema>;
 export type EditPostBody = z.infer<typeof editPostBodySchema>;

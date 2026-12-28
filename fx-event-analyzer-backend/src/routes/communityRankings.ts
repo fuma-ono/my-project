@@ -46,6 +46,7 @@ import {
   type MyPredictionRow,
 } from '../repositories/communityRankingsRepository.js';
 import {
+  getAuthorBios,
   getAuthorById,
   getAuthorByUserId,
   getPostById,
@@ -68,8 +69,11 @@ function resultView(status: PredictionResultStatus) {
   return status === 'UNAVAILABLE' ? UNAVAILABLE_RESULT : { status, message: null };
 }
 
-function authorView(a: { id: string; handle: string | null; display_name: string }) {
-  return { id: a.id, handle: a.handle, display_name: a.display_name };
+function authorView(
+  a: { id: string; handle: string | null; display_name: string; bio?: string | null },
+  bios?: ReadonlyMap<string, string>,
+) {
+  return { id: a.id, handle: a.handle, display_name: a.display_name, bio: bios?.get(a.id) ?? a.bio ?? null };
 }
 
 /**
@@ -102,6 +106,12 @@ export function registerCommunityRankingRoutes(app: FastifyInstance): void {
     const viewer = await getAuthorByUserId(app.supabase, userId);
     const blocked = new Set(await listBlockedAuthorIds(app.supabase, userId));
     const mine = (id: string) => viewer !== null && viewer.id === id;
+    // The ranking SQL functions do not return the bio: read it for the listed authors in one query.
+    const biosFor = async (entries: readonly { id: string }[]) =>
+      (await getAuthorBios(
+        app.supabase,
+        entries.map((e) => e.id),
+      )) ?? new Map<string, string>();
     const done = (items: Record<string, unknown>[], extra: Record<string, unknown> = {}) => ({
       type: query.type,
       status: (items.length === 0 ? 'EMPTY' : 'READY') as RankingStatus,
@@ -119,10 +129,11 @@ export function registerCommunityRankingRoutes(app: FastifyInstance): void {
         );
         const followers = await createFollowerCountSource(app.supabase).countsFor(candidates.map((c) => c.id));
         const entries = buildPopularityRanking(candidates, followers.counts, query.limit);
+        const bios = await biosFor(entries);
         return done(
           entries.map((e) => ({
             rank: e.rank,
-            author: authorView(e),
+            author: authorView(e, bios),
             is_me: mine(e.id),
             metrics: {
               score: e.score,
@@ -140,10 +151,11 @@ export function registerCommunityRankingRoutes(app: FastifyInstance): void {
           (r) => !blocked.has(r.id),
         );
         const entries = buildStreakRanking(rows, weekStartJst(now), query.limit);
+        const bios = await biosFor(entries);
         return done(
           entries.map((e) => ({
             rank: e.rank,
-            author: authorView(e),
+            author: authorView(e, bios),
             is_me: mine(e.id),
             metrics: {
               current_streak: e.current_streak,
@@ -157,10 +169,11 @@ export function registerCommunityRankingRoutes(app: FastifyInstance): void {
         (r) => !blocked.has(r.id),
       );
       const entries = buildAccuracyRanking(rows, query.limit);
+      const bios = await biosFor(entries);
       return done(
         entries.map((e) => ({
           rank: e.rank,
-          author: authorView(e),
+          author: authorView(e, bios),
           is_me: mine(e.id),
           metrics: { hit_rate: e.hit_rate, graded: e.graded, hits: e.hits, misses: e.misses, draws: e.draws },
         })),

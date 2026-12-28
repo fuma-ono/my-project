@@ -1,7 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { checkCommunityContent, requireCommunityWriter } from '../authorization/community.js';
 import {
+  focusBandProblem,
   generateDisplayName,
+  normalizeDecimalString,
   pageOf,
   decodeCursor,
   toCommunityPostItem,
@@ -18,15 +20,18 @@ import { registerCommunityReactionRoutes } from './communityReactions.js';
 import {
   ensureAuthor,
   eventExists,
+  editFocusBand,
   editPost,
   fxPairExists,
   getAuthorByUserId,
+  getFxPairSymbol,
   getLatestTermsVersion,
   getPostById,
   getPredictionEventFacts,
   insertPost,
   listBlockedAuthorIds,
   listPosts,
+  setAuthorBio,
   setAuthorDisplayName,
   setAuthorTerms,
   softDeletePost,
@@ -46,11 +51,21 @@ function toMeResponse(author: CommunityAuthorRow, latestTermsVersion: number | n
     id: author.id,
     handle: author.handle,
     display_name: author.display_name,
+    bio: author.bio ?? null,
     status: author.status,
     terms_version: author.terms_version,
     terms_accepted_at: author.terms_accepted_at === null ? null : toIso(author.terms_accepted_at),
     latest_terms_version: latestTermsVersion,
   };
+}
+
+/** The band as it is stored (trailing zeros stripped), or a 422 FOCUS_BAND_INVALID / FOCUS_BAND_OUT_OF_RANGE. */
+function validatedFocusBand(band: { low: string; high: string }, symbol: string | null) {
+  const problem = focusBandProblem(band, symbol);
+  if (problem !== null) {
+    throw new ApiError('VALIDATION_ERROR', 'focus_price_band is not acceptable for this pair.', { reason: problem });
+  }
+  return { low: normalizeDecimalString(band.low), high: normalizeDecimalString(band.high) };
 }
 
 /**
@@ -77,17 +92,20 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
   app.put('/community/me', async (request) => {
     const userId = request.user!.id;
     const body = putMeBodySchema.parse(request.body);
-    // The display name goes through the content filter (B5): never published as a held name, so a hit is a 422.
+    // An empty bio clears it.
+    const bio = body.bio === undefined ? undefined : body.bio === null || body.bio === '' ? null : body.bio;
+    // The display name and the bio go through the content filter (B5): never published as a held text, so a hit is a 422.
     await checkCommunityContent({
       operation: 'profile.display_name',
       userId,
       author: await getAuthorByUserId(app.supabase, userId),
       supabase: app.supabase,
-      texts: [body.display_name],
+      texts: [body.display_name, bio].filter((text): text is string => typeof text === 'string'),
       requestId: request.id,
     });
-    await ensureAuthor(app.supabase, userId, generateDisplayName());
-    const author = await setAuthorDisplayName(app.supabase, userId, body.display_name);
+    let author = await ensureAuthor(app.supabase, userId, generateDisplayName());
+    if (body.display_name !== undefined) author = await setAuthorDisplayName(app.supabase, userId, body.display_name);
+    if (bio !== undefined) author = await setAuthorBio(app.supabase, userId, bio);
     return toMeResponse(author, await getLatestTermsVersion(app.supabase));
   });
 
@@ -186,6 +204,9 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
     if (body.event_id && !(await eventExists(app.supabase, body.event_id))) {
       throw new ApiError('VALIDATION_ERROR', 'Unknown event_id.', { reason: 'EVENT_NOT_FOUND' });
     }
+    const focusPriceBand = body.focus_price_band
+      ? validatedFocusBand(body.focus_price_band, await getFxPairSymbol(app.supabase, body.fx_pair_id!))
+      : null;
     if (body.prediction !== undefined) {
       if (!app.env.COMMUNITY_PREDICTIONS_ENABLED) {
         throw new ApiError('VALIDATION_ERROR', 'Predictions are not available right now.', {
@@ -210,6 +231,7 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
       eventId: body.event_id ?? null,
       ...(body.prediction === undefined ? {} : { prediction: body.prediction }),
       status: decision.status,
+      ...(focusPriceBand === null ? {} : { focusPriceBand }),
     });
     await decision.afterInsert({ type: 'post', id: postId });
     const row = await getPostById(app.supabase, postId);
@@ -244,7 +266,25 @@ export function registerCommunityPostRoutes(app: FastifyInstance): void {
       texts: [body.title, body.body].filter((text): text is string => text !== undefined),
       requestId: request.id,
     });
-    await editPost(app.supabase, id, author.id, body);
+    if (body.focus_price_band !== undefined) {
+      // A band needs the post's pair (for the sane range). Someone else's post / a missing post is a 404 from the SQL checks.
+      const current = await getPostById(app.supabase, id);
+      if (current === null || current.author_id !== author.id) throw ApiError.notFound('Post not found.');
+      if (body.focus_price_band !== null) {
+        if (current.fx_pair === null) {
+          throw new ApiError('VALIDATION_ERROR', 'focus_price_band needs a post with a currency pair.', {
+            reason: 'FOCUS_BAND_REQUIRES_PAIR',
+          });
+        }
+        body.focus_price_band = validatedFocusBand(body.focus_price_band, current.fx_pair.symbol);
+      }
+    }
+    if (body.title !== undefined || body.body !== undefined) {
+      await editPost(app.supabase, id, author.id, body);
+    }
+    if (body.focus_price_band !== undefined) {
+      await editFocusBand(app.supabase, id, author.id, body.focus_price_band);
+    }
     const row = await getPostById(app.supabase, id);
     if (row === null) throw ApiError.notFound('Post not found.');
     const item = await postItemFor(row, userId, author.id);

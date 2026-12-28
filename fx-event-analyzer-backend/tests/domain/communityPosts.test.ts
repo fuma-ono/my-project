@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bandValueToString,
   charLength,
   contentStateFor,
+  decodeCommentCursor,
   decodeCursor,
+  encodeCommentCursor,
   encodeCursor,
+  focusBandProblem,
   generateDisplayName,
   isReservedDisplayName,
+  normalizeDecimalString,
   pageOf,
   toCommunityCommentItem,
   toCommunityPostItem,
@@ -16,6 +21,7 @@ import {
   commentRow,
   COMMUNITY_AUTHOR_ID,
   FORBIDDEN_PRICE_KEY_PATTERN,
+  OTHER_AUTHOR_ID,
   postRow,
 } from '../helpers/communityFixtures.js';
 
@@ -140,7 +146,9 @@ describe('toCommunityCommentItem', () => {
       is_mine: false,
       created_at: '2026-12-02T02:00:00Z',
     });
-    for (const key of allKeys(item)) expect(key).not.toMatch(/parent|repl|like/i);
+    // Without extras there is no reply count and no like key; a top-level comment has parent_comment_id null.
+    expect(item).toMatchObject({ parent_comment_id: null });
+    for (const key of allKeys(item)) expect(key).not.toMatch(/repl|like/i);
     expect(toCommunityCommentItem(commentRow({ status: 'hidden' }), null)).toEqual({
       id: commentRow().id,
       state: 'MODERATED',
@@ -157,5 +165,114 @@ describe('toCommunityCommentItem', () => {
       state: 'HELD',
       is_mine: true,
     });
+  });
+});
+
+describe('comment cursors (a cursor belongs to its sort)', () => {
+  const base = { createdAt: '2026-12-02T01:02:03.123456+00:00', id: 'cccccccc-0000-4000-8000-000000000001' };
+
+  it('round-trips per sort and keeps the oldest cursor identical to the original list cursor', () => {
+    expect(encodeCommentCursor('oldest', base)).toBe(encodeCursor(base));
+    expect(decodeCommentCursor(encodeCommentCursor('oldest', base), 'oldest')).toEqual(base);
+    expect(decodeCommentCursor(encodeCommentCursor('latest', base), 'latest')).toEqual(base);
+    expect(decodeCommentCursor(encodeCommentCursor('popular', { ...base, likes: 7 }), 'popular')).toEqual({
+      ...base,
+      likes: 7,
+    });
+  });
+
+  it('rejects a cursor used with another sort, and malformed popular cursors', () => {
+    const oldest = encodeCommentCursor('oldest', base);
+    const latest = encodeCommentCursor('latest', base);
+    const popular = encodeCommentCursor('popular', { ...base, likes: 1 });
+    for (const [cursor, order] of [
+      [oldest, 'latest'],
+      [oldest, 'popular'],
+      [latest, 'oldest'],
+      [latest, 'popular'],
+      [popular, 'oldest'],
+      [popular, 'latest'],
+    ] as const) {
+      expect(decodeCommentCursor(cursor, order)).toBeNull();
+    }
+    expect(decodeCommentCursor('not-a-cursor', 'latest')).toBeNull();
+    const negative = Buffer.from(JSON.stringify({ c: base.createdAt, i: base.id, s: 'popular', l: -1 })).toString(
+      'base64url',
+    );
+    expect(decodeCommentCursor(negative, 'popular')).toBeNull();
+    const noLikes = Buffer.from(JSON.stringify({ c: base.createdAt, i: base.id, s: 'popular' })).toString('base64url');
+    expect(decodeCommentCursor(noLikes, 'popular')).toBeNull();
+  });
+});
+
+describe('toCommunityCommentItem extras (replies, likes)', () => {
+  it('adds parent_comment_id, reply_count and the like fields only when given', () => {
+    expect(
+      toCommunityCommentItem(commentRow(), null, {
+        parentCommentId: null,
+        replyCount: 2,
+        like: { like_count: 3, liked_by_me: true },
+      }),
+    ).toMatchObject({ parent_comment_id: null, reply_count: 2, like_count: 3, liked_by_me: true });
+    const reply = toCommunityCommentItem(commentRow(), null, { parentCommentId: 'p1' });
+    expect(reply).toMatchObject({ parent_comment_id: 'p1' });
+    expect(Object.keys(reply!)).not.toContain('reply_count');
+    expect(Object.keys(reply!)).not.toContain('like_count');
+  });
+
+  it('frames stay minimal: parent only for a reply, reply_count only above 0, never a like field', () => {
+    const frame = (extras: object) => toCommunityCommentItem(commentRow({ status: 'hidden' }), null, extras);
+    expect(frame({ replyCount: 0, like: { like_count: 1, liked_by_me: false } })).toEqual({
+      id: commentRow().id,
+      state: 'MODERATED',
+      created_at: '2026-12-02T02:00:00Z',
+    });
+    expect(frame({ replyCount: 2 })).toMatchObject({ reply_count: 2 });
+    expect(frame({ parentCommentId: 'p1' })).toMatchObject({ parent_comment_id: 'p1' });
+  });
+
+  it('the author carries the bio (null when unset)', () => {
+    const withBio = toCommunityCommentItem(
+      commentRow({ author: { id: OTHER_AUTHOR_ID, handle: null, display_name: 'x', bio: '自己紹介' } }),
+      null,
+    );
+    expect(withBio).toMatchObject({ author: { bio: '自己紹介' } });
+    expect(toCommunityCommentItem(commentRow(), null)).toMatchObject({ author: { bio: null } });
+  });
+});
+
+describe('focus price band helpers', () => {
+  it.each([
+    ['150.500', '150.5'],
+    ['150.0', '150'],
+    ['150', '150'],
+    ['0150.10', '150.1'],
+    ['0.5000', '0.5'],
+    ['0.0001', '0.0001'],
+  ])('normalizeDecimalString(%s) = %s', (input, expected) => {
+    expect(normalizeDecimalString(input)).toBe(expected);
+  });
+
+  it.each([
+    [0.5, '0.5'],
+    ['150.25000', '150.25'],
+    [150, '150'],
+    [1.0855, '1.0855'],
+  ])('bandValueToString(%s) = %s', (input, expected) => {
+    expect(bandValueToString(input)).toBe(expected);
+  });
+
+  it('focusBandProblem: order, shape and the per-pair range', () => {
+    expect(focusBandProblem({ low: '150', high: '151' }, 'USDJPY')).toBeNull();
+    expect(focusBandProblem({ low: '1.0850', high: '1.0900' }, 'EURUSD')).toBeNull();
+    expect(focusBandProblem({ low: '2300.5', high: '2350' }, 'XAUUSD')).toBeNull();
+    expect(focusBandProblem({ low: '151', high: '150' }, 'USDJPY')).toBe('FOCUS_BAND_INVALID');
+    expect(focusBandProblem({ low: '150', high: '150' }, 'USDJPY')).toBe('FOCUS_BAND_INVALID');
+    expect(focusBandProblem({ low: '150.123456', high: '151' }, 'USDJPY')).toBe('FOCUS_BAND_INVALID');
+    expect(focusBandProblem({ low: '1', high: '1e3' }, 'USDJPY')).toBe('FOCUS_BAND_INVALID');
+    expect(focusBandProblem({ low: '0.5', high: '1.5' }, 'USDJPY')).toBe('FOCUS_BAND_OUT_OF_RANGE');
+    expect(focusBandProblem({ low: '999', high: '1000.00001' }, 'USDJPY')).toBe('FOCUS_BAND_OUT_OF_RANGE');
+    expect(focusBandProblem({ low: '0', high: '0.0001' }, 'EURUSD')).toBe('FOCUS_BAND_OUT_OF_RANGE');
+    expect(focusBandProblem({ low: '90000', high: '100001' }, 'EURUSD')).toBe('FOCUS_BAND_OUT_OF_RANGE');
   });
 });
