@@ -93,8 +93,8 @@ final class ParityTests: XCTestCase {
     // MARK: - 読み込み
 
     static let styles = ["vlog", "sns", "cinema"]
-    /// 最初の測定(移植の直す前)だけ表を出して通す。直した後は true(違いはすべてテストの失敗)
-    static let strict = false
+    /// 違いはすべてテストの失敗にする(最初の測定 16f323a だけ false で表を出して通した)
+    static let strict = true
     /// Python の planner.plan の dup_sim(CLIP)。フィクスチャの埋め込みは CLIP を縮めたもの
     static let pythonDupSim = 0.93
     /// Python の render.SUB_MIN_CONF・SUB_MIN_WORD(フィクスチャの文字起こしは Python のもの)

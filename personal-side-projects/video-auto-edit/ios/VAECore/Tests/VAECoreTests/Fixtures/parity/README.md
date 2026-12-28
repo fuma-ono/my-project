@@ -19,5 +19,9 @@ python tools/parity_fixtures.py export  --cache <同じ> --out <ここ>
 
 REAL-4(Owner の撮影素材)は入れていない(`eval/sets.json` の権利: Git・公開・再配布禁止。公開のリポジトリなので、解析の数値も置かない)。
 
+字幕は、端末と同じ文節の分け方(BudouX の代わりの文字の種類の切り替わり。`parity_fixtures.DevicePhraser` = `SubtitleLayout.phrases`)と
+決まった幅の測り方(`SubtitleLayout.approxMeasure`)で Python が作ったもの(`subtitles`)と比べる。BudouX を使う Python 版そのものの字幕は
+`subtitles_budoux` に参考で入れ、行の分け方の違いの数だけを表に出す。
+
 特徴量を小さくするため、CLIP の埋め込み(512 次元)は素材の組ごとの主成分 24 次元に縮め、数値は小数 4 桁に丸めた。
 Python の判断も、縮めて丸めた後の特徴量から計算しているので、比べる両側の入力は同じ。
