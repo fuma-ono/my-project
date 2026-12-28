@@ -18,7 +18,7 @@
 | スクリーンショット(iPhone 6.9 インチ・iPad 13 インチ) | 6 件(iPhone 5・iPad 1)成功 | 同上。画像は `claude/video-autoedit-ios-screens`、共有フォルダ `vae-eval/screens-v4/` |
 | エンジン `make test` | 370 件 成功 | PR #21 4f36c92、run 51879891661 |
 | TestFlight の送信 | **一度も動かしていない**(秘密情報が無い) | — |
-| 実機での確認 | **未実施** | `IOS_APP.md` のチェックリスト 27 項目 |
+| 実機での確認 | **未実施** | `IOS_APP.md` のチェックリスト 35 項目 |
 | 音を耳で聴く | **未実施**(数値の確認だけ: -16 LUFS・ピーク -3 dBFS 以下) | — |
 
 ## 実行環境の注意

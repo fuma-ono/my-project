@@ -21,11 +21,11 @@
 | TestFlight への送信 | ワークフローは準備済み。秘密情報が無いので一度も動かしていない | `.github/workflows/video-auto-edit-ios-testflight.yml`、`IOS_APP.md`「マイルストーン4 1.」 |
 | 公開の準備(文書) | 掲載情報・審査の確認表・プライバシー(「データの収集なし」)・規約・サポートとプライバシーポリシーのページ(未公開) | PR #22 `claude/video-autoedit-release-prep`(head 98e4b56)の `release/` |
 | 名前の確認 | 無料の簡易な確認(J-PlatPat・USPTO・WIPO・App Store)で同名なし。法的な判断ではない | PR #22 の `release/NAME_SEARCH_2026-12-20.md` |
-| 実機での確認 | **未実施**(Apple Developer の登録待ち) | `IOS_APP.md`「実機でしか確かめられないこと」27 項目 |
+| 実機での確認 | **未実施**(Apple Developer の登録待ち) | `IOS_APP.md`「実機でしか確かめられないこと」35 項目 |
 
 ## 2. 残っていること(重要な順)
 1. **Owner: Apple Developer Program の登録(年 99 米ドル)ほか**(下の 4 章 ①)。これが無いと実機で動かせない
-2. **TestFlight で実機の確認**(`IOS_APP.md` のチェックリスト 27 項目)。実機でしか分からないもの: 端末内の日本語音声認識の字幕、Vision の特徴量での重複の除外、HDR・Dolby Vision の色、30 本・1 分以上での速さ・メモリ・熱、裏に回ったとき・電話の中断、音(耳では誰も聴いていない)、iCloud にしか無い動画、VoiceOver、写真への保存
+2. **TestFlight で実機の確認**(`IOS_APP.md` のチェックリスト 35 項目)。実機でしか分からないもの: 端末内の日本語音声認識の字幕、Vision の特徴量での重複の除外、HDR・Dolby Vision の色、30 本・1 分以上での速さ・メモリ・熱、裏に回ったとき・電話の中断、音(耳では誰も聴いていない)、iCloud にしか無い動画、VoiceOver、写真への保存
 3. 実機の結果での直し(特にチェックリストの 4・7・12・13・14)
 4. **公開の前の Owner の作業**(4 章 ②)
 5. 提出用のスクリーンショットを新しいビルドで撮り直す(`release/APP_STORE_LISTING.md` 9 章)、プライバシーポリシーの URL を `AppInfo.privacyPolicyURL` に入れる(今は nil で行を出さない)
