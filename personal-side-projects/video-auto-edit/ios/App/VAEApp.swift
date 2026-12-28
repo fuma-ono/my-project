@@ -2,6 +2,11 @@ import SwiftUI
 
 @main
 struct VAEApp: App {
+    init() {
+        PlaybackAudio.configure()                                      // 消音のスイッチを入れていても、できあがりの動画の音を出す
+        EditorModel.clearLeftovers()                                   // 前の起動で残った写し・作業フォルダを消す
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

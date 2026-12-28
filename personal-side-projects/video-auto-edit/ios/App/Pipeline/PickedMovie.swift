@@ -21,13 +21,21 @@ struct PickedMovie: Transferable {
         }
     }
 
-    /// 受け取ったファイルを一時フォルダに写す(受け取ったファイルは、この呼び出しの後に消されるため)
-    static func copyIn(_ file: URL) throws -> PickedMovie {
+    /// 受け取ったファイルを一時フォルダに写す(受け取ったファイルは、この呼び出しの後に消されるため)。
+    /// 写す分の空きが無ければ、写し始める前に VAEError.diskFull を投げる(途中まで写した大きなファイルを残さない)
+    static func copyIn(_ file: URL, space: DiskSpace = .shared) throws -> PickedMovie {
+        let size = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        guard space.hasRoom(for: size + DiskSpace.importMargin) else { throw VAEError.diskFull }
         let dir = copiesDir
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let ext = file.pathExtension.isEmpty ? "mov" : file.pathExtension
         let dst = dir.appendingPathComponent("\(UUID().uuidString).\(ext)")
-        try FileManager.default.copyItem(at: file, to: dst)
+        do {
+            try FileManager.default.copyItem(at: file, to: dst)
+        } catch {
+            try? FileManager.default.removeItem(at: dst)                 // 途中まで写したものを残さない(空き容量の不足など)
+            throw error
+        }
         return PickedMovie(url: dst)
     }
 
@@ -35,6 +43,18 @@ struct PickedMovie: Transferable {
     static func clearCopies() {
         try? FileManager.default.removeItem(at: copiesDir)
     }
+}
+
+/// 写真への保存の口(テストでは、保存の途中の状態を作るために差し替える)
+protocol PhotoLibrarySaving: Sendable {
+    func authorize() async throws -> PHAuthorizationStatus
+    func add(videoAt url: URL) async throws
+}
+
+/// 本物の写真ライブラリ
+struct SystemPhotoLibrary: PhotoLibrarySaving {
+    func authorize() async throws -> PHAuthorizationStatus { try await PhotoSaver.authorize() }
+    func add(videoAt url: URL) async throws { try await PhotoSaver.add(videoAt: url) }
 }
 
 /// 写真への保存(追加のみの許可)

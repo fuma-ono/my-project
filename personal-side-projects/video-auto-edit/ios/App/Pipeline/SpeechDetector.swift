@@ -45,10 +45,17 @@ final class SpeechDetector {
 
     /// 音声認識が使えない理由。使えるなら nil
     static func unavailableReason() -> String? {
-        if !onDeviceAvailable { return "この端末では日本語の音声認識（端末内）が使えないため、字幕は付けていません" }
-        switch SFSpeechRecognizer.authorizationStatus() {
+        reason(onDevice: onDeviceAvailable, status: SFSpeechRecognizer.authorizationStatus())
+    }
+
+    /// 音声認識が使えない理由(端末内の認識が使えるか・許可の状態から)。使えるなら nil。
+    /// 「制限」(スクリーンタイム・管理された端末)は設定アプリの許可では変えられないので、許可を勧めない
+    static func reason(onDevice: Bool, status: SFSpeechRecognizerAuthorizationStatus) -> String? {
+        if !onDevice { return "この端末では日本語の音声認識（端末内）が使えないため、字幕は付けていません" }
+        switch status {
         case .authorized: return nil
         case .notDetermined: return "音声認識が許可されていないため、字幕は付けていません"
+        case .restricted: return "この端末では音声認識が制限されているため、字幕は付けていません"
         default: return "音声認識が許可されていないため、字幕は付けていません（設定アプリで許可できます）"
         }
     }
@@ -82,8 +89,10 @@ final class SpeechDetector {
             } else {
                 let recTok = perf.begin("analyze.speech.recognize")
                 do {
-                    out.words = try await Self.transcribe(url: audioURL, timeout: max(60, duration * 3))
+                    let r = try await Self.transcribeInChunks(url: audioURL, duration: duration, voiced: voiced, workDir: workDir)
+                    out.words = r.words
                     out.recognized = true
+                    if r.failedChunks > 0 { out.note = Self.partialFailureNote }
                 } catch {
                     out.note = "音声認識に失敗したため、字幕は付けていません"
                 }
@@ -141,13 +150,114 @@ final class SpeechDetector {
         }
     }
 
+    // MARK: - 長い音声を分けて認識する
+
+    /// 端末内の音声認識に 1 度に渡す長さの上限(秒)。長い音声は会話の切れ目で分けて、順に認識する。
+    /// (1 度に長い音声を渡すと、途中で止まる・失敗すると全体の字幕が無くなる・時間切れまでの待ちが長い。実機で確かめる)
+    static let chunkMax = 55.0
+    /// 上限の前のこの秒数の中で、会話の切れ目を探す(無ければ上限で切る)
+    static let chunkSearch = 20.0
+    static let partialFailureNote = "音声認識に失敗した部分があり、その部分には字幕を付けていません"
+
+    /// 音声を認識する区間(秒)に分ける。会話らしい区間(voiced)の外で切る。外が無ければ上限で切る
+    static func chunks(duration: Double, voiced: [[Double]], maxLen: Double = chunkMax,
+                       search: Double = chunkSearch) -> [(start: Double, end: Double)] {
+        guard duration.isFinite, duration > 0 else { return [] }
+        let len = max(1, maxLen)
+        let back = min(max(0, search), len * 0.8)
+        func inside(_ t: Double) -> [Double]? { voiced.first { $0.count >= 2 && $0[0] < t && t < $0[1] } }
+        var out: [(start: Double, end: Double)] = []
+        var start = 0.0
+        while duration - start > len {
+            let limit = start + len
+            let earliest = limit - back
+            var cut = limit
+            var t = limit
+            // limit が会話の中なら、その会話の始まりまで戻る(重なる会話はたどる)。探す範囲の外に出たら上限で切る
+            while let span = inside(t) {
+                t = span[0]
+                if t <= earliest { break }
+            }
+            if t > earliest && inside(t) == nil { cut = t }
+            out.append((start, cut))
+            start = cut
+        }
+        out.append((start, duration))
+        return out
+    }
+
+    /// 音声ファイルの一部(秒)を別のファイルに写す(同じ形式)
+    static func extract(from url: URL, start: Double, end: Double, to dst: URL) throws {
+        try? FileManager.default.removeItem(at: dst)
+        let src = try AVAudioFile(forReading: url)
+        let format = src.processingFormat
+        let sr = format.sampleRate
+        let a = max(0, min(src.length, AVAudioFramePosition((start * sr).rounded())))
+        let b = max(a, min(src.length, AVAudioFramePosition((end * sr).rounded())))
+        src.framePosition = a
+        let out = try AVAudioFile(forWriting: dst, settings: src.fileFormat.settings, commonFormat: format.commonFormat,
+                                  interleaved: format.isInterleaved)
+        let cap: AVAudioFrameCount = 32768
+        guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: cap) else { throw VAEError.renderFailed("音声の準備に失敗") }
+        var left = b - a
+        while left > 0 {
+            try src.read(into: buf, frameCount: AVAudioFrameCount(min(AVAudioFramePosition(cap), left)))
+            if buf.frameLength == 0 { break }
+            try out.write(from: buf)
+            left -= AVAudioFramePosition(buf.frameLength)
+        }
+    }
+
+    /// 認識した区間の語の時刻を、元の音声の中の時刻にする
+    static func offset(_ words: [TranscriptWord], by start: Double) -> [TranscriptWord] {
+        words.map { w in
+            var x = w
+            x.s += start
+            x.e += start
+            return x
+        }
+    }
+
+    /// 長い音声を区間に分けて認識する。1 つの区間が失敗しても、ほかの区間の字幕は残す(すべて失敗したら投げる)。
+    /// 短い音声(1 区間)は、前と同じく 1 度に認識する
+    static func transcribeInChunks(url: URL, duration: Double, voiced: [[Double]],
+                                   workDir: URL) async throws -> (words: [TranscriptWord], failedChunks: Int) {
+        let parts = chunks(duration: duration, voiced: voiced)
+        if parts.count <= 1 {
+            let w = try await transcribe(url: url, timeout: max(60, duration * 3))
+            return (w, 0)
+        }
+        var words: [TranscriptWord] = []
+        var failed = 0
+        var lastError: Error?
+        for (k, p) in parts.enumerated() {
+            try Task.checkCancellation()
+            let part = workDir.appendingPathComponent("speech-part-\(UUID().uuidString)-\(k).caf")
+            defer { try? FileManager.default.removeItem(at: part) }
+            do {
+                try extract(from: url, start: p.start, end: p.end, to: part)
+                let w = try await transcribe(url: part, timeout: max(60, (p.end - p.start) * 3))
+                words += offset(w, by: p.start)
+            } catch {
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                failed += 1
+                lastError = error
+            }
+        }
+        if failed == parts.count, let lastError { throw lastError }
+        return (words, failed)
+    }
+
     // MARK: - 音声認識(端末内だけ)
 
-    /// 1 回だけ結果を返すための印と、止めるための認識の処理(別々のキューから触る)
+    /// 1 回だけ結果を返すための印と、止めるための認識の処理(別々のキューから触る)。
+    /// 止めたのが認識の処理を渡す前でも、渡したときに止める(前は、その間に止めると、時間切れまで待ち続けた)
     final class Pending: @unchecked Sendable {
         private let lock = NSLock()
         private var done = false
-        private var task: SFSpeechRecognitionTask?
+        private var cancelled = false
+        private var task: SpeechRecognitionCancelling?
+        private var continuation: CheckedContinuation<[TranscriptWord], Error>?
         func claim() -> Bool {
             lock.lock()
             defer { lock.unlock() }
@@ -155,16 +265,32 @@ final class SpeechDetector {
             done = true
             return true
         }
-        func set(_ t: SFSpeechRecognitionTask) {
+        var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+        /// 結果を返す先(止めたときに、認識の知らせを待たずに返す)
+        func attach(_ c: CheckedContinuation<[TranscriptWord], Error>) {
             lock.lock()
+            continuation = c
+            lock.unlock()
+        }
+        func set(_ t: SpeechRecognitionCancelling) {
+            lock.lock()
+            if cancelled {
+                lock.unlock()
+                t.cancel()
+                return
+            }
             task = t
             lock.unlock()
         }
         func cancel() {
             lock.lock()
+            cancelled = true
             let t = task
+            let c = continuation
             lock.unlock()
             t?.cancel()
+            // 止めた後に認識の知らせが来ないことがあっても、時間切れまで待たせない
+            if let c, claim() { c.resume(throwing: CancellationError()) }
         }
     }
 
@@ -181,6 +307,7 @@ final class SpeechDetector {
         let pending = Pending()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<[TranscriptWord], Error>) in
+                pending.attach(c)
                 let t = recognizer.recognitionTask(with: req) { result, error in
                     if let result, result.isFinal {
                         if pending.claim() { c.resume(returning: SpeechDetector.words(from: result.bestTranscription)) }
@@ -197,6 +324,10 @@ final class SpeechDetector {
                     }
                 }
                 pending.set(t)
+                if pending.isCancelled, pending.claim() {
+                    // 認識を始める前・始めた直後に止めた: 認識の知らせを待たずに、すぐ返す
+                    c.resume(throwing: CancellationError())
+                }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
                     if pending.claim() {
                         pending.cancel()
@@ -208,6 +339,16 @@ final class SpeechDetector {
             pending.cancel()
         }
     }
+}
+
+/// 認識の処理を止める口(テストでは代わりのものを渡す)
+protocol SpeechRecognitionCancelling: AnyObject {
+    func cancel()
+}
+
+extension SFSpeechRecognitionTask: SpeechRecognitionCancelling {}
+
+extension SpeechDetector {
 
     /// 認識結果の区切り(segments)を語にする。句読点は書式つきの文字列(formattedString)の、区切りの間にあるものを語の後ろに付ける
     static func words(from t: SFTranscription) -> [TranscriptWord] {

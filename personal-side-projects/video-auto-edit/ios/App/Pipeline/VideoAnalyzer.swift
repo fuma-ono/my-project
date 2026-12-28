@@ -143,6 +143,7 @@ final class VideoAnalyzer {
         var prevGray: GrayImage?
         var lastAppeal = 0.0, lastText = -1.0
         var lastFeature: [Double]?
+        var decoded = 0                                                 // 取り出せたコマの数
         let semantics = useSemantics
         let flags = self.flags
         let overlap = overlapDecode
@@ -176,17 +177,24 @@ final class VideoAnalyzer {
             for (i, cg0) in batch {
                 try Task.checkCancellation()
                 guard let cg = cg0, let px = MediaIO.rgba(cg) else {
-                    if i == 0 { throw VAEError.unreadableVideo(name) }
                     // 読めないコマ(動画の終わりの端など)は、前のコマと同じとして扱う
-                    if var last = frames.last, let e = emb.last {
+                    if decoded > 0, var last = frames.last, let e = emb.last {
                         last.t = Double(i) / fps
                         last.motion = 0
                         frames.append(last)
                         emb.append(e)
                         if let f = feats.last { feats.append(f) }
+                    } else {
+                        // 最初のコマが取り出せない(映像が少し遅れて始まる動画など): 前は動画ごと「読み取れません」にしていた。
+                        // 黒いコマとして扱う(書き出しでも黒く映るので、使えない映像として選ばれない)。1 コマも読めなければ下で投げる
+                        if frames.count >= Self.maxLeadingBlankFrames { throw VAEError.unreadableVideo(name) }   // 壊れた動画を最後まで試さない
+                        let blank = Self.blankFrame(t: Double(i) / fps)
+                        frames.append(blank.stats)
+                        emb.append(blank.signature)
                     }
                     continue
                 }
+                decoded += 1
                 let (gray, sat) = GrayImage.fromRGBA(px.bytes, width: px.width, height: px.height)
                 let motion = prevGray.map { ImageMetrics.motion($0, gray) } ?? 0
                 prevGray = gray
@@ -227,7 +235,7 @@ final class VideoAnalyzer {
                 try await process(await Self.decode(c, generator))
             }
         }
-        if frames.isEmpty { throw VAEError.unreadableVideo(name) }
+        if frames.isEmpty || decoded == 0 { throw VAEError.unreadableVideo(name) }
         if feats.count != frames.count { feats = [] } else { featuresUsed = true }
 
         // 音の大きさ(0.5 秒ごとの dBFS)。長い動画でも全体をメモリに載せないよう、少しずつ読む
@@ -255,6 +263,19 @@ final class VideoAnalyzer {
                             created: created, createdSource: createdSource, frames: frames, emb: emb, shots: shots, cuts: cuts,
                             speech: speech.speech, words: speech.words, tsegments: speech.sentences, captureDate: captureDate,
                             features: feats)
+    }
+
+    /// 最初からこの数のコマ(2 fps で 5 秒)が続けて取り出せなければ、読めない動画とする
+    static let maxLeadingBlankFrames = 10
+
+    /// 取り出せない最初のコマの代わり: 真っ黒のコマの指標と色の特徴
+    static func blankFrame(t: Double) -> (stats: FrameStats, signature: [Double]) {
+        let w = 64, h = 36
+        let bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let (gray, sat) = GrayImage.fromRGBA(bytes, width: w, height: h)
+        let stats = FrameStats(t: t, sharp: ImageMetrics.laplacianVariance(gray), bright: ImageMetrics.mean(gray), sat: sat,
+                               motion: 0, brightGrid: ImageMetrics.brightGrid(gray))
+        return (stats, ImageMetrics.signature(rgba: bytes, width: w, height: h))
     }
 
     /// 解析のコマを、次のまとまりを先に取り出しながら調べ、顔・分類と美しさの評価を同時に進める

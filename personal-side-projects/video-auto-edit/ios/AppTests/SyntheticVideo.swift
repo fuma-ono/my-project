@@ -33,7 +33,7 @@ enum SyntheticVideo {
     }
 
     static func write(to url: URL, width: Int, height: Int, seconds: Double, fps: Int = 30, pattern: Pattern,
-                      transform: CGAffineTransform = .identity, toneHz: Double? = nil) async throws {
+                      transform: CGAffineTransform = .identity, toneHz: Double? = nil, startOffset: Double = 0) async throws {
         try? FileManager.default.removeItem(at: url)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let vin = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -89,7 +89,10 @@ enum SyntheticVideo {
                         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pbOut)
                         if let pb = pbOut {
                             draw(pb, frame: f, pattern: pattern)
-                            if adaptor.append(pb, withPresentationTime: CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps))) {
+                            // startOffset: 映像が少し遅れて始まる動画(最初のコマの時刻が 0 より後)
+                            let pts = CMTimeAdd(CMTime(value: CMTimeValue(f), timescale: CMTimeScale(fps)),
+                                                CMTime(seconds: startOffset, preferredTimescale: 600))
+                            if adaptor.append(pb, withPresentationTime: pts) {
                                 next.value = f + 1
                                 continue
                             }

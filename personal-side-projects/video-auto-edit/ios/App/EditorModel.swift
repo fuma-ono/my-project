@@ -22,6 +22,14 @@ struct StagedClip: Identifiable {
     var day: TitlePlanner.Day?
     var loading = true
     var failed = false
+    /// 読み込めなかった理由が分かっているとき(空き容量の不足・対応していない形式)。画面のエラーのカードに出す
+    var failure: VAEError?
+}
+
+/// 1 本の動画の読み込みの結果(写した場所。読めなければ nil と、その理由)
+struct ClipLoad: Sendable {
+    var url: URL?
+    var error: Error?
 }
 
 /// できあがった 1 本(同じ素材から SNS 用(縦)も作れるので、複数持つ)
@@ -205,26 +213,57 @@ final class EditorModel: ObservableObject {
     /// 写真から動画を選んだ: 一時フォルダに写し、サムネイル・長さ・撮影日を読んで、作る前の確認の画面に並べる
     func usePicked(_ items: [PhotosPickerItem]) {
         guard !isBusy, !items.isEmpty else { return }
+        stage(names: items.indices.map { "動画\($0 + 1)" }) { i in
+            await Self.loadPicked(items[i])
+        }
+    }
+
+    /// 写真から 1 本を受け取る(アプリの一時フォルダに写す)
+    static func loadPicked(_ item: PhotosPickerItem) async -> ClipLoad {
+        do {
+            let url = try await item.loadTransferable(type: PickedMovie.self)?.url
+            return ClipLoad(url: url, error: nil)
+        } catch {
+            return ClipLoad(url: nil, error: error)
+        }
+    }
+
+    /// 動画を作る前の確認の画面に並べる。load(i) で i 本目を読み込む(写真から選んだ動画。テストでは差し替える)。
+    /// 1 本ずつ順に読み、1 本が読めなくても(iCloud から取れない・壊れている)残りを読む
+    func stage(names: [String], load: @escaping @MainActor @Sendable (Int) async -> ClipLoad) {
+        guard !isBusy, !names.isEmpty else { return }
         discardResults()
         phase = .idle
         stagedSamples = false
-        let gen = restartStaging(names: items.indices.map { "動画\($0 + 1)" })
+        let gen = restartStaging(names: names)
+        let count = names.count
         loadTask = Task { [weak self] in
-            for (i, item) in items.enumerated() {
+            for i in 0..<count {
                 if Task.isCancelled { return }
-                // 1 本が読めなくても(iCloud から取れない・壊れている)、残りで作る
-                var url: URL?
-                do {
-                    url = try await item.loadTransferable(type: PickedMovie.self)?.url
-                } catch {
-                    url = nil
-                }
-                let info = await StagedClip.load(url)
-                self?.finishLoading(i, url: url, name: nil, info: info, gen: gen)
+                let r = await load(i)
+                let info = await StagedClip.load(r.url)
+                self?.finishLoading(i, url: r.url, name: nil, info: info, failure: Self.importFailure(r), gen: gen)
             }
             self?.doneLoading(gen)
         }
         if path != [.prepare] { path = [.prepare] }
+    }
+
+    /// 受け取れなかった理由(空き容量の不足だけを見分ける。ほかは「読み込めませんでした」)
+    static func importFailure(_ r: ClipLoad, space: DiskSpace = .shared) -> VAEError? {
+        guard r.url == nil else { return nil }
+        if let e = r.error, VAEError.isDiskFull(e) { return .diskFull }
+        // 写真の側でのコピーの失敗は、空き容量の不足でも別のエラーで届くことがあるので、空きも見る
+        if space.isLow { return .diskFull }
+        return nil
+    }
+
+    /// どの動画も読み込めなかったときの理由(エラーのカードに出す)
+    static func noClipsError(_ clips: [StagedClip], samples: Bool, space: DiskSpace = .shared) -> VAEError {
+        if clips.contains(where: { $0.failure == .diskFull }) || space.isLow { return .diskFull }
+        if samples { return .sampleFailed }
+        if clips.count == 1, let c = clips.first { return c.failure ?? .loadFailed(c.name) }
+        return .noneLoaded
     }
 
     /// 写真に動画が無くても試せるように、コードで描いたサンプル動画(3 本、1920×1080)を並べる。
@@ -248,7 +287,7 @@ final class EditorModel: ObservableObject {
             for (i, m) in made.enumerated() {
                 if Task.isCancelled { return }
                 let info = await StagedClip.load(m.0)
-                self?.finishLoading(i, url: m.0, name: m.1, info: info, gen: gen)
+                self?.finishLoading(i, url: m.0, name: m.1, info: info, failure: nil, gen: gen)
             }
             self?.doneLoading(gen)
         }
@@ -265,13 +304,14 @@ final class EditorModel: ObservableObject {
         return loadGeneration
     }
 
-    private func finishLoading(_ i: Int, url: URL?, name: String?, info: StagedClip.Info, gen: Int) {
+    private func finishLoading(_ i: Int, url: URL?, name: String?, info: StagedClip.Info, failure: VAEError?, gen: Int) {
         guard gen == loadGeneration, clips.indices.contains(i) else { return }
         var c = clips[i]
         if let name { c.name = name }
         c.url = url
         c.loading = false
         c.failed = url == nil || !info.readable
+        c.failure = url == nil ? failure : (info.readable ? nil : .unreadableVideo(c.name))
         c.thumbnail = info.thumbnail
         c.duration = info.duration
         c.day = info.day
@@ -285,6 +325,12 @@ final class EditorModel: ObservableObject {
             clips[i].failed = true
         }
         isLoadingClips = false
+        // どれも読み込めなかった: 押せない「1本にまとめる」だけが残って行き止まりにならないように、理由と「動画を選び直す」を出す
+        // (同じ動画でやり直しても同じなので「もう一度作る」は出さない)。「1本にまとめる」を押して待っている間なら、その処理が知らせる
+        if !clips.isEmpty && usableClips.isEmpty && !isBusy {
+            failureIsTransient = false
+            phase = .failed(Self.noClipsError(clips, samples: stagedSamples).localizedDescription)
+        }
     }
 
     /// 並べた動画のまとめ(「3本・計0:21・12月23日」)
@@ -418,8 +464,15 @@ final class EditorModel: ObservableObject {
         resultMessage = nil
     }
 
+    /// 起動したときに、前の起動の残り(写した動画 picked/・作業フォルダ job-…)を消す。アプリが途中で終了すると、
+    /// 次に動画を選ぶまで大きな写しが一時フォルダに残っていた(30 本の 4K なら数 GB)。起動の直後は何も並べていないので消してよい
+    nonisolated static func clearLeftovers() {
+        PickedMovie.clearCopies()
+        clearOldJobs()
+    }
+
     /// 前の起動で残った作業フォルダ(job-…)を消す。作った動画・写した元の動画はここにしか無い(元の写真は残る)
-    static func clearOldJobs() {
+    nonisolated static func clearOldJobs() {
         let tmp = FileManager.default.temporaryDirectory
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: tmp.path) else { return }
         for n in names where n.hasPrefix("job-") {
@@ -490,6 +543,7 @@ final class EditorModel: ObservableObject {
         workDir = work
         var options = options
         var copies: [URL] = []                                         // 写した素材(元の写真は残る)
+        var noClips = false                                            // 使える動画が 1 本も無い(同じ動画でやり直しても同じ)
         defer {
             for u in copies { try? FileManager.default.removeItem(at: u) }
             endBackgroundTask()
@@ -501,15 +555,20 @@ final class EditorModel: ObservableObject {
             let base = Date().timeIntervalSince1970
             switch source {
             case .staged:
-                if let t = loadTask {
+                if isLoadingClips {
                     status = "動画を読み込んでいます"
-                    await t.value
+                    // 読み込みの終わりを待つ。中止・裏に回ったら、待つのをやめてすぐ止める(前は読み込みが全部終わるまで止まらなかった。
+                    // 読み込みは続け、並べた動画は「1本にまとめる」のやり直しに使う)
+                    while isLoadingClips { try await Task.sleep(for: .milliseconds(100)) }
                 }
                 try Task.checkCancellation()
                 let linked = try Self.linkIntoWork(clips, work: work, base: base)
                 inputs = linked.inputs
                 loadSkipped = linked.skipped
-                if inputs.isEmpty { throw VAEError.loadFailed(loadSkipped.first ?? "動画1") }
+                if inputs.isEmpty {
+                    noClips = true
+                    throw Self.noClipsError(clips, samples: stagedSamples)
+                }
             case .files(let urls):
                 copies = urls
                 for (i, u) in urls.enumerated() {
@@ -522,7 +581,10 @@ final class EditorModel: ObservableObject {
             // 字幕を選んでいれば、ここで初めて音声認識の許可を求める(端末内だけで認識する)
             if options.subtitles && SpeechDetector.onDeviceAvailable && !SpeechDetector.authorized {
                 options.subtitles = await SpeechDetector.requestAuthorization()
-                if !options.subtitles { notes.append("音声認識が許可されていないため、字幕は付けていません") }
+                if !options.subtitles {
+                    // 断った・制限されている: 設定アプリで変えられるかどうかも伝える
+                    notes.append(SpeechDetector.unavailableReason() ?? "音声認識が許可されていないため、字幕は付けていません")
+                }
             }
             try Task.checkCancellation()
             phase = .working
@@ -546,7 +608,7 @@ final class EditorModel: ObservableObject {
             case (.user?, _), (_, .cancelled?):
                 phase = .stopped(VAEError.cancelled.localizedDescription)
             case (_, let v?):
-                failureIsTransient = v.isTransient
+                failureIsTransient = v.isTransient && !noClips
                 phase = .failed(v.localizedDescription)
             default:
                 failureIsTransient = true
@@ -674,7 +736,8 @@ final class EditorModel: ObservableObject {
                 return
             }
             var r = results[i]
-            if out.videoURL != r.outputURL { EditPipeline.removeOutput(r.outputURL) }
+            // 前の動画のファイルを消す。写真に保存している途中なら、保存が終わってから消す(save の後片付け。前は保存の途中で消していた)
+            if out.videoURL != r.outputURL && !isSaving(id) { EditPipeline.removeOutput(r.outputURL) }
             r.outputURL = out.videoURL
             r.plan = out.plan
             r.outputSize = CGSize(width: out.render.width, height: out.render.height)
@@ -797,6 +860,9 @@ final class EditorModel: ObservableObject {
     /// 保存がこの時間より長くかかったら、待っていることを知らせる(写真の処理が遅い・止まっているときに、黙って待たせない)
     var slowSaveNotice: Duration = .seconds(20)
     static let slowSaveMessage = "写真への保存に時間がかかっています。終わるまでアプリを開いたままにしてください"
+    static let savedOlderVersionMessage = "直す前の動画を写真に保存しました。直した動画は、まだ保存していません"
+    /// 写真への保存の口(テストでは差し替える)
+    var photoLibrary: any PhotoLibrarySaving = SystemPhotoLibrary()
 
     #if DEBUG
     /// 画面の確認用: 保存の段階の記録(「写真に保存」ボタンの読み上げの値に出し、UI テストが失敗したときにログに出す)
@@ -832,8 +898,13 @@ final class EditorModel: ObservableObject {
             resultMessage = VAEError.saveFailed("動画のファイルが見つかりません").localizedDescription
             return false
         }
+        let url = r.outputURL
         savingIDs.insert(id)
-        defer { savingIDs.remove(id) }
+        defer {
+            savingIDs.remove(id)
+            // 保存している間に書き出し直した(音楽・字幕・場面を外す): 保存に使った前の動画のファイルは、ここで消す
+            if let i = index(id), results[i].outputURL != url { EditPipeline.removeOutput(url) }
+        }
         traceSave("start")
         let notice = slowSaveNotice
         let slow = Task { [weak self] in
@@ -844,11 +915,17 @@ final class EditorModel: ObservableObject {
         }
         defer { slow.cancel() }
         do {
-            let status = try await PhotoSaver.authorize()
+            let status = try await photoLibrary.authorize()
             traceSave("auth=\(status.rawValue)")
-            try await PhotoSaver.add(videoAt: r.outputURL)
+            try await photoLibrary.add(videoAt: url)
             traceSave("done")
-            if let i = index(id) { results[i].savedToPhotos = true }
+            guard let i = index(id) else { return true }              // 保存は済んだ(できあがりはもう閉じた)
+            guard results[i].outputURL == url else {
+                // 保存している間に書き出し直した: 保存したのは前の動画。新しい動画は「保存していない」のまま(「完了」で確かめる)
+                resultMessage = Self.savedOlderVersionMessage
+                return false
+            }
+            results[i].savedToPhotos = true
             resultMessage = nil
             return true
         } catch {

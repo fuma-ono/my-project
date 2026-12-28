@@ -21,6 +21,10 @@ enum VAEError: LocalizedError, Equatable {
     case interrupted
     /// 端末の空き容量が足りない
     case diskFull
+    /// 選んだ動画(2 本以上)をどれも読み込めなかった(iCloud から取れない・対応していない形式など)
+    case noneLoaded
+    /// サンプル動画を用意できなかった
+    case sampleFailed
 
     /// 画面の文言の決まり(2026-12-23): 数字・英字と日本語の間に半角スペースを入れない。かっこは全角（）
     var errorDescription: String? {
@@ -53,6 +57,10 @@ enum VAEError: LocalizedError, Equatable {
             return "電話やほかのアプリのために止まりました。もう一度作りますか？"
         case .diskFull:
             return "端末の空き容量が足りません。写真や使わないアプリを整理してから、もう一度作ってください。"
+        case .noneLoaded:
+            return "選んだ動画をどれも読み込めませんでした。iCloudにある動画は、写真アプリで一度開いてから選び直してください。"
+        case .sampleFailed:
+            return "サンプル動画を用意できませんでした。端末の空き容量を確かめて、もう一度試してください。"
         }
     }
 
@@ -73,7 +81,9 @@ enum VAEError: LocalizedError, Equatable {
 
     static func isDiskFull(_ error: Error) -> Bool {
         walk(error) {
-            ($0.domain == AVFoundationErrorDomain && $0.code == AVError.Code.diskFull.rawValue)
+            // 空き容量を先に確かめて投げた VAEError.diskFull(写真から受け取るときなど、ほかのエラーに包まれて届くことがある)
+            (($0 as Error) as? VAEError) == .diskFull
+                || ($0.domain == AVFoundationErrorDomain && $0.code == AVError.Code.diskFull.rawValue)
                 || ($0.domain == NSCocoaErrorDomain && $0.code == NSFileWriteOutOfSpaceError)
                 || ($0.domain == NSPOSIXErrorDomain && $0.code == Int(ENOSPC))
         }

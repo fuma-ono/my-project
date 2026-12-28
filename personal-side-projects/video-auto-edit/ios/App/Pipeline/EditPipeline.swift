@@ -97,9 +97,8 @@ final class EditPipeline {
                 sources[clips.count] = input.url
                 clips.append(c)
             } catch {
-                // 1 本が読めなくても全体は止めない(取り消し・中断・裏に回ったときは止める)
-                if error is CancellationError || Task.isCancelled { throw CancellationError() }
-                if VAEError.isInterruption(error) { throw VAEError.interrupted }
+                // 1 本が読めなくても全体は止めない(取り消し・中断・裏に回った・空き容量の不足のときは止める)
+                if let stop = Self.stopsAll(error, cancelled: Task.isCancelled) { throw stop }
                 firstError = firstError ?? error
                 skipped.append(input.name)
             }
@@ -186,6 +185,15 @@ final class EditPipeline {
         }
         return Output(videoURL: result.url, planURL: ctx.planURL, plan: plan, render: result, analyzeSeconds: analyzeSeconds,
                       renderSeconds: Date().timeIntervalSince(t1), context: ctx)
+    }
+
+    /// 1 本の解析の失敗のうち、ほかの動画でも同じになるので全体を止めるもの: 取り消し・中断・空き容量の不足。
+    /// 空き容量の不足は、前は「読み込めなかった動画」として外して続け、最後の書き出しで失敗するまで待たせていた
+    static func stopsAll(_ error: Error, cancelled: Bool) -> Error? {
+        if error is CancellationError || cancelled { return CancellationError() }
+        if VAEError.isInterruption(error) { return VAEError.interrupted }
+        if VAEError.isDiskFull(error) { return VAEError.diskFull }
+        return nil
     }
 
     /// 書き出しの合成の速さの工夫(VideoRenderer.tweaks)

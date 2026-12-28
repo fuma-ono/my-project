@@ -236,6 +236,8 @@ final class VideoRenderer {
             cursor = cursor + durs[i]
         }
         let total = cursor
+        // 書き出す分の空きが無ければ、音を作って書き出し始める前に知らせる(前は書き出しの最後で失敗するまで待たせていた)
+        guard DiskSpace.shared.hasRoom(for: DiskSpace.neededForExport(seconds: total.seconds)) else { throw VAEError.diskFull }
         var layers: [LayerSpec] = []
         for (i, s) in segs.enumerated() {
             try Task.checkCancellation()
