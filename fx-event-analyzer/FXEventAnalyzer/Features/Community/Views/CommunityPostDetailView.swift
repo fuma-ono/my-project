@@ -139,6 +139,9 @@ struct CommunityPostDetailView: View {
                     onEdit: { editTarget = post },
                     onDelete: { pendingPostDelete = post }
                 )
+                if post.prediction != nil && flags.showsPredictionTag {
+                    comparisonEntry(for: post)
+                }
                 if let reaction = detail.reaction {
                     CommunityReactionFailureNotice(viewModel: reaction)
                 }
@@ -147,6 +150,31 @@ struct CommunityPostDetailView: View {
                 }
             }
         }
+    }
+
+    /// 予想つきの投稿だけ、アプリの分析との比較の画面を開く入口を出す(予想が OFF の間は出ない)。
+    private func comparisonEntry(for post: CommunityPost) -> some View {
+        NavigationLink {
+            CommunityComparisonView(apiClient: apiClient, postId: post.id)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(V5P.cyan)
+                NotoText.text(CommunityRankingText.comparisonEntry.text, size: 8.5)
+                    .foregroundStyle(.white)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(V5P.muted)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(AccountCardBackground())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("community.detail.comparisonEntry")
     }
 
     private func errorTitle(for failure: CommunityPostsFailure) -> String {

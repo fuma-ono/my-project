@@ -199,6 +199,86 @@ final class ScreenPreviewRenderTests: XCTestCase {
         }
     }
 
+    // MARK: - みんなの分析: ランキング・分析履歴・アプリの分析との比較(架空のデータ。書き込みは無い)
+
+    private func mockClient(_ path: String, _ value: Any) -> MockAPIClient {
+        let api = MockAPIClient()
+        api.results[path] = .success(value)
+        return api
+    }
+
+    func testRenderCommunityRankingPopularity() throws {
+        let api = mockClient("community/rankings", CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.popularity))
+        try renderFullScreen(name: "community-ranking-popularity") {
+            CommunityRankingView(apiClient: api, tabSelection: .constant(0))
+        }
+    }
+
+    func testRenderCommunityRankingStreak() throws {
+        let api = mockClient("community/rankings", CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.streak))
+        try renderFullScreen(name: "community-ranking-streak") {
+            CommunityRankingView(apiClient: api, tabSelection: .constant(0), initialType: .streak)
+        }
+    }
+
+    /// 予想が OFF(既定)のとき、分析精度は偽の数値を出さず「準備中」と出す。
+    func testRenderCommunityRankingAccuracyPreparing() throws {
+        let api = mockClient("community/rankings", CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.accuracyPreparing))
+        try renderFullScreen(name: "community-ranking-accuracy-preparing") {
+            CommunityRankingView(apiClient: api, tabSelection: .constant(0), initialType: .accuracy)
+        }
+    }
+
+    func testRenderCommunityRankingAccuracyReady() throws {
+        let api = mockClient("community/rankings", CommunityRankingFixtures.decode(CommunityRankingResponse.self, CommunityRankingFixtures.accuracyReady))
+        try renderFullScreen(name: "community-ranking-accuracy") {
+            CommunityRankingView(apiClient: api, tabSelection: .constant(0), initialType: .accuracy)
+        }
+    }
+
+    func testRenderCommunityAuthorProfile() throws {
+        let api = mockClient("community/authors/a1/profile", CommunityRankingFixtures.decode(CommunityAuthorProfile.self, CommunityRankingFixtures.profile))
+        try renderFullScreen(name: "community-author-profile") {
+            CommunityAuthorProfileView(apiClient: api, authorId: "a1", tabSelection: .constant(0))
+        }
+    }
+
+    func testRenderCommunityHistory() throws {
+        let api = mockClient("community/me/history", CommunityRankingFixtures.decode(CommunityHistoryResponse.self, CommunityRankingFixtures.history))
+        try renderFullScreen(name: "community-history") {
+            CommunityHistoryView(apiClient: api, tabSelection: .constant(0))
+        }
+    }
+
+    func testRenderCommunityHistoryPreparing() throws {
+        let api = mockClient("community/me/history", CommunityRankingFixtures.decode(CommunityHistoryResponse.self, CommunityRankingFixtures.historyPreparing))
+        try renderFullScreen(name: "community-history-preparing") {
+            CommunityHistoryView(apiClient: api, tabSelection: .constant(0))
+        }
+    }
+
+    func testRenderCommunityComparisonMatch() throws {
+        let api = mockClient("community/posts/p1/comparison", CommunityRankingFixtures.decode(CommunityComparison.self, CommunityRankingFixtures.comparisonMatch))
+        try renderFullScreen(name: "community-comparison-match") {
+            CommunityComparisonView(apiClient: api, postId: "p1")
+        }
+    }
+
+    func testRenderCommunityComparisonUnknown() throws {
+        let api = mockClient("community/posts/p1/comparison", CommunityRankingFixtures.decode(CommunityComparison.self, CommunityRankingFixtures.comparisonDiffer))
+        try renderFullScreen(name: "community-comparison-unknown") {
+            CommunityComparisonView(apiClient: api, postId: "p1")
+        }
+    }
+
+    /// 価格データの準備ができるまで、アプリの分析は「準備中」。
+    func testRenderCommunityComparisonPreparing() throws {
+        let api = mockClient("community/posts/p1/comparison", CommunityRankingFixtures.decode(CommunityComparison.self, CommunityRankingFixtures.comparisonPreparing))
+        try renderFullScreen(name: "community-comparison-preparing") {
+            CommunityComparisonView(apiClient: api, postId: "p1")
+        }
+    }
+
     func testRenderCommunityNoticeList() throws {
         let page = try CommunityPollFixtures.decoder().decode(
             CommunityNoticePage.self, from: CommunityPollFixtures.data(CommunityPollFixtures.noticePageTwoWithMore)

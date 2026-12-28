@@ -54,6 +54,22 @@ struct CommunityMyMenuView: View {
             }
             .buttonStyle(SettingsRowPressStyle())
             .accessibilityIdentifier("community.myMenu.saves")
+        case .ranking:
+            NavigationLink {
+                CommunityRankingView(apiClient: apiClient, tabSelection: $tabSelection)
+            } label: {
+                entryRow(CommunityHeaderText.ranking.text, showsChevron: true, isEnabled: true)
+            }
+            .buttonStyle(SettingsRowPressStyle())
+            .accessibilityIdentifier("community.myMenu.ranking")
+        case .history:
+            NavigationLink {
+                CommunityHistoryView(apiClient: apiClient, tabSelection: $tabSelection)
+            } label: {
+                entryRow(CommunityHeaderText.history.text, showsChevron: true, isEnabled: true)
+            }
+            .buttonStyle(SettingsRowPressStyle())
+            .accessibilityIdentifier("community.myMenu.history")
         case .blockedUsers:
             NavigationLink {
                 CommunityBlockedListView(apiClient: apiClient, tabSelection: $tabSelection)
