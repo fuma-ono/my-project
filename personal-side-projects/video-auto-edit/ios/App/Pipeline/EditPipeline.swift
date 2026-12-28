@@ -111,10 +111,12 @@ final class EditPipeline {
         }
         let analyzeSeconds = Date().timeIntervalSince(t0)
         progress(0.6, "いい場面を選んでいます")
+        let planTok = PerfStats.shared.begin("plan")
         var plan = Planner.planWithMusic(clips, style: style)
         guard !plan.segments.isEmpty else { throw VAEError.noUsableScenes }
         if !skipped.isEmpty { plan.warning = Self.joinWarning(plan.warning, Self.skippedWarning(skipped)) }
         let spec = RenderPlanner.makeSpec(plan: &plan, clips: clips, short: shortSide)
+        PerfStats.shared.end(planTok)
         let planURL = workDir.appendingPathComponent("edit_plan.json")
         try plan.jsonData().write(to: planURL)
         try Task.checkCancellation()

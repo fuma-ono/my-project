@@ -164,12 +164,15 @@ final class VideoRenderer {
     func render(spec spec0: RenderPlanner.Spec, plan plan0: EditPlan, clips: [ClipAnalysis], sources: [Int: URL], output: URL, workDir: URL,
                 text: TextOptions = TextOptions(), music musicOn: Bool = true,
                 progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Result {
+        let perf = PerfStats.shared
         let by = Dictionary(clips.map { ($0.idx, $0) }, uniquingKeysWith: { a, _ in a })
+        let loadTok = perf.begin("render.loadSources")
         var loaded: [Int: Source] = [:]
         for clip in Set(spec0.segments.map { $0.clip }) {
             try Task.checkCancellation()
             if let src = await Self.loadSource(sources[clip]) { loaded[clip] = src }
         }
+        perf.end(loadTok)
         let fitted = Self.fitToSources(spec: spec0, plan: plan0, clips: clips, sources: loaded)
         let spec = fitted.spec, plan = fitted.plan
         let segs = spec.segments
@@ -222,6 +225,7 @@ final class VideoRenderer {
         progress(0.05)
 
         // 音
+        let pcmTok = perf.begin("render.audio.readPCM")
         var segAudio: [AudioMix.SegmentAudio] = []
         for (i, s) in segs.enumerated() {
             try Task.checkCancellation()
@@ -237,14 +241,20 @@ final class VideoRenderer {
             segAudio.append(AudioMix.SegmentAudio(samples: x, timelineStart: spec.starts[i], pre: pre, dur: s.dur, tail: tail,
                                                   post: post, speech: s.speech, dissolveIn: i > 0 && spec.tails[i - 1] > 0))
         }
+        perf.end(pcmTok)
         // 音楽なし(元の音だけ)のときは BGM を作らず、会話の無い区間の元の音も会話と同じ大きさにする。
         // BGM は素材ごとに違う並びにし(seed。場面を外して書き出し直しても同じ曲)、動画の終わりに合わせて主和音で終える(end)
+        let musicTok = perf.begin("render.audio.musicSynth")
         let music: [Float]? = musicOn
             ? MusicSynth.generate(seconds: spec.total + 1, mood: plan.mood, seed: MusicSynth.seed(for: clips), end: spec.total).samples
             : nil
+        perf.end(musicTok)
+        let mixTok = perf.begin("render.audio.mixAndLoudness")
         let (mixed, info) = AudioMix.mix(segments: segAudio, music: music, total: total.seconds, xfade: spec.xfade,
                                          sampleRate: Self.sampleRate,
                                          ambientLevel: musicOn ? AudioMix.ambientDB : AudioMix.speechDB)
+        perf.end(mixTok)
+        let cafTok = perf.begin("render.audio.writeCAF")
         let audioURL = workDir.appendingPathComponent("mix.caf")
         try MediaIO.writeCAF(mixed, sampleRate: Self.sampleRate, to: audioURL)
         let audioAsset = AVURLAsset(url: audioURL)
@@ -253,9 +263,11 @@ final class VideoRenderer {
             let r = try await at.load(.timeRange)
             try dst.insertTimeRange(CMTimeRange(start: .zero, duration: CMTimeMinimum(total, r.duration)), of: at, at: .zero)
         }
+        perf.end(cafTok)
         progress(0.15)
 
         // 字幕(採用した区間の会話だけ。区間ごとに作り、カットをまたがない)と冒頭のタイトル
+        let textTok = perf.begin("render.textImages")
         var overlays: [TextOverlay] = []
         var subStats = SubtitlePlanner.Stats()
         var subCount = 0
@@ -287,10 +299,11 @@ final class VideoRenderer {
         if let t = text.title, let o = TextRenderer.titleOverlay(t, width: spec.width, height: spec.height, total: total.seconds) {
             overlays.append(o)
         }
+        perf.end(textTok)
 
         // 映像の合成の設定
         let vc = AVMutableVideoComposition()
-        vc.customVideoCompositorClass = VAECompositor.self
+        vc.customVideoCompositorClass = tweaks.contains(.yuvSource) ? VAECompositorYUV.self : VAECompositor.self
         vc.renderSize = CGSize(width: spec.width, height: spec.height)
         vc.frameDuration = CMTime(value: 1, timescale: 30)
         // 書き出しは SDR の BT.709(HDR・広色域の素材も 709 に変換して合成する。VAECompositor.supportsHDRSourceFrames = false)
@@ -318,11 +331,13 @@ final class VideoRenderer {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
         }
+        let exportTok = perf.begin("render.exportSession")
         await withTaskCancellationHandler {
             await session.export()
         } onCancel: {
             ref.session.cancelExport()
         }
+        perf.end(exportTok)
         watcher.cancel()
         try? FileManager.default.removeItem(at: audioURL)
         switch session.status {

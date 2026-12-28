@@ -95,6 +95,8 @@ final class VideoAnalyzer {
 
     func analyze(url: URL, idx: Int, name: String, fallbackCreated: Double,
                  progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> ClipAnalysis {
+        let perf = PerfStats.shared
+        let openTok = perf.begin("analyze.open")
         let asset = AVURLAsset(url: url)
         let duration: CMTime
         do {
@@ -122,6 +124,7 @@ final class VideoAnalyzer {
         }
         let captureDate = TitlePlanner.captureDay(quickTime: await Self.quickTimeCreationDate(asset), utc: utc)?.iso
 
+        perf.end(openTok)
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
         let scale = Double(shortSide) / Double(min(width, height))
@@ -146,11 +149,17 @@ final class VideoAnalyzer {
         // まとめて取り出したフレームを、順番どおりに処理する(Vision は数枚ずつ並行に)
         func process(_ batch: [(Int, CGImage?)]) async throws {
             let items = batch.compactMap { b in b.1.map { (b.0, $0) } }
+            let visionTok = perf.begin("analyze.vision")
             var visions = await Self.visionBatch(items, semantics: semantics, flags: flags)
+            perf.end(visionTok)
             // iOS 18 の美しさの評価(async の API)は、1 秒に 1 回、順番に
+            let aesTok = perf.begin("analyze.aesthetics")
             for (i, cg) in items where i % 2 == 0 && semantics && flags.isOn("aesthetics") {
                 visions[i, default: VisionOut()].appeal = await Self.aesthetics(cg, flags: flags)
             }
+            perf.end(aesTok)
+            let metricsTok = perf.begin("analyze.metrics")
+            defer { perf.end(metricsTok) }
             for (i, cg0) in batch {
                 try Task.checkCancellation()
                 guard let cg = cg0, let px = MediaIO.rgba(cg) else {
@@ -187,7 +196,9 @@ final class VideoAnalyzer {
         batch.reserveCapacity(max(1, parallel))
         for (i, t) in times.enumerated() {
             try Task.checkCancellation()
+            let decodeTok = perf.begin("analyze.decodeFrames")
             let cg = try? await gen.image(at: t).image
+            perf.end(decodeTok)
             batch.append((i, cg))
             if batch.count >= max(1, parallel) {
                 try await process(batch)
@@ -199,9 +210,11 @@ final class VideoAnalyzer {
         if feats.count != frames.count { feats = [] } else { featuresUsed = true }
 
         // 音の大きさ(0.5 秒ごとの dBFS)。長い動画でも全体をメモリに載せないよう、少しずつ読む
+        let loudTok = perf.begin("analyze.loudness")
         if hasAudio, let loud = try? await MediaIO.loudness(asset: asset, hop: 1.0 / fps, count: frames.count) {
             for i in frames.indices where i < loud.count { frames[i].loud = loud[i] }
         }
+        perf.end(loudTok)
         progress(0.8)
         // 会話(端末の中だけ)
         var speech = SpeechDetector.Result()
@@ -212,8 +225,10 @@ final class VideoAnalyzer {
             if let note = speech.note, !speechNotes.contains(note) { speechNotes.append(note) }
         }
         progress(1.0)
+        let shotTok = perf.begin("analyze.shots")
         let shots = ShotDetector.shots(emb: emb, stats: frames)
         let cuts = ShotDetector.hardCuts(emb: emb, duration: dur)
+        perf.end(shotTok)
         semanticsUsed = semanticsUsed.union(flags.usedSet)
         return ClipAnalysis(idx: idx, name: name, duration: dur, width: width, height: height, hasAudio: hasAudio,
                             created: created, createdSource: createdSource, frames: frames, emb: emb, shots: shots, cuts: cuts,

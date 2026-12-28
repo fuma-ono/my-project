@@ -31,8 +31,58 @@ struct CompositingTweaks: OptionSet, Sendable {
     static let singleColorPass = CompositingTweaks(rawValue: 2)
     /// 余白のぼかしを 1/4 に縮めた画で行う
     static let fastBlur = CompositingTweaks(rawValue: 4)
+    /// 書き出しごとに CIContext を作らず、アプリで 1 つの CIContext(Metal があれば Metal)を使い回す。結果は同じ
+    static let sharedContext = CompositingTweaks(rawValue: 8)
+    /// 書き出しの間に変わらない画(字幕・タイトルの文字、帯の端のマスク)を、Core Image の作業用の形にして覚えておく
+    /// (コマごとに CGImage から変換しない)。結果は同じ
+    static let cachedStatics = CompositingTweaks(rawValue: 16)
+    /// いちばん下の区間が不透明なとき(フェード・ディゾルブの途中でないとき)は、黒の下地に重ねない(全面の重ね合わせが 1 回減る)。
+    /// 結果は同じ(書き出す画素は乗算済みなので、半透明の端の画素も黒に重ねたのと同じ色になる)
+    static let opaqueBase = CompositingTweaks(rawValue: 32)
+    /// 合成の依頼を、1 本の直列のキューではなく、2〜3 本のキューで並べて描く(CPU で組み立てる間に、前のコマを GPU が描ける)
+    static let concurrentFrames = CompositingTweaks(rawValue: 64)
+    /// 元の動画のコマを BGRA に変換させず、YUV(4:2:0)のまま受け取る(1 コマごとの変換と、大きな BGRA の画素の入れ物を省く)。
+    /// 色の変換を Core Image が行うので、わずかに色が違うことがある(速さのテストで差を測る)
+    static let yuvSource = CompositingTweaks(rawValue: 128)
     /// 既定: 結果の変わらない skipIdleText だけ。ほかの 2 つは CI のシミュレーターで速くならなかった(IOS_APP.md の測定)
     static let standard: CompositingTweaks = [.skipIdleText]
+    /// 速さのテストで比べる、結果の変わらない工夫をすべて入れた形
+    static let fast: CompositingTweaks = [.skipIdleText, .sharedContext, .cachedStatics, .opaqueBase, .concurrentFrames]
+}
+
+/// アプリで 1 つの CIContext(CompositingTweaks.sharedContext)。CIContext はどのスレッドから使ってもよい
+final class SharedCIContext: @unchecked Sendable {
+    static let shared = SharedCIContext()
+    let context: CIContext
+    /// Metal(GPU)で描けるか。CI の仮想マシンのシミュレーターなどでは false(CPU で描く)
+    let usesMetal: Bool
+    private init() {
+        if let device = MTLCreateSystemDefaultDevice() {
+            context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
+            usesMetal = true
+        } else {
+            context = CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
+            usesMetal = false
+        }
+    }
+}
+
+/// 合成を並べて描くためのキュー(CompositingTweaks.concurrentFrames)。依頼ごとに順に割り当てる
+final class CompositorLanes: @unchecked Sendable {
+    /// 同時に描くコマの数。CPU のコアが少ない端末では 2
+    static let count = max(2, min(3, ProcessInfo.processInfo.activeProcessorCount - 1))
+    private let lock = NSLock()
+    private let queues: [DispatchQueue]
+    private var i = 0
+    init() {
+        queues = (0..<Self.count).map { DispatchQueue(label: "vae.compositor.lane\($0)", qos: .userInitiated) }
+    }
+    func next() -> DispatchQueue {
+        lock.lock()
+        defer { lock.unlock() }
+        i = (i + 1) % queues.count
+        return queues[i]
+    }
 }
 
 /// 合成の取り消しの世代(別々のスレッドから触る)
@@ -79,19 +129,28 @@ final class VAEInstruction: NSObject, AVVideoCompositionInstructionProtocol, @un
 
 /// 映像の合成(Core Image)。Python の FFmpeg のフィルター(eq=gamma・切り抜き・ぼかした余白・zoompan・xfade・fade・
 /// 彩度とコントラストの軽い調整)を、同じ考え方で 1 コマずつ行う
-final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
+class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     private let queue = DispatchQueue(label: "vae.compositor", qos: .userInitiated)
+    /// 並べて描くときのキュー(concurrentFrames)
+    private let lanes = CompositorLanes()
     /// 書き出しは SDR の ITU-R BT.709(VideoRenderer が合成の色の情報も 709 にする)
     static let colorSpace = CGColorSpace(name: CGColorSpace.itur_709)!
     /// 取り消し(cancelAllPendingVideoCompositionRequests)で増やす。古い世代の、まだ始まっていない依頼は描かずに終える
     private let generation = GenerationCounter()
-    private let context: CIContext = {
+    /// 書き出しごとの CIContext(前からの形。sharedContext の工夫では使わない。最初のコマで作る)
+    private lazy var context: CIContext = {
         // GPU(Metal)が無い環境(CI の仮想マシンのシミュレーターなど)では CPU で描く
         if MTLCreateSystemDefaultDevice() != nil {
             return CIContext(options: [.cacheIntermediates: false])
         }
         return CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
     }()
+    private let contextLock = NSLock()
+    private func ownContext() -> CIContext {
+        contextLock.lock()
+        defer { contextLock.unlock() }
+        return context
+    }
 
     var sourcePixelBufferAttributes: [String: any Sendable]? {
         [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
@@ -111,7 +170,13 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
 
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
         let gen = generation.value
-        queue.async { [self] in
+        let concurrent = (request.videoCompositionInstruction as? VAEInstruction)?.tweaks.contains(.concurrentFrames) ?? false
+        let perf = PerfStats.shared
+        perf.enter("export.compose.inflight")
+        let waited = perf.begin("export.compose.queueWait")
+        (concurrent ? lanes.next() : queue).async { [self] in
+            perf.end(waited)
+            defer { perf.leave("export.compose.inflight") }
             if gen != generation.value {                                   // 取り消された依頼は描かない
                 request.finishCancelledRequest()
                 return
@@ -136,15 +201,26 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
               let out = request.renderContext.newPixelBuffer() else {
             throw VAEError.renderFailed("映像の合成の準備に失敗")
         }
+        let perf = PerfStats.shared
+        let frameTok = perf.begin("export.compose.frame")
+        defer { perf.end(frameTok) }
         let size = request.renderContext.size
         let canvas = CGRect(origin: .zero, size: size)
         let t = request.compositionTime.seconds
-        var image = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
+        let tweaks = inst.tweaks
+        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
+        var base: CIImage? = tweaks.contains(.opaqueBase) ? nil : black
         for layer in inst.layers {
             guard let src = request.sourceFrame(byTrackID: layer.trackID) else { continue }
-            image = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size, tweaks: inst.tweaks)
-                .composited(over: image)
+            let img = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size, tweaks: tweaks)
+            if let below = base {
+                base = img.composited(over: below)
+            } else {
+                // いちばん下の区間: 不透明なら黒の下地は要らない(opaqueBase)
+                base = Self.alpha(layer, t: t) >= 0.999 ? img : img.composited(over: black)
+            }
         }
+        var image = base ?? black
         if inst.tweaks.contains(.singleColorPass) {
             // 彩度とコントラストの軽い調整は、重ねた後に 1 回(ディゾルブで 2 回しない。結果はほぼ同じ)
             image = image.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.08, kCIInputContrastKey: 1.03])
@@ -154,13 +230,16 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         for o in inst.tweaks.contains(.skipIdleText) ? inst.activeOverlays : inst.overlays.items {
             let a = o.alpha(at: t)
             guard a > 0.001 else { continue }
-            var img = o.image
+            var img = tweaks.contains(.cachedStatics) ? o.image.insertingIntermediate(cache: true) : o.image
             if a < 0.999 {
                 img = img.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(a))])
             }
             image = img.composited(over: image).cropped(to: canvas)
         }
-        context.render(image, to: out, bounds: canvas, colorSpace: Self.colorSpace)
+        let ctx = tweaks.contains(.sharedContext) ? SharedCIContext.shared.context : ownContext()
+        let renderTok = perf.begin("export.compose.render")
+        ctx.render(image, to: out, bounds: canvas, colorSpace: Self.colorSpace)
+        perf.end(renderTok)
         Self.tag709(out)
         return out
     }
@@ -187,6 +266,17 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     }
 
     static func clamp01(_ x: Double) -> Double { min(1, max(0, x)) }
+
+    /// 区間の時刻 t での不透明度(フェードイン・最後のフェードアウト・次の区間へのディゾルブ)
+    static func alpha(_ layer: LayerSpec, t: Double) -> Double {
+        var a = 1.0
+        if layer.fadeIn > 0 { a *= clamp01((t - layer.start) / layer.fadeIn) }                       // 最初のフェードイン
+        if layer.fadeOut > 0 { a *= clamp01((layer.start + layer.dur - t) / layer.fadeOut) }         // 最後のフェードアウト
+        if layer.tail > 0 && t > layer.start + layer.dur {                                           // 次の区間へのディゾルブ
+            a *= clamp01(1 - (t - layer.start - layer.dur) / layer.tail)
+        }
+        return a
+    }
 
     static func layerImage(_ layer: LayerSpec, source: CIImage, t: Double, canvas: CGSize,
                            tweaks: CompositingTweaks = .standard) -> CIImage {
@@ -225,7 +315,8 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
             bg = bg.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.08]).cropped(to: rect)
             // 帯(全体を見せた映像)の端を約 36 画素(1080 のとき)でぼかした余白になじませる(はっきりした線を出さない)
             let front = scaled(fit)
-            if let mask = BandMask.shared.mask(band: front.extent.intersection(rect), canvas: rect) {
+            if var mask = BandMask.shared.mask(band: front.extent.intersection(rect), canvas: rect) {
+                if tweaks.contains(.cachedStatics) { mask = mask.insertingIntermediate(cache: true) }
                 placed = front.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: bg, kCIInputMaskImageKey: mask])
             } else {
                 placed = front.composited(over: bg)
@@ -243,12 +334,7 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
             placed = placed.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.08, kCIInputContrastKey: 1.03])
                 .cropped(to: rect)
         }
-        var a = 1.0
-        if layer.fadeIn > 0 { a *= clamp01((t - layer.start) / layer.fadeIn) }                       // 最初のフェードイン
-        if layer.fadeOut > 0 { a *= clamp01((layer.start + layer.dur - t) / layer.fadeOut) }         // 最後のフェードアウト
-        if layer.tail > 0 && t > layer.start + layer.dur {                                           // 次の区間へのディゾルブ
-            a *= clamp01(1 - (t - layer.start - layer.dur) / layer.tail)
-        }
+        let a = alpha(layer, t: t)
         if a < 0.999 {
             placed = placed.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(a))])
         }
@@ -256,6 +342,15 @@ final class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
     }
 }
 
+
+/// 元の動画のコマを YUV(4:2:0)のまま受け取る合成(CompositingTweaks.yuvSource)。ほかは VAECompositor と同じ
+final class VAECompositorYUV: VAECompositor {
+    override var sourcePixelBufferAttributes: [String: any Sendable]? {
+        [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                                                      kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                                                      kCVPixelFormatType_32BGRA]]
+    }
+}
 
 /// 帯の端をなじませるための、ぼかした白い帯の画像(帯の位置と画面の大きさごとに 1 回だけ作って使い回す)
 final class BandMask: @unchecked Sendable {

@@ -135,6 +135,28 @@ jobs:
             -maximum-test-execution-time-allowance 600 \
             CODE_SIGNING_ALLOWED=NO \
             build test 2>&1 | tee build-logs/xcodebuild.log
+      - name: Speed benchmark (Release = optimized like the App Store build, iOS Simulator)
+        if: success() || failure()
+        run: |
+          # 実機のアプリは Release(最適化あり)。ふつうのテストは Debug なので、Swift で書いた処理(BGM・音の混ぜ合わせ・字幕の画像・解析の物差し)が
+          # 実機より何倍も遅く見える。速さの測定(PerformanceBenchmarkTests)だけを Release でも動かし、段階ごとの時間をログに出す(VAE-PERF の行)
+          mkdir -p build-logs
+          status=0
+          xcodebuild \
+            -project AIVideoEdit.xcodeproj \
+            -scheme AIVideoEdit \
+            -configuration Release \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedDataBench \
+            -only-testing:AIVideoEditTests/PerformanceBenchmarkTests \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 600 \
+            -maximum-test-execution-time-allowance 600 \
+            ENABLE_TESTABILITY=YES \
+            CODE_SIGNING_ALLOWED=NO \
+            build test > build-logs/xcodebuild-bench.log 2>&1 || status=$?
+          grep -E "VAE-PERF|Test Case '.*' (passed|failed|skipped)|Executed [0-9]+ tests?|error:|\*\* (BUILD|TEST) " build-logs/xcodebuild-bench.log | tail -n 250 || true
+          exit $status
       - name: Device build (generic iOS, no signing)
         if: success() || failure()
         run: |
@@ -200,6 +222,8 @@ jobs:
         if: always()
         run: |
           grep -E "Test Suite '.*' (passed|failed)|Test Case '.*' (passed|failed|skipped)|VAE-TEST|Executed [0-9]+ tests?|error:|\*\* (BUILD|TEST) " build-logs/xcodebuild.log | tail -n 120 || true
+          echo "---- speed (Debug) ----"
+          grep -E "VAE-PERF" build-logs/xcodebuild.log | tail -n 150 || true
       - name: Upload xcresult and logs
         if: failure()
         uses: actions/upload-artifact@v4

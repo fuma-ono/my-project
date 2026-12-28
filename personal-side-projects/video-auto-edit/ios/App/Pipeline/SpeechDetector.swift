@@ -59,28 +59,35 @@ final class SpeechDetector {
         var out = Result()
         let audioURL = workDir.appendingPathComponent("speech-\(UUID().uuidString).caf")
         defer { try? FileManager.default.removeItem(at: audioURL) }
+        let perf = PerfStats.shared
+        let exportTok = perf.begin("analyze.speech.exportMono")
         do {
             guard try await MediaIO.exportMono(asset: asset, sampleRate: 16000, to: audioURL) else { return out }
         } catch {
             return out
         }
+        perf.end(exportTok)
         var voiced: [[Double]] = []
+        let classifyTok = perf.begin("analyze.speech.classify")
         if let v = Self.classify(url: audioURL) {
             voiced = v
             out.classified = true
         }
+        perf.end(classifyTok)
         if recognize {
             if let reason = Self.unavailableReason() {
                 out.note = reason
             } else if duration > Self.maxRecognizeSeconds {
                 out.note = "10分を超える動画には、字幕を付けていません"
             } else {
+                let recTok = perf.begin("analyze.speech.recognize")
                 do {
                     out.words = try await Self.transcribe(url: audioURL, timeout: max(60, duration * 3))
                     out.recognized = true
                 } catch {
                     out.note = "音声認識に失敗したため、字幕は付けていません"
                 }
+                perf.end(recTok)
             }
         }
         out.sentences = SpeechIntervals.sentences(out.words)
