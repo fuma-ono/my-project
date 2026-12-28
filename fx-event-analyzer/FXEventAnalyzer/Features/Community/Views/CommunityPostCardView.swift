@@ -69,22 +69,27 @@ struct CommunityPostCardView: View {
             CommunityAvatar(initial: display.avatarInitial, name: display.authorName)
             VStack(alignment: .leading, spacing: CommunityMetrics.u(14)) {
                 HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(14)) {
-                    CommunityFont.text(display.authorName, px: 25)
-                        .foregroundStyle(Color.white)
-                        .lineLimit(1)
-                    CommunityFont.text(display.timeText, px: 21)
-                        .foregroundStyle(CommunityPalette.textSecondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                    if display.isEdited {
-                        CommunityFont.text(CommunityViewText.edited.text, px: 19)
+                    HStack(alignment: .firstTextBaseline, spacing: CommunityMetrics.u(14)) {
+                        CommunityFont.text(display.authorName, px: 25)
+                            .foregroundStyle(Color.white)
+                            .lineLimit(1)
+                        CommunityFont.text(display.timeText, px: 21)
                             .foregroundStyle(CommunityPalette.textSecondary)
                             .lineLimit(1)
                             .fixedSize()
+                        if display.isEdited {
+                            CommunityFont.text(CommunityViewText.edited.text, px: 19)
+                                .foregroundStyle(CommunityPalette.textSecondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CommunityViewText.a11yAuthorLine(author: display.authorName, time: display.timeText))
+                    if let follow {
+                        CommunityFollowButton(viewModel: follow, authorName: display.authorName)
                     }
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(CommunityViewText.a11yAuthorLine(author: display.authorName, time: display.timeText))
                 if isDetail, let follow {
                     CommunityFollowerCountText(viewModel: follow)
                 }
@@ -106,9 +111,6 @@ struct CommunityPostCardView: View {
                 }
             }
             Spacer(minLength: 0)
-            if let follow {
-                CommunityFollowButton(viewModel: follow, authorName: display.authorName)
-            }
             menu
         }
     }
