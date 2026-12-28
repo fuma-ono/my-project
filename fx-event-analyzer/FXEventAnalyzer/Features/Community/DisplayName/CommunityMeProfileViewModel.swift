@@ -34,10 +34,22 @@ final class CommunityMeProfileViewModel: ObservableObject {
             }
         }
     }
+    /// 「ひとこと」の入力欄(80 文字まで。空にして保存すると削除)。表示名と同じく、入力が変わると保存の結果の表示は消える。
+    @Published var draftBio: String = "" {
+        didSet {
+            guard draftBio != oldValue else { return }
+            switch saveState {
+            case .saved, .failed: saveState = .idle
+            case .idle, .saving: break
+            }
+        }
+    }
     @Published private(set) var loadState: CommunityMeProfileLoadState = .idle
     @Published private(set) var saveState: CommunityMeProfileSaveState = .idle
     /// サーバーに保存されている名前。未取得・作者の行が無いときは nil。
     @Published private(set) var savedName: String?
+    /// サーバーに保存されているひとこと(無いときは空文字)。
+    @Published private(set) var savedBio: String = ""
 
     private let service: CommunityMeProfileService
 
@@ -56,10 +68,27 @@ final class CommunityMeProfileViewModel: ObservableObject {
         CommunityMeProfileStrings.counter(CommunityMeProfileValidation.count(of: CommunityMeProfileValidation.trimmed(draftName)))
     }
 
+    var bioValidation: CommunityMeProfileBioValidation {
+        CommunityMeProfileBioValidation.validate(draftBio)
+    }
+
+    var bioCounterText: String {
+        CommunityMeProfileStrings.bioCounter(CommunityMeProfileValidation.count(of: CommunityMeProfileValidation.trimmed(draftBio)))
+    }
+
+    /// ひとことが保存済みの値から変わっているか(前後の空白を除いて比べる)。
+    var isBioChanged: Bool {
+        CommunityMeProfileValidation.trimmed(draftBio) != savedBio
+    }
+
     /// 入力欄の下に出すエラー文。長さの超過は入力中から、それ以外は保存の失敗のとき。空欄は保存を押せないだけで文は出さない。
     var errorMessage: String? {
         if case .tooLong = validation { return CommunityMeProfileStrings.tooLongError }
-        if case .failed(let failure) = saveState { return failure.message }
+        if case .tooLong = bioValidation { return CommunityMeProfileStrings.bioTooLongError }
+        if case .failed(let failure) = saveState {
+            if failure == .nameNotAvailable && isBioChanged { return CommunityMeProfileStrings.bioNotAvailableError }
+            return failure.message
+        }
         return nil
     }
 
@@ -72,7 +101,7 @@ final class CommunityMeProfileViewModel: ObservableObject {
     }
 
     var canSave: Bool {
-        isEditable && validation.isValid
+        isEditable && validation.isValid && bioValidation.isValid
     }
 
     /// 「自動の名前のままにする」を出せるか。名前が既にあるとき(= 読み込めたとき)だけ。
@@ -90,11 +119,14 @@ final class CommunityMeProfileViewModel: ObservableObject {
             let me = try await service.fetchMe()
             savedName = me.displayName
             draftName = me.displayName
+            savedBio = me.bio ?? ""
+            draftBio = me.bio ?? ""
             loadState = .loaded
         } catch {
             let failure = CommunityMeProfileFailure.from(error)
             if failure == .profileNotFound {
                 savedName = nil
+                savedBio = ""
                 loadState = .noProfileYet
             } else {
                 loadState = .failed(failure)
@@ -102,19 +134,27 @@ final class CommunityMeProfileViewModel: ObservableObject {
         }
     }
 
-    /// 保存する。成功したら新しいプロフィールを返す(画面側で閉じる)。名前が変わっていなければ通信しない(その場合は nil を返し、状態は .saved)。
+    /// 保存する。成功したら新しいプロフィールを返す(画面側で閉じる)。名前もひとことも変わっていなければ通信しない(その場合は nil を返し、状態は .saved)。
+    /// 変えた項目だけを送る(`display_name` と `bio` はどちらも省略できる。ひとことを空にして保存すると削除)。
     @discardableResult
     func save() async -> CommunityMeProfileResponse? {
-        guard canSave, case .valid(let name) = validation else { return nil }
-        if name == savedName {
+        guard canSave, case .valid(let name) = validation, case .valid(let bio) = bioValidation else { return nil }
+        let nameChanged = name != savedName
+        let bioChanged = bio != savedBio
+        if !nameChanged && !bioChanged {
             saveState = .saved
             return nil
         }
         saveState = .saving
         do {
-            let updated = try await service.updateDisplayName(name)
+            let updated = try await service.update(CommunityMeProfileUpdate(
+                displayName: nameChanged ? name : nil,
+                bio: bioChanged ? bio : nil
+            ))
             savedName = updated.displayName
             draftName = updated.displayName
+            savedBio = updated.bio ?? ""
+            draftBio = updated.bio ?? ""
             saveState = .saved
             return updated
         } catch {

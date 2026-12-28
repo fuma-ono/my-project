@@ -30,11 +30,13 @@ struct CommunitySavedAuthor: Decodable, Equatable {
     let id: String
     let handle: String?
     let displayName: String
+    var bio: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
         case handle
         case displayName = "display_name"
+        case bio
     }
 }
 

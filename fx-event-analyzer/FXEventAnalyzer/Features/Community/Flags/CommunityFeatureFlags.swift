@@ -13,19 +13,23 @@ struct CommunityFeatureFlags: Equatable {
     var followEnabled: Bool
     /// 「おすすめ」の切り替えを出すか(既定 OFF。同じ理由)。
     var recommendedEnabled: Bool
+    /// コメントのいいね・人気順を出すか(既定 OFF。古い backend は comment_likes_enabled が無く、いいねの API も無いため)。
+    var commentLikesEnabled: Bool
 
     init(
         predictionsEnabled: Bool = false,
         pollsEnabled: Bool = true,
         showsWithdrawalEntry: Bool = false,
         followEnabled: Bool = false,
-        recommendedEnabled: Bool = false
+        recommendedEnabled: Bool = false,
+        commentLikesEnabled: Bool = false
     ) {
         self.predictionsEnabled = predictionsEnabled
         self.pollsEnabled = pollsEnabled
         self.showsWithdrawalEntry = showsWithdrawalEntry
         self.followEnabled = followEnabled
         self.recommendedEnabled = recommendedEnabled
+        self.commentLikesEnabled = commentLikesEnabled
     }
 
     /// 既定: 予想 OFF・投票 ON。
@@ -41,7 +45,8 @@ struct CommunityFeatureFlags: Equatable {
             pollsEnabled: payload?.pollsEnabled ?? cachedPolls ?? defaults.pollsEnabled,
             showsWithdrawalEntry: payload?.withdrawalEntryEnabled ?? defaults.showsWithdrawalEntry,
             followEnabled: payload?.followEnabled ?? defaults.followEnabled,
-            recommendedEnabled: payload?.recommendedEnabled ?? defaults.recommendedEnabled
+            recommendedEnabled: payload?.recommendedEnabled ?? defaults.recommendedEnabled,
+            commentLikesEnabled: payload?.commentLikesEnabled ?? defaults.commentLikesEnabled
         )
     }
 

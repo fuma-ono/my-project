@@ -5,6 +5,8 @@ enum CommunityMeProfileAccessibility {
     static let sheet = "community.displayName.sheet"
     static let field = "community.displayName.field"
     static let counter = "community.displayName.counter"
+    static let bioField = "community.displayName.bioField"
+    static let bioCounter = "community.displayName.bioCounter"
     static let save = "community.displayName.save"
     static let keepAuto = "community.displayName.keepAuto"
     static let error = "community.displayName.error"
@@ -51,7 +53,7 @@ struct CommunityMeProfileSheetView: View {
             })
             .accessibilityIdentifier(CommunityMeProfileAccessibility.loadError)
         case .loaded, .noProfileYet:
-            form
+            ScrollView { form }
         }
     }
 
@@ -74,6 +76,19 @@ struct CommunityMeProfileSheetView: View {
                 .font(DesignTokens.Typography.caption)
                 .foregroundStyle(DesignTokens.Colors.textSecondary)
                 .accessibilityIdentifier(CommunityMeProfileAccessibility.counter)
+
+            NotoText.text(CommunityMeProfileStrings.bioLabel, size: 13)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+            TextField(CommunityMeProfileStrings.bioPlaceholder, text: $viewModel.draftBio, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(1...3)
+                .disabled(!viewModel.isEditable)
+                .accessibilityIdentifier(CommunityMeProfileAccessibility.bioField)
+
+            Text(viewModel.bioCounterText)
+                .font(DesignTokens.Typography.caption)
+                .foregroundStyle(DesignTokens.Colors.textSecondary)
+                .accessibilityIdentifier(CommunityMeProfileAccessibility.bioCounter)
 
             NotoText.text(CommunityMeProfileStrings.guideline, size: 12)
                 .foregroundStyle(DesignTokens.Colors.textSecondary)

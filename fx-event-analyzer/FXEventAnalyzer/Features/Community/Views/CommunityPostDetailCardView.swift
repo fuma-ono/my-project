@@ -9,6 +9,8 @@ struct CommunityPostDetailCardView: View {
     let display: CommunityPostCardDisplay
     let attachments: [CommunityPostAttachment]
     let focusPriceBand: CommunityPostPriceBand?
+    /// 注目価格帯の桁を決める通貨ペアのシンボル(JPY ペアは小数 2 桁、他は 4 桁)。
+    var pairSymbol: String? = nil
     let reaction: CommunityReactionViewModel?
     var follow: CommunityFollowViewModel?
     var onReport: (() -> Void)?
@@ -118,7 +120,7 @@ struct CommunityPostDetailCardView: View {
                             CommunityFont.text(CommunityViewText.focusPriceBand.text, px: 22)
                                 .foregroundStyle(CommunityPalette.textSecondary)
                                 .lineLimit(1)
-                            CommunityFont.text(band.text, px: 28)
+                            CommunityFont.text(band.text(pairSymbol: pairSymbol), px: 28)
                                 .foregroundStyle(CommunityPalette.eventText)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)

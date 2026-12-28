@@ -15,6 +15,12 @@ enum CommunityMeProfileStrings {
     static let savedMessage = "表示名を保存しました。"
     static let loadingCaption = "読み込み中..."
 
+    static let bioLabel = "ひとこと(80文字まで)"
+    static let bioPlaceholder = "例: 雇用統計とFOMCが得意です"
+    static let bioTooLongError = "ひとことは 80 文字以内にしてください。"
+    /// ひとことを変えた保存が 422 のとき。理由(NG ワード・URL など)は明かさない。
+    static let bioNotAvailableError = "この内容は使えません。表示名またはひとことを変えてお試しください。"
+
     static let emptyError = "表示名を入力してください。"
     static let tooLongError = "表示名は 24 文字以内にしてください。"
     /// 422。理由(運営を名乗る・フィルタ)は明かさない。
@@ -25,6 +31,10 @@ enum CommunityMeProfileStrings {
     static let serverError = "保存に失敗しました。時間をおいて再度お試しください。"
     /// API の接続先が未設定のとき(開発用)。
     static let notConfiguredError = "接続先が設定されていないため、保存できません。"
+
+    static func bioCounter(_ count: Int) -> String {
+        "\(count) / \(CommunityMeProfileBioValidation.maxLength)"
+    }
 
     static func counter(_ count: Int) -> String {
         "\(count) / \(CommunityMeProfileValidation.maxLength)"

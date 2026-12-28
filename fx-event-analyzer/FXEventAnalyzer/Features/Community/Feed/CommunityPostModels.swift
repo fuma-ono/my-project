@@ -62,6 +62,8 @@ struct CommunityPostAuthor: Decodable, Equatable {
     let id: String
     let handle: String?
     let displayName: String
+    /// ひとこと(作者の自己紹介。api-design 32.6。無ければ nil)。
+    var bio: String? = nil
     /// フォロー機能(COMMUNITY_FOLLOW_ENABLED。20261229000001_community_follows.sql)が ON のときだけ付く。無ければ nil(省略可能として読む)。
     var followerCount: Int? = nil
     var followingCount: Int? = nil
@@ -71,6 +73,7 @@ struct CommunityPostAuthor: Decodable, Equatable {
         case id
         case handle
         case displayName = "display_name"
+        case bio
         case followerCount = "follower_count"
         case followingCount = "following_count"
         case followedByMe = "followed_by_me"
@@ -136,8 +139,31 @@ struct CommunityPostPriceBand: Decodable, Equatable {
     let low: String
     let high: String
 
-    /// 「149.50 – 150.00」。
-    var text: String { "\(low) – \(high)" }
+    /// 「149.50 – 150.00」(通貨ペアが分からないときは小数 2 桁以上)。
+    var text: String { text(pairSymbol: nil) }
+
+    /// 表示用の文字列。API は末尾の 0 を除いた形("149.5")で返すので、表示では桁をそろえる:
+    /// シンボルが JPY で終わるペアは小数 2 桁、それ以外は 4 桁(5 桁の値はそのまま 5 桁)。足りない桁は 0 で埋め、あるものは切り捨てない。
+    func text(pairSymbol: String?) -> String {
+        let minimum = CommunityPostPriceBand.minimumDecimals(pairSymbol: pairSymbol)
+        return "\(CommunityPostPriceBand.format(low, minimumDecimals: minimum)) – \(CommunityPostPriceBand.format(high, minimumDecimals: minimum))"
+    }
+
+    static func minimumDecimals(pairSymbol: String?) -> Int {
+        guard let pairSymbol else { return 2 }
+        return pairSymbol.uppercased().hasSuffix("JPY") ? 2 : 4
+    }
+
+    /// 10 進数の文字列の小数部を `minimumDecimals` 桁まで 0 で埋める(数値型を通さないので丸めない)。
+    static func format(_ value: String, minimumDecimals: Int) -> String {
+        let parts = value.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        let integer = parts.first.map(String.init) ?? value
+        var fraction = parts.count > 1 ? String(parts[1]) : ""
+        if fraction.count < minimumDecimals {
+            fraction += String(repeating: "0", count: minimumDecimals - fraction.count)
+        }
+        return fraction.isEmpty ? integer : "\(integer).\(fraction)"
+    }
 }
 
 /// 投稿 1 件。枠だけの状態(非表示・削除済みなど)では kind 以降が全て nil。

@@ -44,6 +44,14 @@ enum CommunityCommentFailure: Equatable {
     case filterUnavailable
     /// 422(reason なし。本文の長さ・空など)。
     case invalid
+    /// 422 + INVALID_PARENT_COMMENT(返信先が別の投稿・公開中でない)。
+    case invalidParent
+    /// 422 + PARENT_IS_REPLY(返信への返信はできない)。
+    case parentIsReply
+    /// 422 + SORT_DISABLED(いいねが OFF のとき人気順は使えない)。画面には出さず、並びを戻す。
+    case sortDisabled
+    /// 403 + COMMENT_LIKES_DISABLED(コメントのいいねが OFF)。
+    case commentLikesDisabled
     /// 409。
     case conflict
     /// 通信エラー(APIError.transport とそれ以外のエラー)。
@@ -93,6 +101,10 @@ enum CommunityCommentFailure: Equatable {
         case "DAILY_LIMIT": return .dailyLimit
         case "MINUTE_LIMIT": return .minuteLimit
         case "FILTER_UNAVAILABLE": return .filterUnavailable
+        case "INVALID_PARENT_COMMENT": return .invalidParent
+        case "PARENT_IS_REPLY": return .parentIsReply
+        case "SORT_DISABLED": return .sortDisabled
+        case "COMMENT_LIKES_DISABLED": return .commentLikesDisabled
         default:
             if reason.hasPrefix("FILTER_") { return .filterRejected }
             return nil
