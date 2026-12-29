@@ -40,8 +40,8 @@ targets:
         CFBundleDisplayName: Clipwrap
         CFBundleName: Clipwrap
         CFBundleDevelopmentRegion: ja
-        # アプリは日本語だけ。iOS の部品(写真の選択・共有・許可のダイアログのボタンなど)も、端末の言語が英語でも日本語で出す
-        # (App Store の「言語」の欄も日本語になる)
+        # アプリは日本語だけ。iOS の部品(共有・許可のダイアログのボタンなど)も、端末の言語が英語でも日本語で出す見込み
+        # (App Store の「言語」の欄も日本語になる見込み。どちらも未確認。IOS_APP.md のチェックリスト 37)
         CFBundleLocalizations:
           - ja
         CFBundleShortVersionString: $(MARKETING_VERSION)

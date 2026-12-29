@@ -1,6 +1,6 @@
 # iOS アプリ「Clipwrap - 撮った動画をAIで1本に」(マイルストーン4 完了・画面の作り直し 完了・デザイン v4 2026-12-25)
 
-最終更新: 2026-12-28(iOS 担当。Q-38 の残り: 元の動画の続きが足りないディゾルブも、Python と同じく最後のコマを伸ばして重ねる(下の「Python 版との判断の突き合わせ」の「直した: 続きの足りないディゾルブ」)。同じ日: QA 担当。実機の前に、壊れにくさを場面ごとに確かめて 10 件直した: 消音のスイッチで無音・受け取りの失敗の行き止まり・保存中の書き出し直しほか(下の「実機の前の QA」)。同じ日: エンジン担当: Python 版との判断の突き合わせ(下の「Python 版との判断の突き合わせ」、Q-38)。同じ日: iOS の速さの担当。iOS の速さの担当。書き出しが 8〜15 倍速くなった: 合成の画素の入れ物を IOSurface に(下の「書き出し・解析の速さ」)。2026-12-27: デザイン・iOS 担当。サンプルの景色を、本物のスマホの映像に見えるように作り直した(下の「サンプルの景色を作り直す」)。同日: 音の担当。BGM を測って直した: 音の終わりのプツッ・低音の偏り・4 小節の繰り返し・終わり方(下の「BGM の測定と直し」)。2026-12-26: iOS 担当。遅い App のテストを速くした: 4 分の上限を越えた音楽・サンプルのテストほか(下の「遅い App のテストを速く」)。同日: エンジン・iOS 担当。デザイン v4 の残り 2 つ: 横の動画の字幕を短辺の 6.5% に上げた(Q-37)・iPad の縦のできあがりを幅いっぱいに(下の「デザイン v4 の残り」)。2026-12-25: iOS 担当。QA のデザイン v4 のレビューを直した: 道具のタイルの名前・アイコンの再生の三角をやめる・ホームの絵を押せる・iPad の縦を上から・ほか(下の「デザイン v4 の QA の直し」)。同日: iOS 担当。オーナーの「デザインが微妙」「全体の雰囲気」を受けて、デザイン v4 に全画面の見た目とアイコンを作り直した(下の「デザイン v4」)。2026-12-24: iOS 担当。できあがりの「写真に保存」が作り直されないように直した(下の「できあがりの「写真に保存」が作り直されないように」)。同日: エンジン・iOS 担当。カットの明るさの段差を書き出しで見える範囲の明るさで測る Q-36 を移植した(下の「Q-36 の移植」)。同日: iOS 担当。写真への保存が黙って終わらないように直した(下の「写真への保存が黙って終わらないように」)。同日: チームのレビューの 3 回目を直した(下の「画面のレビュー 3 回目の直し」)。2026-12-23: iOS 担当。実機の前の画面のレビューを受けて、画面の流れを作り直した(下の「画面の作り直し」)。同日: リリース・iOS 担当。アプリ名を「Clipwrap」に変更、スタイル「シネマ」の表示を「ゆったり」に。2026-12-22: エンジン担当。字幕の幅の測り方 Q-34 を移植。2026-12-20: 字幕の改行の位置の好み Q-33 を移植。2026-12-19: 字幕の改行の Q-32 をエンジンと同じ規則ファイルで移植。TestFlight を main なしで動かせるように変更。マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
+最終更新: 2026-12-29(リリース担当。提出の前の確認: プライバシーマニフェストに理由が必要な API の理由を書き、CI と TestFlight の前に毎回確かめる。版を 1.0.0 に(下の「提出の前の確認」)。2026-12-28: iOS 担当。Q-38 の残り: 元の動画の続きが足りないディゾルブも、Python と同じく最後のコマを伸ばして重ねる(下の「Python 版との判断の突き合わせ」の「直した: 続きの足りないディゾルブ」)。同じ日: QA 担当。実機の前に、壊れにくさを場面ごとに確かめて 10 件直した: 消音のスイッチで無音・受け取りの失敗の行き止まり・保存中の書き出し直しほか(下の「実機の前の QA」)。同じ日: エンジン担当: Python 版との判断の突き合わせ(下の「Python 版との判断の突き合わせ」、Q-38)。同じ日: iOS の速さの担当。iOS の速さの担当。書き出しが 8〜15 倍速くなった: 合成の画素の入れ物を IOSurface に(下の「書き出し・解析の速さ」)。2026-12-27: デザイン・iOS 担当。サンプルの景色を、本物のスマホの映像に見えるように作り直した(下の「サンプルの景色を作り直す」)。同日: 音の担当。BGM を測って直した: 音の終わりのプツッ・低音の偏り・4 小節の繰り返し・終わり方(下の「BGM の測定と直し」)。2026-12-26: iOS 担当。遅い App のテストを速くした: 4 分の上限を越えた音楽・サンプルのテストほか(下の「遅い App のテストを速く」)。同日: エンジン・iOS 担当。デザイン v4 の残り 2 つ: 横の動画の字幕を短辺の 6.5% に上げた(Q-37)・iPad の縦のできあがりを幅いっぱいに(下の「デザイン v4 の残り」)。2026-12-25: iOS 担当。QA のデザイン v4 のレビューを直した: 道具のタイルの名前・アイコンの再生の三角をやめる・ホームの絵を押せる・iPad の縦を上から・ほか(下の「デザイン v4 の QA の直し」)。同日: iOS 担当。オーナーの「デザインが微妙」「全体の雰囲気」を受けて、デザイン v4 に全画面の見た目とアイコンを作り直した(下の「デザイン v4」)。2026-12-24: iOS 担当。できあがりの「写真に保存」が作り直されないように直した(下の「できあがりの「写真に保存」が作り直されないように」)。同日: エンジン・iOS 担当。カットの明るさの段差を書き出しで見える範囲の明るさで測る Q-36 を移植した(下の「Q-36 の移植」)。同日: iOS 担当。写真への保存が黙って終わらないように直した(下の「写真への保存が黙って終わらないように」)。同日: チームのレビューの 3 回目を直した(下の「画面のレビュー 3 回目の直し」)。2026-12-23: iOS 担当。実機の前の画面のレビューを受けて、画面の流れを作り直した(下の「画面の作り直し」)。同日: リリース・iOS 担当。アプリ名を「Clipwrap」に変更、スタイル「シネマ」の表示を「ゆったり」に。2026-12-22: エンジン担当。字幕の幅の測り方 Q-34 を移植。2026-12-20: 字幕の改行の位置の好み Q-33 を移植。2026-12-19: 字幕の改行の Q-32 をエンジンと同じ規則ファイルで移植。TestFlight を main なしで動かせるように変更。マイルストーン4 完了: CI の失敗の修正・アプリ名・TestFlight の準備・字幕を直す画面・文字の見た目・スクリーンショット)
 
 
 - **アプリ名(オーナー承認 2026-12-23「ClipwrapでOK」)**: App Store の名前「Clipwrap - 撮った動画をAIで1本に」、ホーム画面の名前「Clipwrap」(`CFBundleDisplayName`・`CFBundleName`)、サブタイトル「選ぶだけ。日常の動画がいい感じの1本に」、読み「クリップラップ」。コンセプト: 撮りっぱなしの日常の動画を、選ぶだけでいい感じの 1 本に(「このアプリについて」の説明もこれに合わせた)。前の名前「ツムギ」(2026-12-19)は同じ読みの商標があり取りやめ、画面・テストから消した(名前のテストで ツムギ・AI動画自動編集・AI動画まとめ・トキマド・シネマル・ヒビマト が出ないことを確認)。バンドル ID は `jp.fuma.vae.aivideoedit` のまま。中の名前(`PRODUCT_NAME` = 実行ファイル・モジュール・スキーム・CI のパス)は利用者に見えないので `AIVideoEdit` のまま
@@ -14,6 +14,44 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - 場所: `personal-side-projects/video-auto-edit/ios/`
 - ブランチ: `claude/video-autoedit-ios-app`(`claude/video-autoedit-q06-sports` から分岐)
 - CI: `.github/workflows/video-auto-edit-ios.yml`(GitHub Actions の macOS ランナー。Mac が手元になくてもビルドとテストができる)
+
+## 提出の前の確認(App Store・TestFlight の決まり)(2026-12-29、リリース担当、53eb795)
+
+最初の TestFlight・App Store への送信で止められないように、ビルドの設定を App Store の決まりと突き合わせた。**送信・署名はしていない**(秘密情報がまだ無い)。
+
+### 見つけて直したこと
+- **(送信で止められる)プライバシーマニフェストの理由が空だった**: `App/PrivacyInfo.xcprivacy` の `NSPrivacyAccessedAPITypes` が空のまま、コードは理由が必要な API を使っていた(App Store Connect が ITMS-91053 で受け付けない)。今のコードに合わせて 3 つ書いた(理由のコードは 2026-12-29 に Apple の公式ドキュメントの本文で確かめた。release/PRIVACY.md 3 章):
+  - 空き容量 `E174.1`: `DiskSpace.swift` の `volumeAvailableCapacityForImportantUsageKey`(QA が 2026-12-28 に足した。足りなければ「空き容量が足りません」。数字は出さないので表示の `85F4.1` は書かない)
+  - ファイルの日時 `3B52.1`・`C617.1`: `PickedMovie.swift` の `attributesOfItem(atPath:)`(読むのは大きさだけだが、日時も返す API なので念のため。選んだ動画・一時フォルダのファイル)
+  - 起動からの時間 `35F9.1`: `PerfStats.swift` の `DispatchTime.now().uptimeNanoseconds`(Apple の一覧の `systemUptime`・`mach_absolute_time()` そのものではないが念のため。経過時間の計測だけ)
+  - UserDefaults・有効なキーボードは使っていない
+- **CI で毎回確かめる** `ios/ci/check_release_compliance.py`(Python の標準ライブラリだけ。テスト `ios/ci/test_check_release_compliance.py` 14 件):
+  - コード(`App/`・`VAECore/Sources/`、コメント・文字列・`#if DEBUG` の中は除く)と、Release の実行ファイル(`nm -u` の記号と中の文字列)から理由が必要な API を探し、マニフェストに理由があること・理由のコードがその分類のものであること
+  - トラッキングなし・トラッキングのドメインなし・収集するデータなし。通信(URLSession など)・WebKit・広告 ID・クリップボードのコードが無いこと、広告・トラッキング・Web の表示のフレームワークをつないでいないこと(App のプライバシーの「データの収集なし」の前提)
+  - Release に入るコードに print / NSLog / Logger が無いこと(今は `#if DEBUG` の `ScreenshotHooks` の中だけ)
+  - Info.plist: 許可の文言はコードが求めるものだけ(写真への追加・音声認識。マイク・カメラ・写真の読み取りは無い)・日本語で空でない、表示名 Clipwrap、地域 ja・`CFBundleLocalizations` ja、`ITSAppUsesNonExemptEncryption` = NO、起動画面、iPad の向き 4 つ(画面分割に対応)、最低の OS 17.0、iPhone・iPad、版とビルド番号の形、アイコンの情報。アプリの中のマニフェストがコミットしたものと同じ。1024 のアイコンに透明が無い。アプリの中に動画・音声のファイルが無い
+  - `--store-submission`(審査に出すビルドだけ): `AppInfo.privacyPolicyURL` が https の URL(今は nil なので、これを付けると止まる。TestFlight には要らない)
+  - 動くところ: iOS の CI の VAECore のジョブ(テストとコード)、App のジョブ(Release のアプリ)、**TestFlight のワークフロー(archive したアプリで確かめてから送る。問題があれば送らない)**
+- `project.yml`:
+  - `CFBundleLocalizations` = [ja] を足した(アプリは日本語だけ。端末の言語が英語でも、共有・許可のダイアログのボタンなどの iOS の部品が日本語になる見込み。App Store の言語の欄も日本語になる見込み。どちらも実機・App Store Connect で未確認)
+  - 版 `MARKETING_VERSION` を 0.1.0 → **1.0.0**(App Store Connect の最初の版の既定は 1.0。最初の TestFlight のビルドを作り直さずに審査に出せるように)
+
+- **CI の結果(53eb795、push の run https://github.com/fuma-ono/my-project/actions/runs/52428600992 )**: Release のアプリの確認で問題 0 件・注意 0 件。実行ファイルから見つかったのは、ファイルの日時(文字列 `attributesOfItemAtPath:error:`)と空き容量(記号 `NSURLVolumeAvailableCapacityForImportantUsageKey`)。`mach_absolute_time`・`systemUptime`・`NSUserDefaults` は実行ファイルに無かった(起動からの時間は念のための申告)。アプリの中のマニフェストはコミットしたものと同じ、つないでいるフレームワーク 46 個に広告・トラッキング・Web の表示は無い。Info.plist の確認すべて ok(版 1.0.0)。App の build + test 102 件(2 件スキップ、失敗 0)・速さ(Release)・実機向けビルド・Release の仕掛けなし・strict concurrency・スクリーンショット 成功。VAECore のジョブはランナーが割り当てられず取り消し(次のコミットの run で確かめる)
+
+### 見て、問題が無かったこと
+- 許可の文言は 2 つだけで、使い方と合っている: `NSPhotoLibraryAddUsageDescription`(`PHPhotoLibrary.requestAuthorization(for: .addOnly)` と `PHAssetCreationRequest`)、`NSSpeechRecognitionUsageDescription`(`SFSpeechRecognizer`、`requiresOnDeviceRecognition = true`)。音声はファイルから認識し、`AVAudioSession` は再生(`.playback`)だけなのでマイクの文言は要らない。動画は PhotosPicker で選ぶので写真の読み取りの文言も要らない
+- 通信のコードは無い(プライバシーポリシーのリンクは Safari で開くだけ)。外部の Swift パッケージ・SDK は無いので、アプリのマニフェストだけでよい
+- `ITSAppUsesNonExemptEncryption` = NO、起動画面(`UILaunchScreen` の色)、表示名 Clipwrap、地域 ja、iOS 17.0 以上、iPhone の向き(縦・横 2 つ)、iPad の向き 4 つ(`UIRequiresFullScreen` なし = 画面分割に対応)
+- アイコン: iPhone・iPad・App Store(1024)の 18 枚がそろい、どれも RGB で透明なし
+- 仮の文(TODO・FIXME・example.com など)はコードに無い。Release に画面のレビューの仕掛けが無いことは前からの CI の確認
+- 非公開の API の使い方(`NSClassFromString`・`dlopen`・`value(forKey:)` など)は無い
+- TestFlight のワークフロー(読んで確かめた。動かしていない): 秘密情報 4 つが無い・形が違うと最初の手順で止まり、署名・送信はしない。API キーで自動署名(`-allowProvisioningUpdates`)、開発用の署名に失敗したら署名なしで archive して書き出しのときに配布用の署名、ExportOptions は `app-store-connect`・`upload`・`manageAppVersionAndBuildNumber` = false。ビルド番号は `run_number`(やり直しは `run_number.run_attempt`)で、送るたびに増える。チーム ID は実行時だけ。actionlint 1.7.10(公式リリース、SHA-256 を照合)で 2 つのワークフローに指摘なし
+
+### 残り(直していない)
+- **審査に出す前に必ず**: プライバシーポリシーの URL(`AppInfo.privacyPolicyURL`)。5.1.1(i) でアプリの中にもリンクが要る。ページの公開は Owner の OK 待ち(release/OWNER_ACTIONS.md ②)。審査に出すビルドで `python3 ios/ci/check_release_compliance.py --store-submission` が通ること
+- `photos-redirect://`(できあがりの「写真で見る」): Apple が文書にしていない URL。よく使われていて止められた話は少ないが、止められたらボタンを外す(release/REVIEW_CHECKLIST.md 2.5.1、PM の判断)
+- iPad の画面分割・iOS 26 の窓の大きさの変更: 対応する設定なので、狭い幅でも崩れないことが要る。CI のスクリーンショットは全画面だけ。実機の iPad で確かめる(下のチェックリストに足した)
+- 署名・送信は秘密情報が来るまで一度も動いていない。最初の送信で、署名(API キーは Admin。release/OWNER_ACTIONS.md ①-3)と、App Store Connect のアプリの登録(Owner)が要る。送った後に Apple から「Missing purpose string」などのメールが来たら、この節と PRIVACY.md を見直す
 
 ## Python 版との判断の突き合わせ(Q-38、2026-12-28、16f323a・9ee4534・81fac9b・0a717a8)
 
@@ -500,7 +538,7 @@ Python 版(PR #21、339d1cb)と同じ規則・同じ値(`ENGINE_PORTING_SPEC.md`
    - 描き方: 文字は書き出しの前に 1 回だけ画像(UIKit、システムのフォント = ヒラギノ角ゴ、太字、白、黒の縁取りと影)にし、合成(`VAECompositor`)の中で各コマに重ねる。下の中央、下から高さの 8%、字の大きさは短辺の 5%(最小 36)
 3. **冒頭の撮影日のタイトル**(Q-26) — `VAECore/TitlePlanner`。撮影日は動画のメタデータだけ(`com.apple.quicktime.creationdate` の日付をそのまま。無ければ creationDate をこの端末の時刻の日付に。2000 年より前は時計の初期値として使わない)。Vlog = 左下に「2026.11.01 SUN」(0.3〜3.3 秒、フェード 0.3/0.4 秒)、シネマ = 下寄りの中央に字間を空けた細い「2026 . 11 . 01」(0.5〜4.0 秒、フェード 0.8 秒)、SNS = 出さない。短い動画では全体の 10% から 60% までに収める。画面で「最初に撮影日を出す」をオフにできる
 4. **場面の近さ = Vision の特徴量** — `VNGenerateImageFeaturePrintRequest` を 1 秒に 1 回求め(間のコマは前の値を共有)、長さ 1 にそろえて `ClipAnalysis.features` に入れる。すべての動画に特徴量があれば、プランナーの重複の除外・MMR の近さにそれを使う(しきい値 `featureDupSim = 0.85`、**実機の素材で未校正**)。使えない端末では色の特徴(マイルストーン1)のまま。場面の切れ目の検出は、コマごとの変化を見るため色の特徴のまま
-5. **Info.plist・プライバシー** — 写真の読み取りの許可(`NSPhotoLibraryUsageDescription`)を**外した**(PhotosPicker は許可不要。撮影日は動画ファイルのメタデータから読む)。`NSPhotoLibraryAddUsageDescription`(追加のみ)と `NSSpeechRecognitionUsageDescription` は PRIVACY.md の文言。`App/PrivacyInfo.xcprivacy`: トラッキングなし・収集なし、理由が必要な API は今のコードでは使っていないので空(UserDefaults などを使うようになったら足す)
+5. **Info.plist・プライバシー** — 写真の読み取りの許可(`NSPhotoLibraryUsageDescription`)を**外した**(PhotosPicker は許可不要。撮影日は動画ファイルのメタデータから読む)。`NSPhotoLibraryAddUsageDescription`(追加のみ)と `NSSpeechRecognitionUsageDescription` は PRIVACY.md の文言。`App/PrivacyInfo.xcprivacy`: トラッキングなし・収集なし、理由が必要な API は今のコードでは使っていないので空(UserDefaults などを使うようになったら足す)。**2026-12-29 に 3 つ書いた(上の「提出の前の確認」)**
 6. **アイコン・起動画面・iPad・読み上げ** — アイコンは `tools/make_icon.py`(Pillow で図形だけを描く。外部の素材・フォントなし)で 1024×1024 を作り、`App/Assets.xcassets/AppIcon.appiconset` に置く(1 枚だけの形式)。起動画面はアイコンと同じ色(`LaunchBackground`)。iPad など横幅のある画面では、左に設定・右にできあがりを並べる。ボタン・トグルに読み上げの説明(accessibilityHint)、見出しに isHeader
 7. **「サンプル動画で試す」** — `SampleVideoMaker`: 海の夕暮れ・公園・夜の街の 3 本(各 7 秒、960×540)を、その場で CoreGraphics で描き、環境音(波・鳥・街のざわめき)もコードで合成する。撮影日時は「今日」。第三者の素材は使わない。審査やお試しで、写真に動画が無くても試せる
 8. **速さ・メモリ** — フレームは `AVAssetImageGenerator.image(at:)` で 1 枚ずつ取り出し、Vision(顔・分類・特徴量)は専用のキューで 3 枚ずつ並行に処理する(順番は保つ。Swift の並行処理のスレッドを同期の Vision でふさがない)。`images(for:)` でまとめて取り出す形は、CI のシミュレーターでテストが 20 分止まったため使わない。音の大きさは 8 kHz で少しずつ読んで求め、音声認識用の音も少しずつファイルに書く(長い動画でも音声全体をメモリに載せない)。解析の縮小は短辺 360 のままなので、4K でもフレームのメモリは同じ
@@ -572,7 +610,7 @@ Python 版(PR #21、339d1cb)と同じ規則・同じ値(`ENGINE_PORTING_SPEC.md`
 - 最初の手順で、リポジトリの秘密情報 `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`(.p8 の中身。base64 にしたものも可)・`APPLE_TEAM_ID` があるか・形が正しいかを `ios/ci/check_testflight_secrets.sh` で確かめ、無ければ何をどこに登録するかを出して止まる(署名も送信もしない。値はログに出さない)
 - そろっていれば: .p8 を 600 の一時ファイルに書く → Release で archive(App Store Connect API キーで自動署名、`-allowProvisioningUpdates`、チーム ID は実行時に `DEVELOPMENT_TEAM` に入れる。コミットしてあるプロジェクトは署名なしのまま) → `ios/ci/ExportOptions.plist`(method `app-store-connect`、destination `upload`、teamID は実行時に入れる)で書き出して App Store Connect に送る → 最後に必ず一時ファイルを消す
 - 開発用の自動署名の archive が失敗したとき(登録した端末が 1 台も無いと開発用のプロファイルを作れないことがある)は、署名なしで archive し直し、書き出しのときに配布用の署名をする
-- ビルド番号は `github.run_number`(同じ run のやり直しは `run_number.run_attempt`)。版は `project.yml` の `MARKETING_VERSION`(今は 0.1.0)
+- ビルド番号は `github.run_number`(同じ run のやり直しは `run_number.run_attempt`)。版は `project.yml` の `MARKETING_VERSION`(今は 1.0.0。2026-12-29 に 0.1.0 から上げた)。送る前に、archive したアプリで `ci/check_release_compliance.py` を通す(問題があれば送らない)
 - 入力 `upload`(手動の実行だけ): `true`(既定)= 送る、`false` = 署名した書き出しまで(送らない)。push のときは常に送る
 - ログは成果物に上げない(xcodebuild のログにはチーム ID などが入る。失敗したときはコンソールに末尾だけ出す。コンソールでは GitHub が秘密情報を伏せる)
 - `Info.plist` の `ITSAppUsesNonExemptEncryption = NO`(独自の暗号は使っていない)は前から入っている
@@ -583,7 +621,7 @@ Python 版(PR #21、339d1cb)と同じ規則・同じ値(`ENGINE_PORTING_SPEC.md`
 **秘密情報が登録されたら PM がすること**(オーナーが `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` を登録し、App Store Connect にバンドル ID `jp.fuma.vae.aivideoedit` のアプリ「Clipwrap - 撮った動画をAIで1本に」を作った後):
 1. 登録を確かめる(名前だけ。値は見えない): `gh api repos/fuma-ono/my-project/actions/secrets --jq '.secrets[].name'` で `ASC_KEY_ID`・`ASC_ISSUER_ID`・`ASC_KEY_P8`・`APPLE_TEAM_ID` の 4 つがあること(権限が足りず 403 なら、オーナーの「登録した」の返事で進め、3 の最初の確認の結果で確かめる)。そろっていなければ 2 をしない(しても最初の確認で止まるだけで害は無いが、run の番号が 1 つ進む)
 2. 送る: `git push origin claude/video-autoedit-ios-app:claude/video-autoedit-ios-testflight`(CI を通ったコミットを専用のブランチに置く。これで `video-auto-edit-ios-testflight` が動き、署名して App Store Connect に送る。2 回目からも同じコマンド。同じコミットをもう一度 push しても何も起きないので、同じコミットを送り直すときは GitHub の run の画面の Re-run(ビルド番号に `.2` などが付く)。claude/video-autoedit-ios-app を書き換えた後で push が non-fast-forward で断られたら、`--force` を付けてよい(このブランチは送信の合図にだけ使い、ほかの人の作業は無い。main・master への強制 push は決してしない))
-3. 動きを見る: `gh api "repos/fuma-ono/my-project/actions/runs?branch=claude/video-autoedit-ios-testflight&event=push&per_page=3" --jq '.workflow_runs[] | "\(.id) \(.name) \(.status) \(.conclusion) \(.html_url)"'`(`video-auto-edit-ios-testflight` の run)、ジョブのログ `gh api repos/fuma-ono/my-project/actions/runs/{id}/jobs` → `gh api repos/fuma-ono/my-project/actions/jobs/{job_id}/logs`。最初の手順で止まったら、ログに足りない・形の違う秘密情報の名前が出る(値は出ない)。成功すると run の Summary に「TestFlight に送りました: 版 0.1.0(ビルド N)」。archive が失敗したら、ログの末尾(`Show log tails on failure`)を iOS エンジニアに渡す
+3. 動きを見る: `gh api "repos/fuma-ono/my-project/actions/runs?branch=claude/video-autoedit-ios-testflight&event=push&per_page=3" --jq '.workflow_runs[] | "\(.id) \(.name) \(.status) \(.conclusion) \(.html_url)"'`(`video-auto-edit-ios-testflight` の run)、ジョブのログ `gh api repos/fuma-ono/my-project/actions/runs/{id}/jobs` → `gh api repos/fuma-ono/my-project/actions/jobs/{job_id}/logs`。最初の手順で止まったら、ログに足りない・形の違う秘密情報の名前が出る(値は出ない)。成功すると run の Summary に「TestFlight に送りました: 版 1.0.0(ビルド N)」。archive が失敗したら、ログの末尾(`Show log tails on failure`)を iOS エンジニアに渡す
 4. PR #24(main に TestFlight のワークフローを足す下書き)は要らなくなった。PM・iOS エンジニアは触らない(閉じるかはオーナーの判断)
 5. (送らずに署名だけ試すのは、手動の実行が使えるとき = main にこのファイルがあるときだけ。今は 2 でそのまま送る)
 6. 送れたら、App Store Connect の処理(数分〜数十分)の後、TestFlight でオーナーを内部テスターに入れる(内部テスターなら審査なし)。輸出の書類の質問は `ITSAppUsesNonExemptEncryption = NO` で出ない見込み。オーナーに上の「実機でしか確かめられないこと」のチェックリストを渡す
@@ -720,7 +758,7 @@ xcodebuild -project AIVideoEdit.xcodeproj -scheme AIVideoEdit \
 - 音は聴いて確かめていない(数値の確認のみ: ラウドネス -16 LUFS、ピーク -3 dBFS 以下、環境音・会話・BGM の基準の大きさ、ディゾルブ・J/L カットの音の入れ替わりの形)。人の耳での確認が必要。BGM は 2026-12-27 に音の境目の段差・低音の偏り・繰り返し・終わり方を測って直した(数値だけ。上の「BGM の測定と直し」)
 - 鏡像のうち斜めの軸の 2 つ(`leftMirrored`・`rightMirrored`)は対応表のテストだけで、書き出した画は確かめていない(そういう回転の情報を持つ動画は、ふつうの撮影ではまず無い)
 - コンパイル時の警告: シミュレーター向けの `usesCPUOnly` の非推奨が 3 か所(動作には影響しない)
-- `PrivacyInfo.xcprivacy` の理由が必要な API は今は空。UserDefaults・ファイルの日時などを使うようになったら足す
+- `PrivacyInfo.xcprivacy` の理由が必要な API: 空き容量・ファイルの日時・起動からの時間の 3 つ(2026-12-29)。新しく使うと CI(`ci/check_release_compliance.py`)が止めるので、そのときに足す
 - プライバシーポリシーの URL はまだ無い(`AppInfo.privacyPolicyURL = nil`。その間は「このアプリについて」に行を出さない)。審査の前に必要(App Store Connect にも入れる)
 
 ## 実機でしか確かめられないこと(オーナーの TestFlight での試用のチェックリスト)
@@ -765,6 +803,8 @@ CI のシミュレーターでは確かめられないもの。TestFlight で入
 33. 1 分を超えて話し続けている動画で字幕 → 1 分を越えた所の後にも字幕が出る。区切りの前後(約 55 秒ごと)で語が抜けていないか
 34. 作っている途中でアプリを終了する(アプリの切り替えで上にはらう)→ もう一度開く → ふつうに使える。「設定」→「一般」→「iPhone ストレージ」→ Clipwrap の「書類とデータ」が大きく残っていない
 35. 30 本・合わせて 10 分ほどの動画で作る(28 の続き)→ 途中で落ちない。かかった時間と、端末の熱さ(熱すぎて画面が暗くなるか)
+36. iPad で、ほかのアプリと画面を分ける(Split View・Slide Over。iPadOS 26 なら窓を小さくする)→ ホーム・作る前の確認・できあがりの画面が、狭い幅でも切れず、ボタンが押せる(画面分割に対応する設定にしてある。CI のスクリーンショットは全画面だけ)
+37. 端末の言語を英語にして開く → アプリの文字は日本語のまま。共有・許可のダイアログ・写真の選択のボタンが日本語か英語かを知らせてほしい(`CFBundleLocalizations` = ja なので日本語になる見込み。別のプロセスで動く写真の選択は英語のままかもしれない)
 
 ## 次の候補(マイルストーン5)
 
