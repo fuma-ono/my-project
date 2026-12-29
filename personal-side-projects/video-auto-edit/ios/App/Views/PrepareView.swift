@@ -51,6 +51,8 @@ struct PrepareView: View {
                 }
                 bottomBar(sc)
                     .frame(width: col)
+                backButton(sc)
+                    .frame(width: col, height: geo.size.height, alignment: .topLeading)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -58,25 +60,35 @@ struct PrepareView: View {
         .background(OwnerArt.ink.ignoresSafeArea())
         .navigationTitle(samples ? "サンプルで試す" : "選んだ動画で作る")
         .navigationBarTitleDisplayMode(.inline)
-        // 戻るボタン: 原画どおり白い矢印の丸(OS の戻るボタンはアプリの柿色になるので、同じ形のボタンを置く。左端から戻るスワイプも使える)
-        .navigationBarBackButtonHidden(true)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
-                .accessibilityLabel("戻る")
-                .accessibilityIdentifier("backButton")
-            }
-            // 名前は画面の中に大きく出すので、上の帯には出さない
-            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
-        }
-        .toolbarBackground(.hidden, for: .navigationBar)
+        // 上の帯は出さない(名前は画面の中に大きく出す)。戻るボタンは原画どおりの暗い丸に白い矢印を、画面の左上に描く
+        // (OS の戻るボタンはアプリの柿色のガラスになり、原画と違うため)
+        .toolbar(.hidden, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: model.styleID)
+    }
+
+    /// 戻るボタン(原画: 中心 (81, 165)・直径 88 画素の暗い丸、白い矢印)。スクロールしても同じ所
+    private func backButton(_ sc: OwnerScale) -> some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: sc.font(19), weight: .semibold))
+                .foregroundStyle(.white)
+                .offset(x: sc.m(-2))
+                .frame(width: sc.m(88), height: sc.m(88))
+                .background {
+                    Circle().fill(Color.black.opacity(0.42))
+                        .overlay(Circle().fill(Color.white.opacity(0.07)))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressDimStyle())
+        .padding(.leading, sc.m(37))
+        .padding(.top, sc.m(121))
+        .accessibilityLabel("戻る")
+        .accessibilityIdentifier("backButton")
     }
 
     // MARK: 中身(原画の画素の位置)
