@@ -1,11 +1,11 @@
 # PRIVACY — プライバシー情報・プライバシーマニフェスト・許可の文言・プライバシーポリシー(案)
 
-作成: 2026-12-18(UTC)/ 更新: 2026-12-18(QA の指摘 R3 に合わせ、2・3 章を iOS のマイルストーン 2 のコミット 7edd660 の `project.yml` と `App/PrivacyInfo.xcprivacy` に合わせた)/ 担当: リリース準備 / 状態: **案**(1 章の条件を提出のたびに確かめる)
+作成: 2026-12-18(UTC)/ 更新: 2026-12-29(リリース担当: 3 章を今のコードに合わせた。理由が必要な API が 3 つ要るようになったのでマニフェストに書き(iOS 53eb795)、理由のコードを Apple の原文で確かめ、CI の確かめ方を書いた。0 章・出典 3)/ 2026-12-18(QA の指摘 R3 に合わせ、2・3 章を iOS のマイルストーン 2 のコミット 7edd660 の `project.yml` と `App/PrivacyInfo.xcprivacy` に合わせた)/ 担当: リリース準備 / 状態: **案**(1 章の条件を提出のたびに確かめる)
 前提: 処理はすべて端末内。サーバー・アカウント・解析 SDK・広告 SDK・クラッシュ収集 SDK は使わない(`../DECISIONS.md` 2026-12-06)。
 
 ## 0. 結論
 - App Store の「App のプライバシー」は **「データの収集なし」(Data Not Collected)** と答える。
-- `PrivacyInfo.xcprivacy` は、トラッキングなし・収集データなし・**理由が必要な API なし(空)**。今のコードは該当する API を使っていない(3 章)。使うようになったら理由のコードを足す。
+- `PrivacyInfo.xcprivacy` は、トラッキングなし・収集データなし。**理由が必要な API は 3 つ**: 空き容量 `E174.1`・ファイルの日時 `3B52.1`/`C617.1`・起動からの時間 `35F9.1`(3 章。2026-12-29 まで空だったが、QA が 2026-12-28 に足した空き容量の確認などで要るようになった。空のままだと App Store Connect が受け付けない)。CI が毎回、コードと Release の実行ファイルで確かめる。
 - 許可は 2 つだけ: **写真への追加のみ**(`NSPhotoLibraryAddUsageDescription`)と**音声認識**(`NSSpeechRecognitionUsageDescription`)。動画は PhotosPicker で選ぶので、**写真の読み取りの許可(`NSPhotoLibraryUsageDescription`)は外した**。
 - 字幕のための音声認識は**端末内の認識だけ**(`requiresOnDeviceRecognition = true`)。端末内の日本語モデルが無い端末では音声認識を使わず、字幕なしで知らせる。音声は Apple のサーバーにも送らない。
 
@@ -52,37 +52,37 @@ Apple の説明(出典 2): `PHPickerViewController`(SwiftUI では PhotosPicker)
 - 2024-05-01 以降、理由の書かれていない「理由が必要な API」を使うアプリは App Store Connect が受け付けない(出典 3)。
 - 第三者の SDK は、それぞれの SDK のマニフェストに書く必要がある(出典 3)。**外部の Swift パッケージ・SDK は使っていない**(`IOS_APP.md`「外部の Swift パッケージは使っていない」)ので、アプリのマニフェストだけでよい。
 
-**今のアプリのマニフェスト**(`App/PrivacyInfo.xcprivacy`、コミット 7edd660、リソースとしてアプリに入る):
+**今のアプリのマニフェスト**(`App/PrivacyInfo.xcprivacy`、iOS のコミット 53eb795 から。リソースとしてアプリに入る):
 | キー | 値 |
 |---|---|
 | `NSPrivacyTracking` | `false` |
 | `NSPrivacyTrackingDomains` | 空 |
 | `NSPrivacyCollectedDataTypes` | 空 |
-| `NSPrivacyAccessedAPITypes` | **空**(理由が必要な API を使っていない) |
+| `NSPrivacyAccessedAPITypes` | 下の 3 つ |
 
-**空でよいことの確認**(2026-12-18、iOS ブランチの `App/` と `VAECore/Sources/` を検索): `UserDefaults`・`@AppStorage`・`attributesOfItem`・`modificationDate`・`systemUptime`・`volumeAvailableCapacity`・`mach_absolute_time` は使われていない。使っているファイルの操作は一時フォルダの作成・コピー・削除だけ(`FileManager.temporaryDirectory`・`createDirectory`・`copyItem`・`removeItem`)。撮影日は AVFoundation の動画のメタデータ(`asset.load(.creationDate)`)で、ファイルの日時の API ではない(**この区別は Apple の原文の表で未確認**。Xcode のプライバシーレポートで最終確認する)。
+| 分類(NSPrivacyAccessedAPIType) | 使っている場所(iOS のコード) | 理由のコード | 理由のコードの意味(Apple の原文の要約) |
+|---|---|---|---|
+| `NSPrivacyAccessedAPICategoryDiskSpace` | `App/Pipeline/DiskSpace.swift` の `volumeAvailableCapacityForImportantUsageKey`(写真から受け取る前・書き出しの前に足りるか確かめ、足りなければ「端末の空き容量が足りません…」と出す。QA が 2026-12-28 に足した) | `E174.1` | 書き込むのに足りる空きがあるかを確かめる。空きによって利用者に見える動きが変わること。端末の外に出さない。空きの数字は画面に出さないので `85F4.1`(表示)は書かない |
+| `NSPrivacyAccessedAPICategoryFileTimestamp` | `App/Pipeline/PickedMovie.swift` の `FileManager.attributesOfItem(atPath:)`(写真から受け取った動画の大きさを読むだけ。この API は Apple の一覧の `creationDate`・`modificationDate` も返すので、念のため書く) | `3B52.1`・`C617.1` | `3B52.1`: 利用者がアクセスを許したファイル(書類の選択の画面など)の日時・大きさなど。`C617.1`: アプリのコンテナの中のファイルの日時・大きさなど |
+| `NSPrivacyAccessedAPICategorySystemBootTime` | `App/Pipeline/PerfStats.swift` の `DispatchTime.now().uptimeNanoseconds`(段階ごとの処理時間の計測。一覧の `systemUptime`・`mach_absolute_time()` そのものではないが、起動からの時間なので念のため書く) | `35F9.1` | アプリの中の出来事の間の経過時間を測る・タイマーの計算。端末の外に出さない |
 
-**後で使うようになったら足す理由**(理由のコードの一覧は、Apple の公式ページの本文の表をこの環境では取得できなかった。下は公式の開発者フォーラムに引用された説明(出典 4)と Microsoft の公式ドキュメント(出典 5)で確認したもの):
-| 分類(NSPrivacyAccessedAPIType) | 足すことになりそうな場面 | 理由のコード(案) |
+- `UserDefaults`(`@AppStorage` を含む)と有効なキーボードの一覧は使っていない。
+- 撮影日は AVFoundation の動画のメタデータ(`asset.load(.creationDate)`)で、Apple の一覧のファイルの日時の API ではない(一覧の `creationDate` は FileManager のファイルの属性)。
+- 理由のコードと API の一覧は、2026-12-29 に Apple の公式ドキュメント(出典 3 の `NSPrivacyAccessedAPIType`・`NSPrivacyAccessedAPITypeReasons` のページ)の本文で確かめた。前の版の「公式の表を取得できなかった」は解消。
+
+**毎回の確かめ(CI)**: `ios/ci/check_release_compliance.py`(テスト `ios/ci/test_check_release_compliance.py`)。
+- iOS の CI の VAECore のジョブ: コード(`App/`・`VAECore/Sources/`。`#if DEBUG` の中は除く)から理由が必要な API を探し、マニフェストに理由があること・理由のコードがその分類のものであること・トラッキングなし・収集なし・通信(URLSession など)・WebKit・広告 ID のコードが無いこと・Release に入る print が無いこと
+- iOS の CI の App のジョブ: Release のアプリで、実行ファイルの記号(`nm -u`)・文字列からも探す。アプリの中のマニフェストがコミットしたものと同じこと。広告・トラッキング・Web の表示のフレームワークをつないでいないこと。Info.plist の許可の文言(2 章)
+- TestFlight のワークフロー: archive したアプリで同じことを確かめてから送る(問題があれば送らない)
+- 審査に出すビルドは `--store-submission` も付けて、アプリ内のプライバシーポリシーの URL が入っていることを確かめる(`REVIEW_CHECKLIST.md` 5 章)
+- 理由のコードを足す・消すときは、マニフェスト・この章・`check_release_compliance.py` の表を一緒に直す。新しく UserDefaults などを使うコードを足すと CI が止まる
+
+**ほかに足すことになりそうな理由**(まだ使っていない):
+| 分類 | 足すことになりそうな場面 | 理由のコード |
 |---|---|---|
-| `NSPrivacyAccessedAPICategoryUserDefaults` | 設定(最後に選んだスタイル、字幕・タイトルのオンオフ)を覚える、Pro の状態の控え | `CA92.1`(アプリ自身だけが読める情報の読み書き) |
-| `NSPrivacyAccessedAPICategoryFileTimestamp` | 古い一時ファイルを日時で選んで片付ける | `C617.1`(アプリのコンテナ内のファイル) |
-| `NSPrivacyAccessedAPICategoryDiskSpace` | 書き出しの前に空き容量を確かめる | `E174.1`(ファイルの書き込み・削除のため)。空き容量を画面に表示するなら `85F4.1` も(二次情報、要確認) |
-| `NSPrivacyAccessedAPICategorySystemBootTime` | 処理時間の計測・残り時間の表示(`ProcessInfo.systemUptime` など) | `35F9.1`(経過時間の計測) |
-
-足すときの書き方(例: UserDefaults だけを足す場合):
-```xml
-<key>NSPrivacyAccessedAPITypes</key>
-<array>
-  <dict>
-    <key>NSPrivacyAccessedAPIType</key>
-    <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
-    <key>NSPrivacyAccessedAPITypeReasons</key>
-    <array><string>CA92.1</string></array>
-  </dict>
-</array>
-```
-iOS 担当への申し送り: 上の API を使うコードを足したら、同じ変更でマニフェストにも足す。レビューでは `grep -rn "UserDefaults\|AppStorage\|attributesOfItem\|systemUptime\|volumeAvailableCapacity"` で確かめる。
+| `NSPrivacyAccessedAPICategoryUserDefaults` | 設定(最後に選んだスタイル、字幕・タイトルのオンオフ)を覚える | `CA92.1`(アプリ自身だけが読み書きする情報) |
+| `NSPrivacyAccessedAPICategoryFileTimestamp` | 古い一時ファイルを日時で選んで片付ける | `C617.1`(書いてある) |
+| `NSPrivacyAccessedAPICategoryDiskSpace` | 空き容量の数字を画面に出す | `85F4.1` |
 
 ## 4. プライバシーポリシー(案。無料のページに置く。公開は Owner の承認の後)
 > **2026-12-19**: 初版の最終の下書きは `pages/privacy-policy.md`(と同じ内容の `.html`)に移した。下の文は経緯のための元の案で、提出・公開には `pages/` の方を使う。
@@ -145,9 +145,9 @@ iOS 担当への申し送り: 上の API を使うコードを足したら、同
 ## 出典(このとき実際に読んだページ)
 1. App Privacy Details: https://developer.apple.com/app-store/app-privacy-details/
 2. Delivering an Enhanced Privacy Experience in Your Photos App: https://developer.apple.com/documentation/photokit/delivering-an-enhanced-privacy-experience-in-your-photos-app.md
-3. Describing use of required reason API: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api.md
+3. Describing use of required reason API: https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api.md 、API と理由のコードの一覧(2026-12-29 に本文を読んだ): https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype と https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons
 4. Apple Developer Forums「Need clarification for UserDefaults NSPrivacyAccessedAPITypeReasons CA92.1」(CA92.1 の公式の説明の引用): https://developer.apple.com/forums/thread/735286
 5. Microsoft Learn「Apple privacy manifest」(.NET MAUI、理由のコードの一覧。二次情報): https://learn.microsoft.com/dotnet/maui/ios/privacy-manifest
 6. App Review Guidelines 5.1.1・5.1.2: https://developer.apple.com/app-store/review/guidelines/
 
-**未確認**: 理由のコードの公式の一覧表(出典 3 の本文からはコードの表を取得できなかった)、iOS 26 以降の音声認識 API の許可の要否、Apple 経由のクラッシュ・統計の正確な範囲。
+**未確認**: iOS 26 以降の音声認識 API の許可の要否、Apple 経由のクラッシュ・統計の正確な範囲。
