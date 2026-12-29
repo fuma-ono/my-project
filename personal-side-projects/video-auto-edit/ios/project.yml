@@ -15,7 +15,9 @@ settings:
     SWIFT_VERSION: "5.0"
     # Swift 6 と同じ並行処理の検査(Swift 5 のモードなので警告として出る。本当の競合は直す)
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: "0.1.0"
+    # App Store の版(CFBundleShortVersionString)。最初の TestFlight のビルドがそのまま審査に出せるように 1.0.0 から始める
+    # (App Store Connect の最初の版の既定は 1.0。版を上げるのはリリースのとき。ビルド番号は TestFlight の CI が run の番号で入れる)
+    MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:
@@ -38,6 +40,10 @@ targets:
         CFBundleDisplayName: Clipwrap
         CFBundleName: Clipwrap
         CFBundleDevelopmentRegion: ja
+        # アプリは日本語だけ。iOS の部品(写真の選択・共有・許可のダイアログのボタンなど)も、端末の言語が英語でも日本語で出す
+        # (App Store の「言語」の欄も日本語になる)
+        CFBundleLocalizations:
+          - ja
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true

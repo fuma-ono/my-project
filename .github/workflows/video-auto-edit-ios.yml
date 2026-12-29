@@ -54,6 +54,15 @@ jobs:
           set -o pipefail
           mkdir -p ../build-logs
           swift test 2>&1 | tee ../build-logs/swift-test.log
+      - name: App Store rules in the code (privacy manifest reasons, no networking, no print in Release)
+        if: success() || failure()
+        working-directory: personal-side-projects/video-auto-edit/ios
+        run: |
+          # 理由が必要な API とマニフェストの突き合わせ・通信やトラッキングのコードが無いこと・Release に入る print が無いこと(ci/check_release_compliance.py)
+          # 下の App のジョブで、できあがった Release のアプリ(Info.plist・実行ファイル)も確かめる
+          python3 --version
+          python3 -m unittest ci/test_check_release_compliance.py
+          python3 ci/check_release_compliance.py
       - name: Upload log
         if: failure()
         uses: actions/upload-artifact@v4
@@ -214,6 +223,14 @@ jobs:
             fi
           fi
           exit $found
+      - name: Release app meets App Store rules (privacy manifest vs binary, Info.plist, permissions)
+        if: success() || failure()
+        run: |
+          # App Store に出すのと同じ Release のアプリで: 実行ファイルの記号・文字列から理由が必要な API を探し、PrivacyInfo.xcprivacy に
+          # 理由があること(無いと ITMS-91053 で受け付けられない)・アプリの中のマニフェスト・Info.plist の許可の文言・表示名・暗号の申告など
+          APP="build/DerivedDataRelease/Build/Products/Release-iphoneos/AIVideoEdit.app"
+          test -d "$APP" || { echo "::error::Release のアプリが無い(上の Release のビルドが失敗した)"; exit 1; }
+          python3 ci/check_release_compliance.py --app "$APP"
       - name: Concurrency warnings (strict concurrency = complete)
         if: success() || failure()
         run: |

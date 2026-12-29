@@ -167,6 +167,11 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$ARCHIVE/Products/Applications/AIVideoEdit.app/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :ITSAppUsesNonExemptEncryption" "$ARCHIVE/Products/Applications/AIVideoEdit.app/Info.plist"
 
+      - name: Archived app meets App Store rules (privacy manifest, Info.plist, permissions)
+        run: |
+          # 送る前に、archive したアプリそのもので確かめる(ci/check_release_compliance.py。問題があれば送らない)
+          python3 ci/check_release_compliance.py --app "$RUNNER_TEMP/build/AIVideoEdit.xcarchive/Products/Applications/AIVideoEdit.app"
+
       - name: Export and upload (app-store-connect)
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
