@@ -11,6 +11,7 @@ struct PrepareView: View {
     @State private var showDetails = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .body) private var typeUnit: CGFloat = 100
 
     private var ax: Bool { typeSize.isAccessibilitySize }
@@ -57,14 +58,25 @@ struct PrepareView: View {
         .background(OwnerArt.ink.ignoresSafeArea())
         .navigationTitle(samples ? "サンプルで試す" : "選んだ動画で作る")
         .navigationBarTitleDisplayMode(.inline)
+        // 戻るボタン: 原画どおり白い矢印の丸(OS の戻るボタンはアプリの柿色になるので、同じ形のボタンを置く。左端から戻るスワイプも使える)
+        .navigationBarBackButtonHidden(true)
         .toolbar {
-            // 名前は画面の中に大きく出すので、上の帯には出さない(戻るボタン = OS の丸いボタンだけ)
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .accessibilityLabel("戻る")
+                .accessibilityIdentifier("backButton")
+            }
+            // 名前は画面の中に大きく出すので、上の帯には出さない
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
         }
         .toolbarBackground(.hidden, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: model.styleID)
-        // 戻るボタン(OS の丸いボタン)の矢印を原画どおり白に
-        .tint(.white)
     }
 
     // MARK: 中身(原画の画素の位置)
@@ -148,22 +160,26 @@ struct PrepareView: View {
         let total = clips.compactMap { $0.duration }.reduce(0, +)
         let days = Format.dayRange(clips.compactMap { $0.day })
         let thumbShape = RoundedRectangle(cornerRadius: sc.m(18), style: .continuous)
-        return HStack(alignment: .center, spacing: 0) {
-            ZStack {
-                Rectangle().fill(Color.white.opacity(0.06))
-                if samples {
-                    Image("OwnerSampleThumb").resizable().interpolation(.high).scaledToFill()
-                } else if let img = clips.first(where: { $0.thumbnail != nil })?.thumbnail {
-                    Image(uiImage: img).resizable().scaledToFill()
-                } else if model.isLoadingClips {
-                    ProgressView().tint(.white)
+        // とても大きな文字: 札は出さず、文字を幅いっぱいに、「変更」はその下に
+        let layout = ax ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .center, spacing: 0))
+        return layout {
+            if !ax {
+                ZStack {
+                    Rectangle().fill(Color.white.opacity(0.06))
+                    if samples {
+                        Image("OwnerSampleThumb").resizable().interpolation(.high).scaledToFill()
+                    } else if let img = clips.first(where: { $0.thumbnail != nil })?.thumbnail {
+                        Image(uiImage: img).resizable().scaledToFill()
+                    } else if model.isLoadingClips {
+                        ProgressView().tint(.white)
+                    }
                 }
+                .frame(width: sc.m(145), height: sc.m(113))
+                .clipShape(thumbShape)
+                .overlay(thumbShape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+                .padding(.leading, sc.m(26))
+                .accessibilityHidden(true)
             }
-            .frame(width: sc.m(145), height: sc.m(113))
-            .clipShape(thumbShape)
-            .overlay(thumbShape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
-            .padding(.leading, sc.m(26))
-            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: sc.m(PrepareLayout.cardLineGap)) {
                 if loadingAll {
                     Text(samples ? "サンプル動画を用意しています" : "動画を読み込んでいます")
@@ -192,13 +208,14 @@ struct PrepareView: View {
                     .accessibilityLabel(length.replacingOccurrences(of: "約 ", with: "約"))
                 }
             }
-            .padding(.leading, sc.m(36))
+            .padding(.leading, ax ? 16 : sc.m(36))
             .frame(maxWidth: .infinity, alignment: .leading)
             repick(sc)
-                .padding(.trailing, sc.m(21))
+                .padding(.trailing, ax ? 0 : sc.m(21))
+                .padding(.leading, ax ? 8 : 0)
         }
-        .frame(maxWidth: .infinity, minHeight: sc.m(145))
-        .padding(.vertical, ax ? sc.m(16) : 0)
+        .frame(maxWidth: .infinity, minHeight: sc.m(145), alignment: .leading)
+        .padding(.vertical, ax ? 16 : 0)
         .background(GlassFill(radius: sc.m(32)))
         .padding(.leading, sc.m(38))
         .padding(.trailing, sc.m(39))
@@ -698,7 +715,7 @@ enum PrepareLayout {
     static let cardTitleGap: CGFloat = -2
     static let cardDescGap: CGFloat = 13
     /// スタイルのカードの下(1416)→ 詳細設定の行(1457)
-    static let detailsGap: CGFloat = 36
+    static let detailsGap: CGFloat = 39.5
     /// 「1本にまとめる」の下(1693)→ 鍵の行の枠の上
     static let captionGap: CGFloat = 21
     /// 画面の高さ(原画の画素で 956pt = 1851。原画の絵は 1846 で、下の 5 画素ぶん足りない。下に付ける部品はこの高さから測る)

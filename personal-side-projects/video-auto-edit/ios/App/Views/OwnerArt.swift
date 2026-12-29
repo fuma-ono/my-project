@@ -156,8 +156,8 @@ struct PlateBackdrop: View {
                                         k: k, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
                 // 画面の下に付ける(縦の短い画面でも、下の角の光が画面の下に来るように)
                 bottom.frame(width: column)
-                if geo.size.height >= s.height * k - 1 {
-                    // 縦が原画の高さ以上(6.9 インチなど): 上の部分とちょうどつながる所(原画の split の行)に置く。
+                if geo.size.height >= s.height * k - 1 && geo.size.height <= s.height * k + 8 {
+                    // 縦が原画の高さとほぼ同じ(6.9 インチなど、iPhone の縦): 上の部分とちょうどつながる所(原画の split の行)に置く。
                     // 原画は 6.9 インチの画面より 5 画素短いので、その下の数 pt には、上の「画面の下に付けた」絵の最後の行が見える
                     bottom.frame(width: column)
                         .frame(maxHeight: .infinity, alignment: .top)
