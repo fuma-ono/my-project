@@ -209,7 +209,7 @@ struct PrepareView: View {
     private func repick(_ sc: OwnerScale) -> some View {
         PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos,
                      preferredItemEncoding: .current) {
-            HStack(spacing: sc.m(18)) {
+            HStack(spacing: sc.m(14)) {
                 Image(systemName: "shuffle")
                     .font(.system(size: sc.font(11.1), weight: .semibold))
                 Text("変更")
@@ -499,14 +499,14 @@ struct PrepareView: View {
                             .font(.system(size: sc.font(11.2)))
                             .foregroundStyle(OwnerArt.textSoft)
                     }
-                    .padding(.leading, sc.m(34))
+                    .padding(.leading, sc.m(29))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.down")
                         .font(.system(size: sc.font(14.4), weight: .semibold))
                         .foregroundStyle(OwnerArt.text)
                         .rotationEffect(.degrees(showDetails ? 180 : 0))
-                        .padding(.leading, sc.m(22))
-                        .padding(.trailing, sc.m(38))
+                        .padding(.leading, sc.m(18))
+                        .padding(.trailing, sc.m(34))
                 }
                 .frame(minHeight: sc.m(88))
                 .contentShape(Rectangle())
@@ -685,20 +685,20 @@ enum PrepareLayout {
     /// 見出しの枠の下 → 2 行の説明の枠の上
     static let subGap: CGFloat = 20
     /// 説明の枠の下 →「選択した動画」の枠の上
-    static let heroGap: CGFloat = 418
+    static let heroGap: CGFloat = 415.5
     /// 「選択した動画」→ カード(892)
     static let cardGap: CGFloat = 17
     /// カードの 2 行の間
     static let cardLineGap: CGFloat = 13
     /// カードの下(1037)→「仕上がりスタイル」の枠の上
-    static let section2Gap: CGFloat = 54
+    static let section2Gap: CGFloat = 52
     /// 「仕上がりスタイル」→ スタイルのカード(1142)
     static let stylesGap: CGFloat = 19
     /// 写真の下 → カードの名前の枠の上 / 名前の枠の下 → 説明の枠の上
-    static let cardTitleGap: CGFloat = 1
-    static let cardDescGap: CGFloat = 15
+    static let cardTitleGap: CGFloat = -2
+    static let cardDescGap: CGFloat = 13
     /// スタイルのカードの下(1416)→ 詳細設定の行(1457)
-    static let detailsGap: CGFloat = 41
+    static let detailsGap: CGFloat = 36
     /// 「1本にまとめる」の下(1693)→ 鍵の行の枠の上
     static let captionGap: CGFloat = 21
     /// 画面の高さ(原画の画素で 956pt = 1851。原画の絵は 1846 で、下の 5 画素ぶん足りない。下に付ける部品はこの高さから測る)

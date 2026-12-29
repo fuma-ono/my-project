@@ -206,9 +206,9 @@ enum WorkingLayout {
     /// 見出しの文字の枠の上(文字の上 905 の少し上)
     static let titleTop: CGFloat = 895
     /// 見出しの枠の下 → 段階の文の枠の上
-    static let statusGap: CGFloat = 30
+    static let statusGap: CGFloat = 23
     /// 段階の文の枠の下 → 進み具合(1078)
-    static let barGap: CGFloat = 40
+    static let barGap: CGFloat = 38
     /// カプセルの下(1569)→「中止」(1605)
     static let cancelGap: CGFloat = 36
     /// 「中止」の下(1699)→ 画面の下
