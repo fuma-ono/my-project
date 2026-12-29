@@ -95,7 +95,7 @@ struct HomeView: View {
                 showAbout = true
             } label: {
                 Image(systemName: "info.circle")
-                    .font(.system(size: sc.font(21), weight: .semibold))
+                    .font(.system(size: sc.font(24), weight: .semibold))
                     .foregroundStyle(OwnerArt.text)
                     .frame(width: sc.m(86), height: sc.m(86))
                     .background(Circle().fill(Color(red: 0x14 / 255, green: 0x15 / 255, blue: 0x1A / 255)))
@@ -128,6 +128,7 @@ struct HomeView: View {
     private func headline(_ sc: OwnerScale) -> some View {
         Text(highlighted("撮った動画を、\n選ぶだけで1本に", "1本"))
             .font(.system(size: sc.font(40), weight: .heavy))
+            .tracking(sc.font(2.7))
             .lineSpacing(sc.font(0.6))
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -142,7 +143,7 @@ struct HomeView: View {
         let sub = "AIが良い場面を選んで、音楽と字幕をつけます"
         return Text(Format.keepTokensTogether(sub, separator: "、"))
             .font(.system(size: sc.font(18)))
-            .tracking(sc.font(0.2))
+            .tracking(sc.font(0.4))
             .foregroundStyle(OwnerArt.textSoft)
             .lineLimit(sc.type <= 1 ? 1 : nil)
             .minimumScaleFactor(0.85)
@@ -187,7 +188,7 @@ struct HomeView: View {
             model.startWithSamples()
         } label: {
             Text("サンプルで試す")
-                .font(.system(size: sc.font(18), weight: .semibold))
+                .font(.system(size: sc.font(19.4), weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.93))
                 .fixedSize()
                 .overlay(alignment: .bottom) {
@@ -209,9 +210,9 @@ struct HomeView: View {
     private func privacy(_ sc: OwnerScale) -> some View {
         HStack(spacing: sc.m(27)) {
             Image(systemName: "lock.fill")
-                .font(.system(size: sc.font(14), weight: .medium))
+                .font(.system(size: sc.font(15.5), weight: .medium))
             Text("端末の中だけで処理・登録なし・無料")
-                .font(.system(size: sc.font(13.4)))
+                .font(.system(size: sc.font(14.1)))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -239,11 +240,11 @@ enum HomeLayout {
     /// 見出しの枠の下 → 下の文の枠の上
     static let subGap: CGFloat = 27.7
     /// 下の文の枠の下 → 「動画を選ぶ」の上(1380)
-    static let buttonGap: CGFloat = 107.3
+    static let buttonGap: CGFloat = 105
     /// 「動画を選ぶ」の下(1509)→「サンプルで試す」の当たり(高さ 44pt = 85 画素。文字は真ん中)の上
     static let sampleGap: CGFloat = 26.5
     /// 「サンプルで試す」の文字の下から下線まで
-    static let underlineDY: CGFloat = 13.3
+    static let underlineDY: CGFloat = 11.5
     /// 「サンプルで試す」の当たりの下 → 鍵の行の上
-    static let lockGap: CGFloat = 57.4
+    static let lockGap: CGFloat = 54
 }

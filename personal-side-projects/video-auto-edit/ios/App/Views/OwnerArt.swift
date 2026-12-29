@@ -142,18 +142,27 @@ struct PlateBackdrop: View {
                 OwnerArt.ink
                 if narrow {
                     // 広い画面: 画面の左上・右下の角にも原画の角の光
-                    PlatePiece(name: plate.name, plateSize: s, rect: CGRect(x: 0, y: 0, width: 340, height: 620),
-                               k: k, fadeBottom: 300, fadeTrailing: 200)
+                    // 写真の札(絵の真ん中)より上だけ
+                    PlatePiece(name: plate.name, plateSize: s, rect: CGRect(x: 0, y: 0, width: 300, height: 360),
+                               k: k, fadeBottom: 180, fadeTrailing: 170)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     PlatePiece(name: plate.name, plateSize: s,
                                rect: CGRect(x: s.width - 340, y: s.height - 560, width: 340, height: 560),
                                k: k, fadeTop: 280, fadeLeading: 200)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
-                PlatePiece(name: plate.name, plateSize: s,
-                           rect: CGRect(x: 0, y: plate.split, width: s.width, height: s.height - plate.split),
-                           k: k, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
-                    .frame(width: column)
+                let bottom = PlatePiece(name: plate.name, plateSize: s,
+                                        rect: CGRect(x: 0, y: plate.split, width: s.width, height: s.height - plate.split),
+                                        k: k, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
+                // 画面の下に付ける(縦の短い画面でも、下の角の光が画面の下に来るように)
+                bottom.frame(width: column)
+                if geo.size.height >= s.height * k - 1 {
+                    // 縦が原画の高さ以上(6.9 インチなど): 上の部分とちょうどつながる所(原画の split の行)に置く。
+                    // 原画は 6.9 インチの画面より 5 画素短いので、その下の数 pt には、上の「画面の下に付けた」絵の最後の行が見える
+                    bottom.frame(width: column)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .padding(.top, plate.split * k)
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -167,11 +176,18 @@ struct PlateTop: View {
     let plate: OwnerPlate
     let k: CGFloat
     let narrow: Bool
+    /// 写真の札(絵)より上だけ(とても大きな文字で、文字が絵に重ならないように)。原画の画素の高さ
+    var topOnly: CGFloat? = nil
 
     var body: some View {
         let s = plate.size
-        PlatePiece(name: plate.name, plateSize: s, rect: CGRect(x: 0, y: 0, width: s.width, height: plate.split + 70),
-                   k: k, fadeBottom: 70, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
+        if let h = topOnly {
+            PlatePiece(name: plate.name, plateSize: s, rect: CGRect(x: 0, y: 0, width: s.width, height: h),
+                       k: k, fadeBottom: h * 0.45, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
+        } else {
+            PlatePiece(name: plate.name, plateSize: s, rect: CGRect(x: 0, y: 0, width: s.width, height: plate.split + 70),
+                       k: k, fadeBottom: 70, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
+        }
     }
 }
 
@@ -185,8 +201,14 @@ struct CardQuad: Sendable, Equatable {
     var width: CGFloat { hypot(tr.x - tl.x, tr.y - tl.y) }
     var height: CGFloat { hypot(bl.x - tl.x, bl.y - tl.y) }
 
-    /// 原画の画素の 4 点を k 倍した点
-    func scaled(_ k: CGFloat) -> [CGPoint] { [tl, tr, br, bl].map { CGPoint(x: $0.x * k, y: $0.y * k) } }
+    /// 原画の画素の 4 点を k 倍した点。grow: 真ん中から外へ広げる画素(板のサンプルの札の縁がはみ出して見えないように)
+    func scaled(_ k: CGFloat, grow: CGFloat = 3) -> [CGPoint] {
+        let cx = (tl.x + tr.x + br.x + bl.x) / 4, cy = (tl.y + tr.y + br.y + bl.y) / 4
+        return [tl, tr, br, bl].map { p in
+            let dx = p.x - cx, dy = p.y - cy, d = max(1, hypot(dx, dy))
+            return CGPoint(x: (p.x + dx / d * grow) * k, y: (p.y + dy / d * grow) * k)
+        }
+    }
 
     /// 幅 w・高さ h の四角を、4 つの点(左上・右上・右下・左下)に写す射影(CATransform3D の行ベクトルの形)。
     /// Heckbert の正方形 → 四角形の式。写せない(3 点が一直線)ときは nil

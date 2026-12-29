@@ -26,8 +26,9 @@ struct PrepareView: View {
                 PlateBackdrop(plate: .prepare, k: k, column: col)
                 ScrollView {
                     ZStack(alignment: .top) {
-                        PlateTop(plate: .prepare, k: k, narrow: narrow)
-                        if !samples {
+                        // とても大きな文字: 写真の札の絵は出さない(大きな見出しが絵に重なるため)。上の光とフィルムだけ
+                        PlateTop(plate: .prepare, k: k, narrow: narrow, topOnly: ax ? 420 : nil)
+                        if !samples && !ax {
                             PrepareHeroCards(model: model, k: k)
                                 .frame(width: col, height: sc.m(OwnerPlate.prepare.split), alignment: .topLeading)
                         }
@@ -62,6 +63,8 @@ struct PrepareView: View {
         }
         .toolbarBackground(.hidden, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: model.styleID)
+        // 戻るボタン(OS の丸いボタン)の矢印を原画どおり白に
+        .tint(.white)
     }
 
     // MARK: 中身(原画の画素の位置)
@@ -72,7 +75,7 @@ struct PrepareView: View {
                 .padding(.top, sc.m(PrepareLayout.titleTop))
             subline(sc)
                 .padding(.top, sc.m(PrepareLayout.subGap))
-            Color.clear.frame(height: sc.m(PrepareLayout.heroGap))
+            Color.clear.frame(height: ax ? sc.m(40) : sc.m(PrepareLayout.heroGap))
             sectionHeader("選択した動画", sc)
             selectedCard(sc)
                 .padding(.top, sc.m(PrepareLayout.cardGap))
@@ -89,7 +92,7 @@ struct PrepareView: View {
 
     private func title(_ sc: OwnerScale) -> some View {
         Text(samples ? highlighted("サンプルで試す", "試す") : highlighted("選んだ動画で作る", "作る"))
-            .font(.system(size: sc.font(34.5), weight: .heavy))
+            .font(.system(size: sc.font(36.5), weight: .heavy))
             .fixedSize(horizontal: false, vertical: true)
             .padding(.leading, sc.m(52))
             .padding(.trailing, sc.m(40))
@@ -101,8 +104,8 @@ struct PrepareView: View {
         // サンプルの説明はオーナーの原画の文のまま(サンプルを「人気のテンプレート」と書いている。IOS_APP.md に記録)
         let text = samples ? "人気のテンプレートで、\n動画編集を体験してみましょう" : "AIが良い場面を選んで、\n1本の動画にまとめます"
         return Text(text)
-            .font(.system(size: sc.font(14.7)))
-            .lineSpacing(sc.font(2.6))
+            .font(.system(size: sc.font(15.8), weight: .medium))
+            .lineSpacing(sc.font(2.8))
             .foregroundStyle(OwnerArt.textSoft)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.leading, sc.m(51))
@@ -117,7 +120,7 @@ struct PrepareView: View {
                 .fill(OwnerArt.orange)
                 .frame(width: sc.m(9), height: sc.m(28))
             Text(text)
-                .font(.system(size: sc.font(14.3), weight: .bold))
+                .font(.system(size: sc.font(15.2), weight: .bold))
                 .foregroundStyle(OwnerArt.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -164,13 +167,13 @@ struct PrepareView: View {
             VStack(alignment: .leading, spacing: sc.m(PrepareLayout.cardLineGap)) {
                 if loadingAll {
                     Text(samples ? "サンプル動画を用意しています" : "動画を読み込んでいます")
-                        .font(.system(size: sc.font(13.4), weight: .bold))
+                        .font(.system(size: sc.font(14), weight: .bold))
                         .foregroundStyle(OwnerArt.text)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     let line = Self.cardTitle(days: days, count: clips.count)
                     Text(Format.keepTokensTogether(line))
-                        .font(.system(size: sc.font(13.4), weight: .bold))
+                        .font(.system(size: sc.font(14), weight: .bold))
                         .foregroundStyle(OwnerArt.text)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(line)
@@ -179,9 +182,9 @@ struct PrepareView: View {
                 if let length = Self.lengthLine(total: total), !loadingAll {
                     HStack(spacing: sc.m(9)) {
                         Image(systemName: "clock")
-                            .font(.system(size: sc.font(10.5), weight: .medium))
+                            .font(.system(size: sc.font(10.9), weight: .medium))
                         Text(length)
-                            .font(.system(size: sc.font(10.6)))
+                            .font(.system(size: sc.font(10.9)))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(OwnerArt.textSoft)
@@ -192,7 +195,7 @@ struct PrepareView: View {
             .padding(.leading, sc.m(36))
             .frame(maxWidth: .infinity, alignment: .leading)
             repick(sc)
-                .padding(.trailing, sc.m(23))
+                .padding(.trailing, sc.m(21))
         }
         .frame(maxWidth: .infinity, minHeight: sc.m(145))
         .padding(.vertical, ax ? sc.m(16) : 0)
@@ -206,14 +209,14 @@ struct PrepareView: View {
     private func repick(_ sc: OwnerScale) -> some View {
         PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos,
                      preferredItemEncoding: .current) {
-            HStack(spacing: sc.m(16)) {
+            HStack(spacing: sc.m(18)) {
                 Image(systemName: "shuffle")
-                    .font(.system(size: sc.font(12.5), weight: .semibold))
+                    .font(.system(size: sc.font(11.1), weight: .semibold))
                 Text("変更")
-                    .font(.system(size: sc.font(12.4), weight: .bold))
+                    .font(.system(size: sc.font(13.6), weight: .bold))
             }
             .foregroundStyle(OwnerArt.text)
-            .padding(.horizontal, sc.m(25))
+            .padding(.horizontal, sc.m(22))
             .frame(minHeight: sc.m(65))
             .background(GlassFill(top: Color(white: 0.17), bottom: Color(white: 0.145), edge: .white.opacity(0.09)))
             .frame(minWidth: 44, minHeight: 44)
@@ -400,14 +403,14 @@ struct PrepareView: View {
             .padding(.trailing, wide ? sc.m(20) : 0)
             .padding(.top, sc.m(r.minY))
             Text(s.cardName)
-                .font(.system(size: sc.font(13.5), weight: .bold))
+                .font(.system(size: sc.font(14.3), weight: .bold))
                 .foregroundStyle(OwnerArt.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, sc.m(PrepareLayout.cardTitleGap))
-                .padding(.leading, textX)
+                .padding(.leading, s.id == EditStyle.vlog.id && !wide ? sc.m(80) : textX)
             Text(Self.cardLines(s.id))
-                .font(.system(size: sc.font(10.8)))
-                .lineSpacing(sc.font(3))
+                .font(.system(size: sc.font(11.4)))
+                .lineSpacing(sc.font(3.2))
                 .foregroundStyle(OwnerArt.textSoft)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, sc.m(PrepareLayout.cardDescGap))
@@ -422,8 +425,8 @@ struct PrepareView: View {
                 if selected {
                     shape.strokeBorder(LinearGradient(colors: [Color(red: 1, green: 0.62, blue: 0.20),
                                                                Color(red: 0.98, green: 0.45, blue: 0.05)],
-                                                      startPoint: .top, endPoint: .bottom), lineWidth: sc.m(6))
-                        .shadow(color: OwnerArt.buttonGlow.opacity(0.75), radius: sc.m(16))
+                                                      startPoint: .top, endPoint: .bottom), lineWidth: sc.m(7))
+                        .shadow(color: OwnerArt.buttonGlow.opacity(0.85), radius: sc.m(18))
                 } else {
                     shape.strokeBorder(OwnerArt.cardEdge, lineWidth: 1)
                 }
@@ -483,23 +486,23 @@ struct PrepareView: View {
             } label: {
                 HStack(spacing: 0) {
                     Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: sc.font(18), weight: .medium))
+                        .font(.system(size: sc.font(20.4), weight: .medium))
                         .foregroundStyle(OwnerArt.text)
-                        .padding(.leading, sc.m(34))
+                        .padding(.leading, sc.m(32))
                     let layout = ax ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
                     layout {
                         Text("詳細設定")
-                            .font(.system(size: sc.font(12.6), weight: .semibold))
+                            .font(.system(size: sc.font(13.5), weight: .semibold))
                             .foregroundStyle(OwnerArt.text)
                         if !ax { Spacer(minLength: 8) }
                         Text(Self.detailsCategories)
-                            .font(.system(size: sc.font(11)))
+                            .font(.system(size: sc.font(11.2)))
                             .foregroundStyle(OwnerArt.textSoft)
                     }
                     .padding(.leading, sc.m(34))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: sc.font(13), weight: .semibold))
+                        .font(.system(size: sc.font(14.4), weight: .semibold))
                         .foregroundStyle(OwnerArt.text)
                         .rotationEffect(.degrees(showDetails ? 180 : 0))
                         .padding(.leading, sc.m(22))
@@ -582,7 +585,7 @@ struct PrepareView: View {
 
     /// 下の帯の高さ(「1本にまとめる」の上から画面の下まで。原画 1583 → 1846。大きな文字では少し高く)
     private func bottomBarHeight(_ sc: OwnerScale) -> CGFloat {
-        sc.m(1846 - 1583) + max(0, sc.type - 1) * sc.m(90)
+        sc.m(PrepareLayout.screenHeight - 1583) + max(0, sc.type - 1) * sc.m(90)
     }
 
     private func bottomBar(_ sc: OwnerScale) -> some View {
@@ -592,9 +595,9 @@ struct PrepareView: View {
             } label: {
                 HStack(spacing: sc.m(31)) {
                     Image(systemName: "play.fill")
-                        .font(.system(size: sc.font(17), weight: .bold))
+                        .font(.system(size: sc.font(20), weight: .bold))
                     Text("1本にまとめる")
-                        .font(.system(size: sc.font(17), weight: .bold))
+                        .font(.system(size: sc.font(17.5), weight: .bold))
                 }
                 .padding(.vertical, sc.m(8))
             }
@@ -608,10 +611,10 @@ struct PrepareView: View {
             .padding(.trailing, sc.m(47))
             HStack(spacing: sc.m(20)) {
                 Image(systemName: "lock.fill")
-                    .font(.system(size: sc.font(11), weight: .medium))
+                    .font(.system(size: sc.font(12), weight: .medium))
                     .accessibilityHidden(true)
                 Text(model.isFailed ? "動画を選び直すと作れます" : "作成中はアプリを開いたままにしてください")
-                    .font(.system(size: sc.font(11)))
+                    .font(.system(size: sc.font(12.4)))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("bottomCaption")
@@ -682,20 +685,22 @@ enum PrepareLayout {
     /// 見出しの枠の下 → 2 行の説明の枠の上
     static let subGap: CGFloat = 20
     /// 説明の枠の下 →「選択した動画」の枠の上
-    static let heroGap: CGFloat = 416
+    static let heroGap: CGFloat = 418
     /// 「選択した動画」→ カード(892)
-    static let cardGap: CGFloat = 15
+    static let cardGap: CGFloat = 17
     /// カードの 2 行の間
-    static let cardLineGap: CGFloat = 12
+    static let cardLineGap: CGFloat = 13
     /// カードの下(1037)→「仕上がりスタイル」の枠の上
-    static let section2Gap: CGFloat = 50
+    static let section2Gap: CGFloat = 54
     /// 「仕上がりスタイル」→ スタイルのカード(1142)
-    static let stylesGap: CGFloat = 16
+    static let stylesGap: CGFloat = 19
     /// 写真の下 → カードの名前の枠の上 / 名前の枠の下 → 説明の枠の上
     static let cardTitleGap: CGFloat = 1
     static let cardDescGap: CGFloat = 15
     /// スタイルのカードの下(1416)→ 詳細設定の行(1457)
     static let detailsGap: CGFloat = 41
     /// 「1本にまとめる」の下(1693)→ 鍵の行の枠の上
-    static let captionGap: CGFloat = 23
+    static let captionGap: CGFloat = 21
+    /// 画面の高さ(原画の画素で 956pt = 1851。原画の絵は 1846 で、下の 5 画素ぶん足りない。下に付ける部品はこの高さから測る)
+    static let screenHeight: CGFloat = 1851
 }

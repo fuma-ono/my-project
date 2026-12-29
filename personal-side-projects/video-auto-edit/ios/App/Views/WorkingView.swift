@@ -52,7 +52,7 @@ struct WorkingView: View {
                 Spacer(minLength: 24)
             }
             Text(highlighted(model.workTitle, "1本"))
-                .font(.system(size: sc.font(31), weight: .heavy))
+                .font(.system(size: sc.font(33.3), weight: .heavy))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, sc.m(40))
@@ -60,7 +60,7 @@ struct WorkingView: View {
                 .accessibilityLabel(model.workTitle)
                 .accessibilityAddTraits(.isHeader)
             Text(Self.displayStatus(model.status))
-                .font(.system(size: sc.font(18)))
+                .font(.system(size: sc.font(19.5)))
                 .foregroundStyle(OwnerArt.textSoft)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -82,7 +82,7 @@ struct WorkingView: View {
                     .font(.system(size: sc.font(16), weight: .medium))
                     .accessibilityHidden(true)
                 Text("アプリを閉じると止まります")
-                    .font(.system(size: sc.font(13.9)))
+                    .font(.system(size: sc.font(14.6)))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .foregroundStyle(OwnerArt.text.opacity(0.9))
@@ -212,5 +212,5 @@ enum WorkingLayout {
     /// カプセルの下(1569)→「中止」(1605)
     static let cancelGap: CGFloat = 36
     /// 「中止」の下(1699)→ 画面の下
-    static let bottom: CGFloat = 147
+    static let bottom: CGFloat = 152
 }
