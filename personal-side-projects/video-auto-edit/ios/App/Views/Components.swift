@@ -34,17 +34,10 @@ enum Palette {
     static let destructiveText = Color("DestructiveText")
     /// 処理中・できあがりの暗い舞台(ライトでも同じ #0B0B0C)
     static let stage = Color("StageBackground")
-    /// ホームのコマの帯(アイコンの帯と同じ色 #2B1712)
+    /// ホームのコマの帯 #2B1712(前のアイコンの帯の色。2026-12-29 からアイコンはオーナーの原画)
     static let band = Color(red: 0x2B / 255, green: 0x17 / 255, blue: 0x12 / 255)
     /// ホームの大きなコマの影の色 #3A1A10
     static let heroShadow = Color(red: 0x3A / 255, green: 0x1A / 255, blue: 0x10 / 255)
-    /// アイコンの前のコマの縁の色 #FFF8F3
-    static let iconCard = Color(red: 1, green: 0xF8 / 255, blue: 0xF3 / 255)
-    /// アイコンの地のグラデーション(#FF9A62 → #D9482A)。グラデーションはアイコンだけに使う
-    static var iconGradient: LinearGradient {
-        LinearGradient(colors: [Color(red: 1, green: 0x9A / 255, blue: 0x62 / 255), Color(red: 0xD9 / 255, green: 0x48 / 255, blue: 0x2A / 255)],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
 }
 
 extension Color {
@@ -545,65 +538,27 @@ struct ToolGrid: View {
 
 // MARK: - アプリの印(仕様 8.1・11)
 
-/// アプリアイコン(tools/AppIcon.svg)と同じ形の小さな印: 柿色のグラデーションの角丸に、撮った動画のコマ 3 枚(前の 1 枚は夕暮れの絵)と、
-/// それを束ねるフィルムの帯。再生の三角は使わない(小さな大きさで有名な動画アプリの印に見えないように。2026-12-25)。
-/// 座標は SVG の 1024 の格子のまま書き、大きさに合わせて縮める。40pt より小さいときは帯の穴を省く。飾りなので読み上げには出さない
+/// アプリの印: アプリアイコンと同じ画像(オーナーの原画から tools/make_icon.py が切り出して縮めた BrandMark.imageset。
+/// 64pt の 1x/2x/3x = 64・128・192px)を、アプリの角丸で切り抜いて置くだけ。コードで描き直さない(2026-12-29 オーナーの指示
+/// 「アイコンはこれにしてください ピクセル単位で再現すること」)。飾りなので読み上げには出さない
 struct BrandMark: View {
     var size: CGFloat = 28
 
     /// 角丸の半径(大きさに対する割合。ホーム 28pt で 7、このアプリについて 64pt で 14 = 仕様の値)
     nonisolated static func cornerRadius(_ size: CGFloat) -> CGFloat { size * (size >= 48 ? 0.219 : 0.25) }
 
-    var body: some View {
-        Canvas { ctx, sz in
-            let k = sz.width / 1024
-            ctx.scaleBy(x: k, y: k)
-            ctx.translateBy(x: 512, y: 506)
-            let card = CGRect(x: -250, y: -175, width: 500, height: 350)
-            // 後ろの 2 枚(白 0.34・0.60)
-            for (dx, dy, deg, alpha) in [(-30.0, -84.0, -11.0, 0.34), (24.0, -46.0, 7.0, 0.60)] {
-                var c = ctx
-                c.translateBy(x: dx, y: dy)
-                c.rotate(by: .degrees(deg))
-                c.fill(Path(roundedRect: card, cornerRadius: 60, style: .continuous), with: .color(.white.opacity(alpha)))
-            }
-            ctx.translateBy(x: 0, y: 40)
-            // 前のコマ: 生成りの縁と、夕暮れの空・太陽
-            ctx.fill(Path(roundedRect: card, cornerRadius: 60, style: .continuous), with: .color(Palette.iconCard))
-            let win = CGRect(x: -214, y: -139, width: 428, height: 278)
-            var w = ctx
-            w.clip(to: Path(roundedRect: win, cornerRadius: 34, style: .continuous))
-            w.fill(Path(win), with: .linearGradient(Gradient(colors: [Self.skyTop, Self.skyBottom]),
-                                                    startPoint: CGPoint(x: 0, y: win.minY), endPoint: CGPoint(x: 0, y: win.maxY)))
-            w.fill(Path(ellipseIn: CGRect(x: -140, y: -80, width: 140, height: 140)), with: .color(Self.sun))
-            // 帯(コマより左右 40 はみ出す)と、裏へ回り込む折り目
-            let band = CGRect(x: -290, y: 10, width: 580, height: 120)
-            ctx.fill(Path(roundedRect: band, cornerRadius: 14, style: .continuous), with: .color(Palette.band))
-            for x in [-290.0, 266.0] {
-                ctx.fill(Path(roundedRect: CGRect(x: x, y: 10, width: 24, height: 120), cornerRadius: 10, style: .continuous),
-                         with: .color(.black.opacity(0.38)))
-            }
-            // フィルムの穴(小さいと潰れるので 40pt 以上だけ)
-            if sz.width >= 40 {
-                for i in 0..<8 {
-                    let x = -243 + Double(i) * 66
-                    for y in [28.0, 96.0] {
-                        ctx.fill(Path(roundedRect: CGRect(x: x, y: y, width: 36, height: 22), cornerRadius: 6, style: .continuous),
-                                 with: .color(Self.hole))
-                    }
-                }
-            }
-        }
-        .frame(width: size, height: size)
-        .background(RoundedRectangle(cornerRadius: Self.cornerRadius(size), style: .continuous).fill(Palette.iconGradient))
-        .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius(size), style: .continuous))
-        .accessibilityHidden(true)
-    }
+    /// アセットの名前(App/Assets.xcassets/BrandMark.imageset)
+    nonisolated static let assetName = "BrandMark"
 
-    private static let skyTop = Color(red: 1, green: 0xB2 / 255, blue: 0x7A / 255)
-    private static let skyBottom = Color(red: 0xA8 / 255, green: 0x6F / 255, blue: 0xB8 / 255)
-    private static let sun = Color(red: 1, green: 0xE6 / 255, blue: 0xA3 / 255)
-    private static let hole = Color(red: 1, green: 0xF1 / 255, blue: 0xE6 / 255)
+    var body: some View {
+        Image(Self.assetName)
+            .resizable()
+            .interpolation(.high)
+            .antialiased(true)
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius(size), style: .continuous))
+            .accessibilityHidden(true)
+    }
 }
 
 // MARK: - サンプルのコマ
