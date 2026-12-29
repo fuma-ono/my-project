@@ -29,6 +29,8 @@ enum ScreenshotHooks {
     static let darkMode = flag("-VAEDarkMode")
     /// 文字をとても大きく(アクセシビリティのサイズ)して撮る
     static let largeText = flag("-VAELargeText")
+    /// サンプル動画を、写真から選んだ動画と同じに扱う(作る前の確認・処理中の「自分の動画」の画面を撮るため。写真の中身は使わない)
+    static let samplesAsPicked = flag("-VAESamplesAsPicked")
 
     /// 見本の字幕(完成動画の中の時刻。1 行 16 文字以内)
     static let demoSubtitleEvents: [SubtitleEvent] = [

@@ -1,0 +1,249 @@
+import PhotosUI
+import SwiftUI
+import VAECore
+
+/// ホームの帯の文(前のデザインのコマの帯。作る前の確認の「選択した動画」のカードの 1 行目と同じ形)
+enum HomeHero {
+    /// 「12月24日・3本を1本に」(今日の日付)
+    static func bandText(_ date: Date = Date()) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let day = TitlePlanner.Day(c.year ?? 2026, c.month ?? 1, c.day ?? 1)
+        return "\(Format.day(day))・3本を1本に"
+    }
+}
+
+/// A ホーム(オーナーの原画 Home-owner-mock.png、2026-12-29): 暗い地に柿色の光、写真の札 3 枚とフィルムの輪(背景の板の絵)、
+/// 左上にアプリアイコンの印と「Clipwrap」、見出し(「1本」だけ柿色)、柿色の「動画を選ぶ」、下線の「サンプルで試す」、鍵の行。
+/// 寸法は原画の画素(m)で書き、欄の幅 / 852 倍にする(OwnerArt)
+struct HomeView: View {
+    @ObservedObject var model: EditorModel
+    @State private var showAbout = false
+    /// 文字の大きさの設定の倍率(標準 = 100)
+    @ScaledMetric(relativeTo: .body) private var typeUnit: CGFloat = 100
+
+    var body: some View {
+        GeometryReader { geo in
+            let col = OwnerArt.columnWidth(geo.size.width)
+            let k = Self.k(column: col, height: geo.size.height)
+            let width = OwnerArt.mockWidth * k
+            let narrow = width < geo.size.width - 1
+            let sc = OwnerScale(k: k, type: typeUnit / 100)
+            ZStack(alignment: .top) {
+                PlateBackdrop(plate: .home, k: k, column: width)
+                ScrollView {
+                    ZStack(alignment: .top) {
+                        PlateTop(plate: .home, k: k, narrow: narrow)
+                        content(sc)
+                            .frame(width: width)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .noTopEdgeEffect()
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+        .background(OwnerArt.ink.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showAbout) { AboutView() }
+    }
+
+    /// 欄の幅に合わせた倍率。縦が足りない広い画面(iPad の横)では、原画の高さが入るまで小さく(ただし iPhone SE の幅 375pt の倍率より小さくしない)
+    nonisolated static func k(column: CGFloat, height: CGFloat) -> CGFloat {
+        let byWidth = column / OwnerArt.mockWidth
+        guard column > 440 else { return byWidth }
+        return max(375 / OwnerArt.mockWidth, min(byWidth, height / OwnerArt.homeHeight))
+    }
+
+    // MARK: 中身(原画の画素の位置)
+
+    private func content(_ sc: OwnerScale) -> some View {
+        VStack(spacing: 0) {
+            topRow(sc)
+                .padding(.top, sc.m(145))
+            heroTap(sc)
+            headline(sc)
+                .padding(.top, sc.m(HomeLayout.headlineGap))
+            subline(sc)
+                .padding(.top, sc.m(HomeLayout.subGap))
+            pickButton(sc)
+                .padding(.top, sc.m(HomeLayout.buttonGap))
+            samplesButton(sc)
+                .padding(.top, sc.m(HomeLayout.sampleGap))
+            privacy(sc)
+                .padding(.top, sc.m(HomeLayout.lockGap))
+            Spacer(minLength: sc.m(60))
+        }
+    }
+
+    /// 左上の印(アプリアイコンの原画)+「Clipwrap」、右に「このアプリについて」の丸
+    private func topRow(_ sc: OwnerScale) -> some View {
+        ZStack(alignment: .topLeading) {
+            BrandMark(size: sc.m(89))
+                .padding(.leading, sc.m(56.5))
+            Text(AppInfo.displayName)
+                .font(.system(size: sc.font(22), weight: .bold))
+                .foregroundStyle(OwnerArt.text)
+                .fixedSize()
+                .frame(height: sc.m(89))
+                .offset(y: sc.m(HomeLayout.titleDY))
+                .padding(.leading, sc.m(HomeLayout.titleX))
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("appTitle")
+            Button {
+                showAbout = true
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.system(size: sc.font(21), weight: .semibold))
+                    .foregroundStyle(OwnerArt.text)
+                    .frame(width: sc.m(86), height: sc.m(86))
+                    .background(Circle().fill(Color(red: 0x14 / 255, green: 0x15 / 255, blue: 0x1A / 255)))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressDimStyle())
+            .accessibilityLabel("このアプリについて")
+            .accessibilityIdentifier("aboutButton")
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(.leading, sc.m(726))
+            .offset(y: sc.m(137 - 145))
+        }
+        .frame(maxWidth: .infinity, minHeight: sc.m(89), alignment: .topLeading)
+    }
+
+    /// 写真の札とフィルムの輪(背景の板の絵)の所。押すと「サンプルで試す」と同じ(同じ働きのボタンがあるので読み上げには出さない)
+    private func heroTap(_ sc: OwnerScale) -> some View {
+        Button { model.startWithSamples() } label: {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: sc.m(HomeLayout.heroBottom - 234))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressDimStyle(pressed: 1))
+        .accessibilityHidden(true)
+        .accessibilityIdentifier("homeHero")
+    }
+
+    private func headline(_ sc: OwnerScale) -> some View {
+        Text(highlighted("撮った動画を、\n選ぶだけで1本に", "1本"))
+            .font(.system(size: sc.font(40), weight: .heavy))
+            .lineSpacing(sc.font(0.6))
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, sc.m(HomeLayout.textX))
+            .padding(.trailing, sc.m(40))
+            .accessibilityLabel("撮った動画を、選ぶだけで1本に")
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func subline(_ sc: OwnerScale) -> some View {
+        let sub = "AIが良い場面を選んで、音楽と字幕をつけます"
+        return Text(Format.keepTokensTogether(sub, separator: "、"))
+            .font(.system(size: sc.font(18)))
+            .tracking(sc.font(0.2))
+            .foregroundStyle(OwnerArt.textSoft)
+            .lineLimit(sc.type <= 1 ? 1 : nil)
+            .minimumScaleFactor(0.85)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, sc.m(HomeLayout.subX))
+            .padding(.trailing, sc.m(30))
+            .accessibilityLabel(sub)
+    }
+
+    private func pickButton(_ sc: OwnerScale) -> some View {
+        // 写真の読み取りの許可は求めない(PhotosPicker は許可不要)。.current: 動画を変換せずに受け取る(画質・HDR・撮影日時を保つ)
+        PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos,
+                     preferredItemEncoding: .current) {
+            ZStack {
+                HStack(spacing: sc.m(48)) {
+                    Image(systemName: "photo.on.rectangle.angled")
+                        .font(.system(size: sc.font(24), weight: .semibold))
+                    Text("動画を選ぶ")
+                        .font(.system(size: sc.font(20.8), weight: .bold))
+                }
+                .offset(x: sc.m(-13))
+                HStack {
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: sc.font(17), weight: .semibold))
+                        .padding(.trailing, sc.m(50))
+                }
+                .accessibilityHidden(true)
+            }
+            .padding(.vertical, sc.m(10))
+        }
+        .buttonStyle(OwnerPrimaryButtonStyle(height: sc.m(129), glow: sc.m(30)))
+        .padding(.horizontal, sc.m(62))
+        .accessibilityLabel("動画を選ぶ")
+        .accessibilityIdentifier("pickVideos")
+        .accessibilityHint("写真から動画を選びます。一度に30本まで選べます")
+    }
+
+    private func samplesButton(_ sc: OwnerScale) -> some View {
+        Button {
+            model.startWithSamples()
+        } label: {
+            Text("サンプルで試す")
+                .font(.system(size: sc.font(18), weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.93))
+                .fixedSize()
+                .overlay(alignment: .bottom) {
+                    // 下線(原画: 3 画素、#494949)
+                    Rectangle()
+                        .fill(Color(white: 0x4A / 255))
+                        .frame(height: max(1, sc.m(3)))
+                        .padding(.horizontal, sc.m(-2))
+                        .offset(y: sc.m(HomeLayout.underlineDY))
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressDimStyle(pressed: 0.6))
+        .accessibilityIdentifier("trySamples")
+        .accessibilityHint("アプリが描いた見本の動画3本で試します")
+    }
+
+    private func privacy(_ sc: OwnerScale) -> some View {
+        HStack(spacing: sc.m(27)) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: sc.font(14), weight: .medium))
+            Text("端末の中だけで処理・登録なし・無料")
+                .font(.system(size: sc.font(13.4)))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(OwnerArt.textDim)
+        .offset(x: sc.m(7))
+        .padding(.horizontal, sc.m(30))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("端末の中だけで処理・登録なし・無料")
+        .accessibilityIdentifier("privacyCaption")
+    }
+}
+
+/// ホームの縦の間(原画の画素)。CI のスクリーンショットと原画を重ねて合わせた値
+enum HomeLayout {
+    /// 上の行(印の上 145 から 89)の下から、絵の所の下まで
+    static let heroBottom: CGFloat = 990
+    /// 文字の左(見出し・下の文)
+    static let textX: CGFloat = 76
+    static let subX: CGFloat = 75
+    /// 「Clipwrap」の左と、印の真ん中からの縦のずれ
+    static let titleX: CGFloat = 178
+    static let titleDY: CGFloat = 4
+    /// 絵の所の下 → 見出しの文字の枠の上
+    static let headlineGap: CGFloat = 1019 - heroBottom
+    /// 見出しの枠の下 → 下の文の枠の上
+    static let subGap: CGFloat = 27.7
+    /// 下の文の枠の下 → 「動画を選ぶ」の上(1380)
+    static let buttonGap: CGFloat = 107.3
+    /// 「動画を選ぶ」の下(1509)→「サンプルで試す」の当たり(高さ 44pt = 85 画素。文字は真ん中)の上
+    static let sampleGap: CGFloat = 26.5
+    /// 「サンプルで試す」の文字の下から下線まで
+    static let underlineDY: CGFloat = 13.3
+    /// 「サンプルで試す」の当たりの下 → 鍵の行の上
+    static let lockGap: CGFloat = 57.4
+}

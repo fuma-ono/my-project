@@ -248,7 +248,7 @@ final class ScreenshotTests: XCTestCase {
         sleep(1)
         snap("03_style_yuttari")
         app.buttons["style-vlog"].tap()
-        let details = app.buttons["細かい設定"]
+        let details = app.buttons["詳細設定"]
         if details.exists {
             details.tap()
             sleep(1)
@@ -436,6 +436,36 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
         snapHomeScreenIcon("13_homescreen_icon")
+    }
+
+    /// 自分の動画のときの見た目(サンプル動画を「写真から選んだ動画」として並べる -VAESamplesAsPicked): 作る前の確認(見出し
+    /// 「選んだ動画で作る」・札とカードの絵が動画のコマ)と処理中(札に今見ている動画のコマ)。最後に中止する
+    @MainActor
+    func test07_OwnVideoLook() throws {
+        try XCTSkipIf(isPad, "iPad は test06")
+        let app = launch(["-VAESamplesAsPicked"])
+        openSamples(app)
+        XCTAssertTrue(app.staticTexts["prepareTitle"].exists, "作る前の確認の見出しが無い")
+        XCTAssertEqual(app.staticTexts["prepareTitle"].label, "選んだ動画で作る")
+        snap("02_prepare_own")
+        app.buttons["detailsDisclosure"].tap()
+        sleep(1)
+        XCTAssertTrue(app.segmentedControls["bgmPicker"].waitForExistence(timeout: 5) || app.otherElements["bgmPicker"].exists,
+                      "BGM の設定が無い")
+        app.swipeUp()
+        sleep(1)
+        snap("03_prepare_details_own")
+        app.swipeDown()
+        sleep(1)
+        startEditing(app)
+        waitForWorking(app)
+        sleep(2)
+        snap("04_working_own")
+        app.buttons["cancelEdit"].tap()
+        let confirm = app.buttons["中止する"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "中止の確認が出ない")
+        confirm.tap()
+        require(app.descendants(matching: .any)["stoppedMessage"], timeout: 120, "止めた知らせが出ない")
     }
 
     /// 要素が出るのを待つ。出なければ、その時の画面を撮り、見えている文字・ボタンをログに出してから失敗にする(CI のログで原因がわかるように)

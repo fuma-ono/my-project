@@ -22,13 +22,12 @@ private struct ScreenshotAppearance: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         #if DEBUG
+        // アプリはいつもダーク(RootView)。-VAEDarkMode は前からの撮り方の名前のまま残す(同じ見た目になる)
         if ScreenshotHooks.largeText {
             content
-                .preferredColorScheme(ScreenshotHooks.darkMode ? .dark : nil)
                 .dynamicTypeSize(.accessibility3)
         } else {
             content
-                .preferredColorScheme(ScreenshotHooks.darkMode ? .dark : nil)
         }
         #else
         content

@@ -1,0 +1,364 @@
+import QuartzCore
+import SwiftUI
+import UIKit
+
+// オーナーの画面の原画(2026-12-29。ホーム・作る前の確認・処理中)を画面にする部品。
+// 原画は iPhone 6.9 インチ(440pt 幅)の 852×1847 画素。寸法はすべて原画の画素(m)で書き、k = 画面の欄の幅 / 852 で pt にする
+// (6.9 インチでは k = 0.5164 = 1pt あたり 1.936 画素)。背景の絵は原画から切り出した板(Owner*Plate、tools/owner_screens.py)。
+// 板は縮めるだけで、縦横の比は変えない。文字・ボタン・カードはアプリが描く(原画の寸法・色に合わせる)
+
+/// 原画の寸法と色
+enum OwnerArt {
+    /// 原画の幅(画素)
+    static let mockWidth: CGFloat = 852
+    /// 原画の高さ(ホームは 1847、ほかは 1846)
+    static let homeHeight: CGFloat = 1847
+    static let screenHeight: CGFloat = 1846
+    /// 6.9 インチの k(440 / 852)。文字の大きさはこれを基準(1 倍)にする
+    static let k69: CGFloat = 440 / 852
+
+    /// 欄の幅(画面の幅。iPad・横向きでは真ん中の欄)。560pt より広くしない(広い画面で絵と文字が大きくなりすぎないように)
+    static func columnWidth(_ screenWidth: CGFloat) -> CGFloat { min(screenWidth, 560) }
+
+    // MARK: 色(原画から取った値)
+
+    /// 地の黒 #07080C(ホームの見出しのまわり)
+    static let ink = Color(red: 0x07 / 255, green: 0x08 / 255, blue: 0x0C / 255)
+    /// 強調の柿色 #FA7A0E(「1本」「試す」・見出しの印)
+    static let orange = Color(red: 0xFA / 255, green: 0x7A / 255, blue: 0x0E / 255)
+    /// 主ボタンの面(上 #FE9016 → 下 #F45A04。左上が明るい)
+    static let buttonTop = Color(red: 0xFE / 255, green: 0x92 / 255, blue: 0x1A / 255)
+    static let buttonBottom = Color(red: 0xF2 / 255, green: 0x55 / 255, blue: 0x03 / 255)
+    /// 主ボタンのまわりの光
+    static let buttonGlow = Color(red: 1, green: 0x6A / 255, blue: 0x10 / 255)
+    /// カードの面 #1B1B20(上)→ #17181D(下)
+    static let cardTop = Color(red: 0x1D / 255, green: 0x1D / 255, blue: 0x22 / 255)
+    static let cardBottom = Color(red: 0x17 / 255, green: 0x18 / 255, blue: 0x1D / 255)
+    /// カードの縁(明るい細い線)
+    static let cardEdge = Color.white.opacity(0.10)
+    /// 本文の白・補足の灰色(地 #07080C の上でどちらも 4.5:1 より高い: 0.82 の白で 12:1、0.62 で 6.8:1)
+    static let text = Color.white
+    static let textSoft = Color.white.opacity(0.82)
+    static let textDim = Color.white.opacity(0.70)
+}
+
+/// 文字の大きさ: 原画の 6.9 インチの pt(design)× 画面の倍率(z = k / k69)× 文字の大きさの設定(標準で 1)
+struct OwnerScale {
+    /// 1 画素(原画)= k pt
+    let k: CGFloat
+    /// 文字の大きさの設定の倍率(標準 = 1)
+    let type: CGFloat
+    var z: CGFloat { k / OwnerArt.k69 }
+    /// 原画の画素 → pt
+    func m(_ px: CGFloat) -> CGFloat { px * k }
+    /// 文字の pt(6.9 インチの標準の文字の大きさで design pt)
+    func font(_ design: CGFloat) -> CGFloat { design * z * type }
+}
+
+// MARK: - 板(背景の絵)の一部
+
+/// 板(原画から切り出した背景の絵)の rect(原画の画素)の所を、k 倍で描く。縦横の比は変えない。
+/// fade*: その辺から内側へ、原画の画素でその幅だけ透明から不透明へなめらかに(ほかの絵・地の色とつなぐ所だけ)
+struct PlatePiece: View {
+    let name: String
+    let plateSize: CGSize
+    let rect: CGRect
+    let k: CGFloat
+    var fadeTop: CGFloat = 0
+    var fadeBottom: CGFloat = 0
+    var fadeLeading: CGFloat = 0
+    var fadeTrailing: CGFloat = 0
+
+    var body: some View {
+        Image(name)
+            .resizable()
+            .interpolation(.high)
+            .antialiased(true)
+            .frame(width: plateSize.width * k, height: plateSize.height * k)
+            .offset(x: -rect.minX * k, y: -rect.minY * k)
+            .frame(width: rect.width * k, height: rect.height * k, alignment: .topLeading)
+            .clipped()
+            .mask(Self.fade(length: rect.height, start: fadeTop, end: fadeBottom, axis: .vertical))
+            .mask(Self.fade(length: rect.width, start: fadeLeading, end: fadeTrailing, axis: .horizontal))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// 両端からのフェードの帯(長さ length の中で、始め start・終わり end の画素)
+    static func fade(length: CGFloat, start: CGFloat, end: CGFloat, axis: Axis) -> LinearGradient {
+        let a = min(0.5, max(0, start / max(1, length)))
+        let b = min(0.5, max(0, end / max(1, length)))
+        var stops: [Gradient.Stop] = []
+        stops.append(.init(color: a > 0 ? .clear : .black, location: 0))
+        if a > 0 { stops.append(.init(color: .black, location: a)) }
+        if b > 0 { stops.append(.init(color: .black, location: 1 - b)) }
+        stops.append(.init(color: b > 0 ? .clear : .black, location: 1))
+        return LinearGradient(stops: stops,
+                              startPoint: axis == .vertical ? .top : .leading,
+                              endPoint: axis == .vertical ? .bottom : .trailing)
+    }
+}
+
+/// 3 つの画面の板
+enum OwnerPlate {
+    case home, prepare, working
+
+    var name: String {
+        switch self {
+        case .home: return "OwnerHomePlate"
+        case .prepare: return "OwnerPreparePlate"
+        case .working: return "OwnerWorkingPlate"
+        }
+    }
+
+    var size: CGSize {
+        CGSize(width: OwnerArt.mockWidth, height: self == .home ? OwnerArt.homeHeight : OwnerArt.screenHeight)
+    }
+
+    /// 上の絵と下の絵の分かれ目(原画の画素)。上は内容と一緒に動き(スクロール)、下は画面の下に付ける。
+    /// 6.9 インチの標準の文字の大きさでは、2 つはちょうど原画どおりにつながる(重なる所は同じ画素)
+    var split: CGFloat {
+        switch self {
+        case .home: return 1010
+        case .prepare: return 830
+        case .working: return 1140
+        }
+    }
+}
+
+/// 画面の背景: 地の黒 + 板の下の部分(画面の下に付ける)+ 広い画面では四隅の光。
+/// 板の上の部分は内容と一緒に描く(`PlateTop`)
+struct PlateBackdrop: View {
+    let plate: OwnerPlate
+    let k: CGFloat
+    /// 欄の幅(画面より狭いとき、左右をなめらかに地の黒へ)
+    let column: CGFloat
+
+    var body: some View {
+        GeometryReader { geo in
+            let s = plate.size
+            let narrow = column < geo.size.width - 1
+            ZStack(alignment: .bottom) {
+                OwnerArt.ink
+                if narrow {
+                    // 広い画面: 画面の左上・右下の角にも原画の角の光
+                    PlatePiece(name: plate.name, plateSize: s, rect: CGRect(x: 0, y: 0, width: 340, height: 620),
+                               k: k, fadeBottom: 300, fadeTrailing: 200)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    PlatePiece(name: plate.name, plateSize: s,
+                               rect: CGRect(x: s.width - 340, y: s.height - 560, width: 340, height: 560),
+                               k: k, fadeTop: 280, fadeLeading: 200)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                }
+                PlatePiece(name: plate.name, plateSize: s,
+                           rect: CGRect(x: 0, y: plate.split, width: s.width, height: s.height - plate.split),
+                           k: k, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
+                    .frame(width: column)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+/// 板の上の部分(内容と一緒に動く)。下の端は、下の部分とつなぐために 70 画素で透明へ
+struct PlateTop: View {
+    let plate: OwnerPlate
+    let k: CGFloat
+    let narrow: Bool
+
+    var body: some View {
+        let s = plate.size
+        PlatePiece(name: plate.name, plateSize: s, rect: CGRect(x: 0, y: 0, width: s.width, height: plate.split + 70),
+                   k: k, fadeBottom: 70, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
+    }
+}
+
+// MARK: - 自分の動画のコマ(板のサンプルの写真の札の上に重ねる)
+
+/// 板の上の写真の札 1 枚の 4 つの角(原画の画素、左上・右上・右下・左下。札の白い縁の外側の接線の交点)
+struct CardQuad: Sendable, Equatable {
+    let tl: CGPoint, tr: CGPoint, br: CGPoint, bl: CGPoint
+
+    /// 札の幅・高さの目安(原画の画素。上の辺・左の辺の長さ)
+    var width: CGFloat { hypot(tr.x - tl.x, tr.y - tl.y) }
+    var height: CGFloat { hypot(bl.x - tl.x, bl.y - tl.y) }
+
+    /// 原画の画素の 4 点を k 倍した点
+    func scaled(_ k: CGFloat) -> [CGPoint] { [tl, tr, br, bl].map { CGPoint(x: $0.x * k, y: $0.y * k) } }
+
+    /// 幅 w・高さ h の四角を、4 つの点(左上・右上・右下・左下)に写す射影(CATransform3D の行ベクトルの形)。
+    /// Heckbert の正方形 → 四角形の式。写せない(3 点が一直線)ときは nil
+    static func projection(width w: CGFloat, height h: CGFloat, to p: [CGPoint]) -> CATransform3D? {
+        guard p.count == 4, w > 0, h > 0 else { return nil }
+        let (x0, y0, x1, y1) = (p[0].x, p[0].y, p[1].x, p[1].y)
+        let (x2, y2, x3, y3) = (p[2].x, p[2].y, p[3].x, p[3].y)
+        let dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2
+        let sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3
+        let den = dx1 * dy2 - dx2 * dy1
+        guard abs(den) > 1e-9 else { return nil }
+        let g = (sx * dy2 - dx2 * sy) / den
+        let hh = (dx1 * sy - sx * dy1) / den
+        // 正方形 (u, v) ∈ [0,1]² → 四角形: x = (a u + b v + c) / (g u + h v + 1)
+        let a = x1 - x0 + g * x1, b = x3 - x0 + hh * x3, c = x0
+        let d = y1 - y0 + g * y1, e = y3 - y0 + hh * y3, f = y0
+        // u = x / w, v = y / h
+        var t = CATransform3DIdentity
+        t.m11 = a / w; t.m21 = b / h; t.m41 = c
+        t.m12 = d / w; t.m22 = e / h; t.m42 = f
+        t.m13 = 0; t.m23 = 0; t.m33 = 1; t.m43 = 0
+        t.m14 = g / w; t.m24 = hh / h; t.m44 = 1
+        return t
+    }
+
+    /// 射影で点を写す(テスト用)
+    static func apply(_ t: CATransform3D, _ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        let w = x * t.m14 + y * t.m24 + t.m44
+        return CGPoint(x: (x * t.m11 + y * t.m21 + t.m41) / w, y: (x * t.m12 + y * t.m22 + t.m42) / w)
+    }
+}
+
+/// 写真の札 1 枚(白い縁・角丸)を、板の上の札の 4 つの角に合わせて重ねる。描くのは自分の動画のコマ(サンプルの時は描かない)
+struct QuadCard<Content: View>: View {
+    let quad: CardQuad
+    let k: CGFloat
+    /// 角の丸み・縁の太さ(原画の画素)
+    var radius: CGFloat = 30
+    var border: CGFloat = 6
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        // 札を原画の画素の大きさで作ってから、4 つの角に写す(写すと k 倍の点になる)
+        let w = quad.width, h = quad.height
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let card = ZStack {
+            Rectangle().fill(Color(white: 0.16))
+            content()
+        }
+        .frame(width: w, height: h)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color(white: 0.93), lineWidth: border))
+        .frame(width: w, height: h, alignment: .topLeading)
+        if let t = CardQuad.projection(width: w, height: h, to: quad.scaled(k)) {
+            card
+                .projectionEffect(ProjectionTransform(t))
+                .frame(width: 1, height: 1, alignment: .topLeading)    // 写した先の位置は板の左上からの絶対位置
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// 自分の動画のコマの絵(札の中をいっぱいに埋める)。まだ無いときは読み込み中の印
+struct FrameFill: View {
+    let image: UIImage?
+    var loading = false
+
+    var body: some View {
+        GeometryReader { g in
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: g.size.width, height: g.size.height)
+                    .clipped()
+            } else if loading {
+                ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
+// MARK: - 主ボタン(柿色のカプセル)
+
+/// オーナーの原画の主ボタン: 柿色のカプセル(上が明るい縦のグラデーション + 左上の明るさ)、まわりに柿色の光。
+/// 押せない時は暗い灰色の面に読める灰色の文字
+struct OwnerPrimaryButtonStyle: ButtonStyle {
+    let height: CGFloat
+    var glow: CGFloat = 16
+    func makeBody(configuration: Configuration) -> some View {
+        OwnerPrimaryButton(configuration: configuration, height: height, glow: glow)
+    }
+}
+
+private struct OwnerPrimaryButton: View {
+    let configuration: ButtonStyleConfiguration
+    let height: CGFloat
+    let glow: CGFloat
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let shape = Capsule(style: .continuous)
+        configuration.label
+            .foregroundStyle(isEnabled ? Color.white : Color.white.opacity(0.62))
+            .frame(maxWidth: .infinity, minHeight: height)
+            .background {
+                if isEnabled {
+                    ZStack {
+                        shape.fill(LinearGradient(colors: [OwnerArt.buttonTop, OwnerArt.buttonBottom],
+                                                  startPoint: .top, endPoint: .bottom))
+                        // 左上の明るさ・右の少し濃い所(原画のボタンの面)
+                        shape.fill(LinearGradient(colors: [.white.opacity(0.10), .clear, .black.opacity(0.04)],
+                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+                        shape.strokeBorder(.white.opacity(0.16), lineWidth: 1)
+                    }
+                    .shadow(color: OwnerArt.buttonGlow.opacity(0.55), radius: glow * 0.9, y: glow * 0.15)
+                } else {
+                    shape.fill(Color.white.opacity(0.12))
+                }
+            }
+            .contentShape(shape)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+/// 暗いガラスの面(カード・行・チップ・処理中のカプセル)
+struct GlassFill: View {
+    var radius: CGFloat? = nil          // nil = カプセル
+    var top: Color = OwnerArt.cardTop
+    var bottom: Color = OwnerArt.cardBottom
+    var edge: Color = OwnerArt.cardEdge
+
+    var body: some View {
+        if let radius {
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            shape.fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
+                .overlay(shape.strokeBorder(LinearGradient(colors: [edge, edge.opacity(0.4)], startPoint: .top, endPoint: .bottom),
+                                            lineWidth: 1))
+        } else {
+            let shape = Capsule(style: .continuous)
+            shape.fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
+                .overlay(shape.strokeBorder(LinearGradient(colors: [edge, edge.opacity(0.4)], startPoint: .top, endPoint: .bottom),
+                                            lineWidth: 1))
+        }
+    }
+}
+
+/// 文の中の 1 語だけ柿色にする(「選ぶだけで1本に」の「1本」など)。語が無ければ全体を白で
+func highlighted(_ text: String, _ word: String) -> AttributedString {
+    var s = AttributedString(text)
+    s.foregroundColor = OwnerArt.text
+    if let r = s.range(of: word) { s[r].foregroundColor = OwnerArt.orange }
+    return s
+}
+
+extension View {
+    /// iOS 26 のスクロールの上の端のぼかし(内容が帯の下に入ったときの効果)を出さない。原画の背景の絵がそのまま見えるように
+    func noTopEdgeEffect() -> some View {
+        modifier(NoTopEdgeEffect())
+    }
+}
+
+private struct NoTopEdgeEffect: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
+        }
+    }
+}

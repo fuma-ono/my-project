@@ -1,0 +1,179 @@
+"""ホーム・作る前の確認・処理中の画面の絵を、オーナーの画面の原画(tools/owner-mocks/*.png)から切り出す。
+
+使い方: python3 tools/owner_screens.py   (ios/ で実行。Pillow・numpy・scipy が必要。CI では使わない)
+2026-12-29: オーナーの指示「ホーム画面はこちらをピクセル単位で再現してください」「02＿prepareの画像は添付の画像をピクセル単位で再現してください」
+「04の画像は…ピクセル単位で再現してください」。原画は 852×1847(ホーム)・852×1846(ほか 2 枚)。iPhone 6.9 インチ(440pt 幅)で
+1pt = 852/440 = 1.936 画素。
+
+この台本がすること(描き直し・色の変更・レタッチはしない):
+  1. 背景の板(Plate): 原画をそのまま使い、アプリが自分で描く部品(文字・ボタン・カード・状態の表示・ホームの印など)の下になる
+     四角だけを、まわりの画素からなめらかにつないで埋める(ラプラス方程式の解 = 縁の色の調和な補間)。埋めた所は、
+     6.9 インチではいつもアプリの部品の下に隠れる(部品をずらして置くときに、原画の文字が二重に見えないようにするため)。
+     絵(写真の札・フィルム・光の帯)はそのまま。大きさは原画のまま(縮めも広げもしない)、JPEG(品質 92、色の間引きなし)
+  2. サンプルの絵(作る前の確認の「選択した動画」の札・3 つのスタイルの写真): 原画の四角を整数の画素で切り出すだけ。
+     スタイルの写真の右上の選んだ印(チェック・丸)の下だけは 1. と同じに埋める(印はアプリが選んだカードに合わせて描き、
+     どのカードでも印がその場所にあって隠れるため)
+出力: App/Assets.xcassets/Owner*.imageset/*.jpg
+"""
+import hashlib
+import json
+import os
+
+import numpy as np
+from PIL import Image
+from scipy.sparse import lil_matrix
+from scipy.sparse.linalg import spsolve
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MOCKS = os.path.join(HERE, "owner-mocks")
+ASSETS = os.path.join(HERE, "..", "App", "Assets.xcassets")
+SHA256 = {
+    "Home-owner-mock.png": "9b0c59d91844f1fb7bc1219b0afbef16e2fe25625ed6ba9005ee12c35ff203aa",
+    "Prepare-owner-mock.png": "7cd664594ef22796f11386b4d3d7ea0d91f46efcf371dfba8ba8bdb68399f5f2",
+    "Working-owner-mock.png": "42a866f875c7ff912389405e5882e6be595c93d69a46f8668577bf7fdd3a65f3",
+}
+
+# アプリが描く部品の下になる四角(原画の画素。(左, 上, 右, 下)、右・下は含まない)
+HOLES = {
+    "Home": [
+        (100, 32, 190, 82), (600, 32, 790, 82),          # 状態の表示(時計・電波・電池。OS が描く)
+        (46, 134, 157, 246),                             # 左上の印(BrandMark = アプリアイコンの原画)
+        (170, 165, 360, 224),                            # 「Clipwrap」
+        (720, 130, 820, 230),                            # 「このアプリについて」の丸
+        (64, 1020, 688, 1206),                           # 見出し 2 行
+        (64, 1228, 786, 1277),                           # 見出しの下の文
+        (8, 1322, 795, 1566), (795, 1378, 818, 1566),    # 「動画を選ぶ」(まわりの光も。右上の光の帯の細い線は残す)
+        (294, 1552, 558, 1620),                          # 「サンプルで試す」と下線
+        (178, 1668, 688, 1722),                          # 鍵と「端末の中だけで処理・登録なし・無料」
+        (266, 1808, 586, 1836),                          # ホームの印(OS が描く)
+    ],
+    "Prepare": [
+        (100, 36, 182, 84), (592, 36, 784, 84),
+        (28, 110, 136, 218),                             # 戻るの丸(OS のナビゲーションの戻るボタン)
+        (40, 240, 520, 326),                             # 「サンプルで試す」
+        (40, 338, 458, 428),                             # 2 行の説明
+        (28, 834, 246, 882),                             # 「選択した動画」
+        (26, 882, 826, 1048),                            # 選択した動画のカード
+        (28, 1084, 302, 1130),                           # 「仕上がりスタイル」
+        (24, 1130, 830, 1430),                           # スタイルのカード 3 つ(選んだカードの光も)
+        (28, 1448, 828, 1556),                           # 詳細設定の行
+        (10, 1558, 842, 1716),                           # 「1本にまとめる」(まわりの光も)
+        (170, 1712, 682, 1754),                          # 鍵と「作成中はアプリを開いたままにしてください」
+        (266, 1810, 588, 1838),
+    ],
+    "Working": [
+        (110, 36, 196, 84), (596, 36, 786, 84),
+        (128, 895, 732, 994),                            # 「1本にまとめています」(文字の下の影も)
+        (232, 994, 618, 1044),                           # 「動画を見ています (1/3)」
+        (0, 1000, 800, 1172),                            # 進み具合の帯(光も)
+        (178, 1478, 672, 1580),                          # 「アプリを閉じると止まります」
+        (262, 1596, 590, 1710),                          # 「中止」
+        (264, 1812, 586, 1840),
+    ],
+}
+
+# サンプルの絵(作る前の確認)。(左, 上, 右, 下) と、埋める丸 (中心 x, 中心 y, 半径)(原画の画素)
+CROPS = {
+    "OwnerSampleThumb": ((64, 908, 209, 1021), []),
+    "OwnerStyleVlog": ((60, 1163, 268, 1292), [(249, 1180, 25)]),
+    "OwnerStyleSNS": ((342, 1161, 476, 1290), []),
+    "OwnerStyleYuttari": ((591, 1161, 797, 1292), [(781, 1178, 23)]),
+}
+
+
+def load(name):
+    path = os.path.join(MOCKS, name)
+    data = open(path, "rb").read()
+    got = hashlib.sha256(data).hexdigest()
+    if got != SHA256[name]:
+        raise SystemExit(f"{name} の sha256 が違う: {got}")
+    return np.asarray(Image.open(path).convert("RGB")).astype(np.float64)
+
+
+def harmonic_fill(img, mask):
+    """mask(True = 埋める)の画素を、縁の画素からラプラス方程式で埋める(各色ごと)"""
+    h, w, _ = img.shape
+    ys, xs = np.nonzero(mask)
+    index = -np.ones((h, w), dtype=np.int64)
+    index[ys, xs] = np.arange(len(ys))
+    n = len(ys)
+    A = lil_matrix((n, n))
+    B = np.zeros((n, 3))
+    for k, (y, x) in enumerate(zip(ys, xs)):
+        count = 0
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            yy, xx = y + dy, x + dx
+            if not (0 <= yy < h and 0 <= xx < w):
+                continue
+            count += 1
+            j = index[yy, xx]
+            if j >= 0:
+                A[k, j] = -1
+            else:
+                B[k] += img[yy, xx]
+        A[k, k] = count
+    A = A.tocsr()
+    out = img.copy()
+    for c in range(3):
+        out[ys, xs, c] = spsolve(A, B[:, c])
+    return out
+
+
+def fill_regions(img, rects=(), circles=()):
+    """四角・丸ごとに埋める(一度に解くと大きすぎるので、つながった塊ごとに)"""
+    from scipy.ndimage import label
+    h, w, _ = img.shape
+    mask = np.zeros((h, w), dtype=bool)
+    for x0, y0, x1, y1 in rects:
+        mask[max(0, y0):min(h, y1), max(0, x0):min(w, x1)] = True
+    yy, xx = np.mgrid[0:h, 0:w]
+    for cx, cy, r in circles:
+        mask |= (xx - cx) ** 2 + (yy - cy) ** 2 <= r * r
+    labels, count = label(mask)
+    out = img
+    for i in range(1, count + 1):
+        part = labels == i
+        sl_y, sl_x = np.nonzero(part)
+        y0, y1, x0, x1 = sl_y.min() - 1, sl_y.max() + 2, sl_x.min() - 1, sl_x.max() + 2
+        y0, x0 = max(0, y0), max(0, x0)
+        y1, x1 = min(h, y1), min(w, x1)
+        sub = out[y0:y1, x0:x1].copy()
+        filled = harmonic_fill(sub, part[y0:y1, x0:x1])
+        out = out.copy()
+        out[y0:y1, x0:x1] = filled
+    return out, mask
+
+
+def write_imageset(name, image):
+    folder = os.path.join(ASSETS, f"{name}.imageset")
+    os.makedirs(folder, exist_ok=True)
+    for f in os.listdir(folder):
+        os.remove(os.path.join(folder, f))
+    file = f"{name}.jpg"
+    Image.fromarray(np.clip(np.rint(image), 0, 255).astype(np.uint8)).save(
+        os.path.join(folder, file), quality=92, subsampling=0, optimize=True)
+    contents = {"images": [{"filename": file, "idiom": "universal"}],
+                "info": {"author": "xcode", "version": 1}}
+    with open(os.path.join(folder, "Contents.json"), "w") as fp:
+        json.dump(contents, fp, indent=2)
+        fp.write("\n")
+    print(name, image.shape[1], "x", image.shape[0], os.path.getsize(os.path.join(folder, file)), "bytes")
+
+
+def main():
+    for screen in ("Home", "Prepare", "Working"):
+        img = load(f"{screen}-owner-mock.png")
+        plate, mask = fill_regions(img, HOLES[screen])
+        write_imageset(f"Owner{screen}Plate", plate)
+        print(f"  埋めた画素 {int(mask.sum())}({mask.mean() * 100:.1f}%)")
+    prep = load("Prepare-owner-mock.png")
+    for name, ((x0, y0, x1, y1), circles) in CROPS.items():
+        img = prep[y0:y1, x0:x1].copy()
+        if circles:
+            # 写真の四角の中だけで埋める(外のカードの縁・柿色の枠の色を混ぜない)
+            img, _ = fill_regions(img, circles=[(cx - x0, cy - y0, r) for cx, cy, r in circles])
+        write_imageset(name, img)
+
+
+if __name__ == "__main__":
+    main()

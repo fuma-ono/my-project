@@ -116,6 +116,10 @@ final class EditorModel: ObservableObject {
     @Published var subtitlesOn = true
     /// 冒頭に撮影日を出す(SNS では出さない)
     @Published var titleOn = true
+    /// BGM(作る前の確認の「詳細設定」。おまかせ = true / なし = false)。できあがりの「音楽」で後から変えられる
+    @Published var bgmOn = true
+    /// 画質(作る前の確認の「詳細設定」。標準 1080p / 軽め 720p)
+    @Published var quality: RenderQuality = .standard
     @Published private(set) var phase: Phase = .idle {
         didSet {
             // 長い処理の間は画面を自動でロックしない(ロックされると裏に回って処理が止まるため)
@@ -164,6 +168,11 @@ final class EditorModel: ObservableObject {
     var isFailed: Bool {
         if case .failed = phase { return true }
         return false
+    }
+
+    /// 書き出しの短辺: 画質「軽め」は 720(元が小さいとき・テスト・画面の確認用の 540 ではそれ以下のまま)。「標準」は base のまま
+    nonisolated static func shortSide(base: Int, quality: RenderQuality) -> Int {
+        quality == .light ? min(base, RenderQuality.light.shortSide) : base
     }
 
     /// 「1本にまとめる」を押せるか。処理中・失敗のカードを出している間は押せない(押しても同じエラーになるため)。
@@ -279,6 +288,8 @@ final class EditorModel: ObservableObject {
         #if DEBUG
         // 画面のレビュー用(-VAEScreenshots のときだけ): 短すぎて使えないサンプルで、本当のエラーの画面を出す
         if ScreenshotHooks.tooShortSamples { seconds = 0.15 }
+        // 画面のレビュー用: サンプル動画を「写真から選んだ動画」として並べる(自分の動画のときの画面 = 見出し・札のコマを撮るため)
+        if ScreenshotHooks.samplesAsPicked { stagedSamples = false }
         #endif
         let dir = PickedMovie.copiesDir.appendingPathComponent("samples", isDirectory: true)
         let length = seconds
@@ -362,6 +373,7 @@ final class EditorModel: ObservableObject {
         var options = EditPipeline.Options()
         options.subtitles = subtitlesOn
         options.title = titleOn && style.id != EditStyle.sns.id
+        options.music = bgmOn
         #if DEBUG
         if stagedSamples && ScreenshotHooks.demoSubtitles && subtitlesOn {
             // 画面のレビュー用(-VAEScreenshots のときだけ): 見本の字幕をそのまま焼き込む。音声認識はしない
@@ -382,7 +394,7 @@ final class EditorModel: ObservableObject {
         phase = .importing
         progress = 0
         status = "動画を読み込んでいます"
-        let short = renderShortSide
+        let short = Self.shortSide(base: renderShortSide, quality: quality)
         task = Task { [weak self] in
             await self?.run(source: source, style: style, options: options, short: short, job: id)
         }
@@ -1028,4 +1040,19 @@ enum Format {
         if a.year == b.year && a.month == b.month { return "\(day(a))〜\(b.day)日" }
         return "\(day(a))〜\(day(b))"
     }
+}
+
+/// 書き出しの画質(作る前の確認の「詳細設定」)。短辺の画素数で決める(縦横・長さは変わらない)
+enum RenderQuality: String, CaseIterable, Identifiable, Sendable {
+    /// 標準: 短辺 1080(フル HD)
+    case standard
+    /// 軽め: 短辺 720(ファイルが小さく、書き出しが速い)
+    case light
+
+    var id: String { rawValue }
+    var shortSide: Int { self == .standard ? 1080 : 720 }
+    /// 画面の名前
+    var label: String { self == .standard ? "標準（1080p）" : "軽め（720p）" }
+    /// 短い名前(選ぶ部品)
+    var shortLabel: String { self == .standard ? "標準" : "軽め" }
 }

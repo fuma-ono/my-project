@@ -56,6 +56,8 @@ final class EditPipeline {
         var subtitles = true
         /// 冒頭に撮影日のタイトルを出す(Vlog・シネマ)
         var title = true
+        /// BGM を入れる(作る前の確認の「詳細設定」の BGM。false = 音楽なし、元の音だけ)。できあがりの「音楽」で後から変えられる
+        var music = true
         /// 文字起こしから作らず、この字幕をそのまま焼き込む(時刻は完成動画の中の時刻)。画面のレビュー用の見本の字幕(ScreenshotHooks)
         var fixedSubtitles: [SubtitleEvent]? = nil
     }
@@ -126,7 +128,7 @@ final class EditPipeline {
         text.title = options.title ? TitlePlanner.plan(clips: clips, segments: plan.segments, style: style.id) : nil
         if let fixed = options.fixedSubtitles { text.fixedSubtitles = fixed }
         let context = RenderContext(style: style, plan: plan, spec: spec, clips: clips, sources: sources, workDir: workDir,
-                                    text: text, tweaks: tweaks, planURL: planURL)
+                                    text: text, tweaks: tweaks, planURL: planURL, music: options.music)
         var out = try await Self.render(context, analyzeSeconds: analyzeSeconds) { p in
             progress(0.62 + 0.38 * p, p < 0.15 ? "音楽と音を整えています" : "1本にまとめています")
         }
