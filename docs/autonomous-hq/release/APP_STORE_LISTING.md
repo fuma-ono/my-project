@@ -242,7 +242,7 @@ Pro を入れる版では `PRICING_ONDEVICE.md` に沿って、購読の説明�
 
 - 画像: `/mnt/project-files/vae-eval/store-shots-v1/`(1 枚 0.4〜0.8 MB のため Git に入れない)。作り方: `store-shots/src/make_store_shots.py`(説明は `store-shots/README.md`)。
 - 中身: 1 枚 = 短い見出し(+ 補足の 1 行、必要なら注記)+ **screens-v4 の本物の画面**(CI のシミュレーター、iOS 3181f97 / 7122e6c)を縦横比のまま縮小しただけ。UI を描き足していない。画面の外の縁は角丸の単色(Apple の端末の絵は使っていない)。
-- 色: 生成り #FAF7F2 の地、見出しの強調と線は柿色 #C8402A、見出し #1C1917、補足 #6B6560(デザイン v4 の色)。暗い舞台 #0B0B0C は画面の中(できあがり)に写っている。
+- 色(2026-12-30 から): オーナーの画面の原画と同じ地の黒 #07080C、見出しは白、強調と線は柿色 #FA7A0E、補足 #D2D2D3。左上・右下に原画の板の角の光(切り出し)、画面のまわりに柿色の薄い光。アプリの画面がすべて暗くなったため、前の生成り #FAF7F2 の地(デザイン v4)をやめた。
 - 文字: Noto Sans CJK JP(Bold・Regular)。**この環境にヒラギノ角ゴが無いための代わり**。Mac で作り直すならヒラギノ角ゴにする(スクリプトの `FONT_BOLD`・`FONT_REG`)。
 - 大きさ: iPhone 6.9 インチ 1320×2868、iPad 13 インチ 2064×2752。PNG・RGB(透過なし)・sRGB のプロファイルを埋め込み。すべて開いて目で見た(2026-12-27)。
 - iPad の組には iPad の画面だけを使う(iPhone の画面を iPad の枠に入れない)。iPad の画面は screens-v4 に 6 種類しか無い(場面・音楽・字幕を直す・SNS の画面が無い)ので 5 枚。
@@ -255,9 +255,9 @@ Pro を入れる版では `PRICING_ONDEVICE.md` に沿って、購読の説明�
 | iPhone 4 | `iphone69_04_sns.png` | **SNS用（縦）も、同じ動画から** / できあがりから、縦9:16の短い1本も作れます / ※画面の字幕は表示例です | 05_result_sns_iphone(SNS用（縦）) |
 | iPhone 5 | `iphone69_05_music.png` | **音楽はおまかせ** / アプリが作る音楽。会話の間は小さくします | 08_music_iphone(音楽) |
 | iPhone 6 | `iphone69_06_privacy.png` | **動画は端末の外に出しません** / 登録なし・広告なし・透かしなし | 01_home_iphone(ホーム。「端末の中だけで処理・登録なし・無料」の行が写る) |
-| iPad 1 | `ipad13_01_select.png` | **撮った動画を、選ぶだけで1本に** / AIが良い場面を選んで、音楽と字幕をつけます | 05_result_portrait_ipad |
+| iPad 1 | `ipad13_01_select.png` | **撮った動画を、選ぶだけで1本に** / AIが良い場面を選んで、音楽と字幕をつけます | 05_result_landscape_ipad(横向きのできあがり。2026-12-30 に 3 と入れ替え) |
 | iPad 2 | `ipad13_02_styles.png` | **仕上がりは3つから選ぶだけ** / Vlog・SNS用（縦）・ゆったり | 02_prepare_portrait_ipad(作る前の確認) |
-| iPad 3 | `ipad13_03_subtitles.png` | **会話は字幕に。あとから直せる** / (iPhone 3 と同じ補足・注記) | 05_result_landscape_ipad(横向きのできあがり。字幕が写る) |
+| iPad 3 | `ipad13_03_subtitles.png` | **会話は字幕に。あとから直せる** / (iPhone 3 と同じ補足・注記) | 05_result_portrait_ipad(縦のできあがり。字幕が写る。横のできあがりは撮る瞬間によって字幕の無いコマになるため、2026-12-30 に 1 と入れ替え) |
 | iPad 4 | `ipad13_04_privacy.png` | **動画は端末の外に出しません** / 登録なし・広告なし・透かしなし | 01_home_portrait_ipad |
 | iPad 5 | `ipad13_05_sample.png` | **まずはサンプルで試せます** / アプリが描いた見本の動画3本で、すぐに | 01_home_landscape_ipad(「サンプルで試す」が写る) |
 

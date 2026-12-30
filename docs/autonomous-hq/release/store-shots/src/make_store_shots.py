@@ -6,7 +6,10 @@
 
 - 画面はすべて screens-v4 の本物の画面(CI のシミュレーターで撮ったもの)をそのまま縮小して使う。
   画面の中身を描き足したり、作り物の UI を描いたりしない。
-- 1 枚 = 短い見出し(+ 補足の 1 行、必要なら注記)+ 画面。色はデザイン v4(生成り #FAF7F2・柿色 #C8402A)。
+- 1 枚 = 短い見出し(+ 補足の 1 行、必要なら注記)+ 画面。色はオーナーの画面の原画(2026-12-29)と同じ:
+  地の黒 #07080C・白い文字・強調の柿色 #FA7A0E。左上と右下に、原画の板(作る前の確認の板)の角の光
+  (owner-glow/ = 板の (0,0)-(300,360) と (512,1286)-(852,1846) を切り出したもの。写真の札・フィルムの無い滑らかな光だけ)を広げて置く。
+  画面のまわりは柿色の薄い光(原画の主ボタンの光と同じ考え)。2026-12-30 まではデザイン v4 の生成りの地だった。
 - 文字は Noto Sans CJK JP(この環境での、ヒラギノ角ゴの代わり)。Mac で作り直すときはヒラギノ角ゴにしてよい。
 - 出力: iPhone 6.9 インチ 1320×2868、iPad 13 インチ 2064×2752。PNG、透過なし(RGB)、sRGB のプロファイルを埋め込む。
 """
@@ -16,12 +19,17 @@ from pathlib import Path
 
 from PIL import Image, ImageCms, ImageDraw, ImageFilter, ImageFont
 
-BG = (0xFA, 0xF7, 0xF2)          # AppBackground(生成り)
-TEXT = (0x1C, 0x19, 0x17)        # TextPrimary
-TEXT2 = (0x6B, 0x65, 0x60)       # TextSecondary
-ACCENT = (0xC8, 0x40, 0x2A)      # AccentColor(柿色)
-BEZEL = (0x1C, 0x19, 0x17)       # 画面の縁
-SHADOW = (0x3A, 0x1A, 0x10)
+BG = (0x07, 0x08, 0x0C)          # 原画の地の黒
+TEXT = (0xFF, 0xFF, 0xFF)        # 白
+TEXT2 = (0xD2, 0xD2, 0xD3)       # 補足の白(アプリの白 82% を地の黒に重ねた色。13:1)
+ACCENT = (0xFA, 0x7A, 0x0E)      # 原画の強調の柿色(地の黒の上で 7.5:1)
+BEZEL = (0x1D, 0x1D, 0x22)       # 画面の縁(原画のカードの面の色)
+EDGE = (0x3A, 0x3A, 0x40)        # 縁の外側の細い明るい線(原画のカードの縁)
+SHADOW = (0xFF, 0x6A, 0x10)      # 画面のまわりの光(原画の主ボタンの光の色)
+GLOW_DIR = Path(__file__).resolve().parent / "owner-glow"
+MOCK_W = 852                     # 原画の幅(角の光は 1320 幅で原画の 1320/852 倍)
+TOP_GLOW_LIFT = 150              # 左上の光を上へずらす画素(見出しの文字の後ろが明るくなりすぎないように)
+TOP_GLOW_STRENGTH = 0.8
 
 FONT_BOLD = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 0)      # Noto Sans CJK JP Bold
 FONT_REG = ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 0)    # Noto Sans CJK JP Regular
@@ -49,12 +57,14 @@ FRAMES = [
      "音楽は[おまかせ]", "アプリが作る音楽。会話の間は小さくします", None, "bleed"),
     ("iphone69", "iphone69_06_privacy.png", "01_home_iphone.png",
      "動画は[端末の外に]\n出しません", "登録なし・広告なし・透かしなし", None, "fit"),
-    ("ipad13", "ipad13_01_select.png", "05_result_portrait_ipad.png",
-     "撮った動画を、\n[選ぶだけ]で1本に", "AIが良い場面を選んで、音楽と字幕をつけます", None, "bleed"),
+    # iPad の 01 と 03 の画面(2026-12-30 に入れ替え): CI の横のできあがりは、撮る瞬間によって字幕の無いコマ(撮影日の表紙・ディゾルブ)になる。
+    # 字幕の見出しの 03 には、字幕が写っている縦のできあがりを使う
+    ("ipad13", "ipad13_01_select.png", "05_result_landscape_ipad.png",
+     "撮った動画を、\n[選ぶだけ]で1本に", "AIが良い場面を選んで、音楽と字幕をつけます", None, "fit"),
     ("ipad13", "ipad13_02_styles.png", "02_prepare_portrait_ipad.png",
      "仕上がりは\n[3つ]から選ぶだけ", "Vlog・SNS用（縦）・ゆったり", None, "fit"),
-    ("ipad13", "ipad13_03_subtitles.png", "05_result_landscape_ipad.png",
-     "会話は[字幕]に。\nあとから直せる", "音声の認識は、端末の中だけで行います", NOTE_SUB, "fit"),
+    ("ipad13", "ipad13_03_subtitles.png", "05_result_portrait_ipad.png",
+     "会話は[字幕]に。\nあとから直せる", "音声の認識は、端末の中だけで行います", NOTE_SUB, "bleed"),
     ("ipad13", "ipad13_04_privacy.png", "01_home_portrait_ipad.png",
      "動画は[端末の外に]\n出しません", "登録なし・広告なし・透かしなし", None, "fit"),
     ("ipad13", "ipad13_05_sample.png", "01_home_landscape_ipad.png",
@@ -97,10 +107,71 @@ def rounded_mask(size, r):
     return m
 
 
+def fade_mask(size, top=0, bottom=0, left=0, right=0):
+    """端から内側へ、その幅だけ透明 → 不透明(アプリの PlatePiece と同じ考え)"""
+    w, h = size
+    m = Image.new("L", size, 255)
+    px = m.load()
+    for y in range(h):
+        fy = 1.0
+        if top and y < top:
+            fy = y / top
+        if bottom and y >= h - bottom:
+            fy = min(fy, (h - 1 - y) / bottom)
+        for x in range(w):
+            fx = 1.0
+            if left and x < left:
+                fx = x / left
+            if right and x >= w - right:
+                fx = min(fx, (w - 1 - x) / right)
+            px[x, y] = int(255 * max(0.0, min(fy, fx)))
+    return m
+
+
+def corner_glows(canvas):
+    """原画の板の角の光を、左上と右下に置く(幅 1320 で原画の 1320/852 倍。iPad も同じ倍率)"""
+    k = 1320 / MOCK_W
+    W, H = canvas.size
+    tl = Image.open(GLOW_DIR / "top_left.png").convert("RGB")
+    br = Image.open(GLOW_DIR / "bottom_right.png").convert("RGB")
+    # 左上は見出しの文字が重なるので、上へずらして薄く(見出しの所の地でも柿色の文字が 4.5:1 以上。check_text_ground で確かめる)
+    for img, pos, fades, lift, strength in ((tl, "tl", dict(bottom=180, right=170), TOP_GLOW_LIFT, TOP_GLOW_STRENGTH),
+                                            (br, "br", dict(top=280, left=200), 0, 1.0)):
+        size = (round(img.width * k), round(img.height * k))
+        big = img.resize(size, Image.LANCZOS)
+        mask = fade_mask(size, **{n: round(v * k) for n, v in fades.items()})
+        mask = mask.point(lambda v: round(v * strength))
+        xy = (0, -lift) if pos == "tl" else (W - size[0], H - size[1])
+        canvas.paste(big, xy, mask)
+
+
+def luminance(c):
+    def lin(x):
+        x /= 255
+        return x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4
+    return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+
+
+def contrast(a, b):
+    la, lb = luminance(a), luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def check_text_ground(canvas, box):
+    """文を書く所の地(角の光が重なる所)のいちばん明るい色の上でも、白・補足・柿色の文字が 4.5:1 以上"""
+    region = canvas.crop(box)
+    small = region.resize((max(1, region.width // 4), max(1, region.height // 4)), Image.BOX)
+    brightest = max((small.getpixel((x, y)) for y in range(small.height) for x in range(small.width)), key=luminance)
+    for name, c in (("白", TEXT), ("補足", TEXT2), ("柿色", ACCENT)):
+        if contrast(c, brightest) < 4.5:
+            raise SystemExit(f"{name}の文字が角の光の上で読みにくい: {contrast(c, brightest):.2f} (地 {brightest})")
+
+
 def make(dev, src, head, sub, note, mode):
     p = DEVICES[dev]
     W, H = p["size"]
     canvas = Image.new("RGB", (W, H), BG)
+    corner_glows(canvas)
     d = ImageDraw.Draw(canvas)
     max_w = W - 2 * p["side"]
 
@@ -151,19 +222,21 @@ def make(dev, src, head, sub, note, mode):
     y0 = shot_top - gap - text_h
     if y0 < p["top"]:
         raise SystemExit(f"文が多すぎて画面の上に入りません: {head!r}")
+    check_text_ground(canvas, (p["side"], y0, W - p["side"], y0 + text_h))
     text_block(y0, True)
     r = round(min(sw, sh) * p["radius"]) if dev == "iphone69" else round(max(sw, sh) * p["radius"])
     ox = (W - sw) // 2
     oy = shot_top + bezel
 
-    # 影
+    # 画面のまわりの柿色の薄い光(地の黒の上では影が見えないため)
     sh_layer = Image.new("L", (W, H), 0)
     ImageDraw.Draw(sh_layer).rounded_rectangle(
-        (ox - bezel, oy - bezel + bezel * 2, ox + sw + bezel, oy + sh + bezel + bezel * 2), radius=r + bezel, fill=60)
-    sh_layer = sh_layer.filter(ImageFilter.GaussianBlur(bezel * 3))
+        (ox - bezel, oy - bezel, ox + sw + bezel, oy + sh + bezel), radius=r + bezel, fill=70)
+    sh_layer = sh_layer.filter(ImageFilter.GaussianBlur(bezel * 4))
     canvas.paste(Image.new("RGB", (W, H), SHADOW), (0, 0), sh_layer)
-    # 縁と画面
+    # 縁と画面(縁の外側に細い明るい線)
     d = ImageDraw.Draw(canvas)
+    d.rounded_rectangle((ox - bezel - 2, oy - bezel - 2, ox + sw + bezel + 2, oy + sh + bezel + 2), radius=r + bezel + 2, fill=EDGE)
     d.rounded_rectangle((ox - bezel, oy - bezel, ox + sw + bezel, oy + sh + bezel), radius=r + bezel, fill=BEZEL)
     canvas.paste(shot, (ox, oy), rounded_mask((sw, sh), r))
     if mode == "bleed":
