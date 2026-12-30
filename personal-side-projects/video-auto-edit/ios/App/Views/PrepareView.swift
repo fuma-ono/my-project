@@ -125,8 +125,8 @@ struct PrepareView: View {
     }
 
     private func subline(_ sc: OwnerScale) -> some View {
-        // サンプルの説明はオーナーの原画の文のまま(サンプルを「人気のテンプレート」と書いている。IOS_APP.md に記録)
-        let text = samples ? "人気のテンプレートで、\n動画編集を体験してみましょう" : "AIが良い場面を選んで、\n1本の動画にまとめます"
+        // サンプルの説明: 原画の 2 行の形のまま、オーナーの「文言を直して」(2026-12-30) で実際の動きに合う文にした(テンプレートの機能は無い)
+        let text = samples ? "用意したサンプル動画で、\nAIの編集を体験してみましょう" : "AIが良い場面を選んで、\n1本の動画にまとめます"
         return Text(text)
             .font(.system(size: sc.font(15.8), weight: .medium))
             .lineSpacing(sc.font(2.8))
