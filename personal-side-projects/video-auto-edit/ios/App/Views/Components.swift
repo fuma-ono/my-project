@@ -45,68 +45,7 @@ extension Color {
     static let onAccent = Palette.onAccent
 }
 
-// MARK: - ボタン(仕様 6.1)
-
-/// 主ボタン(1 つの画面に 1 つだけ): 柿色の面・角 16・高さ最小 56。押せない時は NeutralFill の面に読める灰色の文字
-struct PrimaryButtonStyle: ButtonStyle {
-    /// 横幅いっぱい(false なら自分の幅)
-    var fullWidth = true
-    var height: CGFloat = 56
-    /// 処理の途中(保存中など)。押せないが、柿色の面のまま
-    var busy = false
-    func makeBody(configuration: Configuration) -> some View {
-        FilledButton(configuration: configuration, primary: true, fullWidth: fullWidth, height: height, busy: busy)
-    }
-}
-
-/// 2 番目のボタン: 主と同じ形で NeutralFill の面
-struct SecondaryButtonStyle: ButtonStyle {
-    var fullWidth = true
-    var height: CGFloat = 56
-    func makeBody(configuration: Configuration) -> some View {
-        FilledButton(configuration: configuration, primary: false, fullWidth: fullWidth, height: height, busy: false)
-    }
-}
-
-private struct FilledButton: View {
-    let configuration: ButtonStyleConfiguration
-    let primary: Bool
-    let fullWidth: Bool
-    let height: CGFloat
-    let busy: Bool
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 文字の大きさの設定に合わせて高さを伸ばす(56 を基準に)
-    @ScaledMetric(relativeTo: .headline) private var scaled: CGFloat = 56
-
-    private var fill: Color {
-        if primary { return (isEnabled || busy) ? Palette.accent : Palette.neutralFill }
-        return Palette.neutralFill
-    }
-
-    private var foreground: Color {
-        if primary { return (isEnabled || busy) ? Palette.onAccent : Palette.textSecondary }
-        return isEnabled ? Palette.textPrimary : Palette.textTertiary
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        configuration.label
-            .font(.headline)
-            .foregroundStyle(foreground)
-            .tint(foreground)
-            .multilineTextAlignment(.center)
-            .labelStyle(SpacedLabelStyle())
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height * scaled / 56)
-            .background(shape.fill(fill))
-            .contentShape(shape)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-            .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: configuration.isPressed)
-    }
-}
+// MARK: - ボタン(仕様 6.1。主ボタン・2 番目のボタン・チップは 2026-12-30 からオーナーの原画の形 = OwnerArt.swift)
 
 /// アイコンと文字の間を 8pt に(仕様 6.1)
 struct SpacedLabelStyle: LabelStyle {
@@ -118,10 +57,10 @@ struct SpacedLabelStyle: LabelStyle {
     }
 }
 
-/// 文字だけのボタン(柿色の文字、44pt の当たり)
+/// 文字だけのボタン(原画の強調の柿色 #FA7A0E の文字、44pt の当たり)
 struct TextButtonStyle: ButtonStyle {
     var font: Font = .headline
-    /// 文字の色(nil なら柿色、消すボタンは DestructiveText)。「すべて元に戻す」は TextSecondary(柿色の「元に戻す」と見分けるため)
+    /// 文字の色(nil なら柿色、消すボタンは DestructiveText)。「すべて元に戻す」は補足の白(柿色の「元に戻す」と見分けるため)
     var color: Color?
     func makeBody(configuration: Configuration) -> some View {
         TextButton(configuration: configuration, font: font, color: color)
@@ -137,41 +76,12 @@ private struct TextButton: View {
     var body: some View {
         configuration.label
             .font(font)
-            .foregroundStyle(!isEnabled ? Palette.textTertiary
-                             : (color ?? (configuration.role == .destructive ? Palette.destructiveText : Palette.accent)))
+            .foregroundStyle(!isEnabled ? OwnerArt.textDim
+                             : (color ?? (configuration.role == .destructive ? Palette.destructiveText : OwnerArt.orange)))
             .multilineTextAlignment(.center)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.6 : 1)
-    }
-}
-
-/// 小さなチップ(「選び直す」「外す」など): カプセル・高さ 32(当たりは 44)
-struct ChipButtonStyle: ButtonStyle {
-    /// 柿色の薄い面(「戻す」)
-    var soft = false
-    func makeBody(configuration: Configuration) -> some View {
-        ChipButton(configuration: configuration, soft: soft)
-    }
-}
-
-private struct ChipButton: View {
-    let configuration: ButtonStyleConfiguration
-    let soft: Bool
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(!isEnabled ? Palette.textTertiary : (soft ? Palette.accentSoftText : Palette.textPrimary))
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .frame(minHeight: 32)
-            .background(Capsule().fill(soft ? Palette.accentSoft : Palette.neutralFill))
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
@@ -183,44 +93,9 @@ struct PressDimStyle: ButtonStyle {
     }
 }
 
-// MARK: - カード(仕様 6.2)
-
-/// カードの面: Surface・角 16・影 1 段(ライトだけ)。ダークとコントラストを上げる設定では 1pt の Hairline の縁で分ける
-struct CardShape: View {
-    var fill: Color = Palette.surface
-    var radius: CGFloat = 16
-    /// 選んだ時の縁(柿色)の太さ。0 なら無し
-    var selectedBorder: CGFloat = 0
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let hairline = (scheme == .dark || contrast == .increased) && selectedBorder == 0
-        shape.fill(fill)
-            .shadow(color: scheme == .light ? .black.opacity(0.06) : .clear, radius: 1.5, y: 1)
-            .overlay(shape.strokeBorder(Palette.hairline, lineWidth: hairline ? 1 : 0))
-            .overlay(shape.strokeBorder(Palette.accent, lineWidth: selectedBorder))
-    }
-}
-
-struct CardBackground: ViewModifier {
-    var padding: CGFloat = 16
-    var fill: Color = Palette.surface
-    var radius: CGFloat = 16
-    func body(content: Content) -> some View {
-        content
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(CardShape(fill: fill, radius: radius))
-    }
-}
+// MARK: - 高さを読む
 
 extension View {
-    func card(padding: CGFloat = 16, fill: Color = Palette.surface, radius: CGFloat = 16) -> some View {
-        modifier(CardBackground(padding: padding, fill: fill, radius: radius))
-    }
-
     /// 自分の高さを読む(iPad の横のできあがりで、右の欄の高さに使う)
     func readHeight(_ onChange: @escaping (CGFloat) -> Void) -> some View {
         background(GeometryReader { g in
@@ -228,40 +103,6 @@ extension View {
                 .onAppear { onChange(g.size.height) }
                 .onChange(of: g.size.height) { _, h in onChange(h) }
         })
-    }
-}
-
-// MARK: - 知らせ(仕様 6.3)
-
-/// 知らせの一覧(Surface の面・角 14)
-struct NotesCard: View {
-    let notes: [String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(notes, id: \.self) { n in
-                NoteLine(text: n)
-            }
-        }
-        .card(padding: 13, radius: 14)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("notesCard")
-    }
-}
-
-/// `info.circle` + 補足の文字
-struct NoteLine: View {
-    let text: String
-    var body: some View {
-        Label {
-            Text(text)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: "info.circle")
-        }
-        .font(.footnote)
-        .foregroundStyle(Palette.textSecondary)
     }
 }
 
@@ -395,7 +236,7 @@ struct StylePreview: View {
     }
 }
 
-// MARK: - 道具のタイル(仕様 6.7)
+// MARK: - 道具のタイル(仕様 6.7。2026-12-30 から面は原画の暗いガラス、印は柿色)
 
 /// できあがりの道具(SNS用（縦）も作る・字幕を直す・音楽・AIが選んだ場面)
 struct ToolItem: Identifiable {
@@ -429,29 +270,25 @@ struct ToolTile: View {
         Button(action: item.action) {
             VStack(alignment: .leading, spacing: 0) {
                 if showsIcon {
-                    Image(systemName: item.icon)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Palette.accent)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Palette.accentSoft))
+                    OwnerIconBadge(systemName: item.icon, size: 44, font: .title3.weight(.semibold))
                 }
                 Spacer(minLength: 12)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
-                        .font(.headline)
-                        .foregroundStyle(Palette.textPrimary)
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(OwnerArt.text)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(item.value)
                         .font(.subheadline)
-                        .foregroundStyle(Palette.textSecondary)
+                        .foregroundStyle(OwnerArt.textSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(18)
             .frame(maxWidth: .infinity, minHeight: h, maxHeight: .infinity, alignment: .topLeading)
-            .background(CardShape())
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(GlassFill(radius: OwnerArt.cardRadius))
+            .contentShape(RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous))
         }
         .buttonStyle(PressDimStyle())
         .opacity(isEnabled ? 1 : 0.5)
@@ -466,20 +303,16 @@ struct ToolTile: View {
                                   : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
             layout {
                 if showsIcon {
-                    Image(systemName: item.icon)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Palette.accent)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(Palette.accentSoft))
+                    OwnerIconBadge(systemName: item.icon, size: 34)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.textPrimary)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(OwnerArt.text)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(item.value)
                         .font(.footnote)
-                        .foregroundStyle(Palette.textSecondary)
+                        .foregroundStyle(OwnerArt.textSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -487,8 +320,8 @@ struct ToolTile: View {
             .padding(.vertical, 12)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 72, maxHeight: .infinity, alignment: .leading)
-            .background(CardShape())
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(GlassFill(radius: OwnerArt.cardRadius))
+            .contentShape(RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous))
         }
         .buttonStyle(PressDimStyle())
         .opacity(isEnabled ? 1 : 0.5)
@@ -581,52 +414,6 @@ enum SampleFrames {
         return UIGraphicsImageRenderer(size: size, format: fmt).image { ctx in
             // UIKit の描画先は左上が原点(サンプル動画を描く関数と同じ向き)
             SampleVideoMaker.draw(scene, ctx.cgContext, w: Double(size.width), h: Double(size.height), t: t)
-        }
-    }
-}
-
-// MARK: - 上の端
-
-extension View {
-    /// スクロールした中身がナビゲーションバーの文字の下に透けないようにする(iOS 26 は硬い端、それより前は生成りのバー)
-    func solidTopEdge() -> some View {
-        modifier(SolidTopEdge())
-    }
-}
-
-private struct SolidTopEdge: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .scrollEdgeEffectStyle(.hard, for: .top)
-                .toolbarBackground(Palette.background, for: .navigationBar)
-        } else {
-            content
-                .toolbarBackground(Palette.background, for: .navigationBar)
-        }
-    }
-}
-
-// MARK: - シート
-
-extension View {
-    /// シートの共通の見た目: 生成りの地・つまみを出す・iPad はフォームの大きさ(iOS 18 以上)
-    func appSheet() -> some View {
-        modifier(AppSheetModifier())
-    }
-}
-
-private struct AppSheetModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content
-                .presentationBackground(Palette.background)
-                .presentationDragIndicator(.visible)
-                .presentationSizing(.form)
-        } else {
-            content
-                .presentationBackground(Palette.background)
-                .presentationDragIndicator(.visible)
         }
     }
 }

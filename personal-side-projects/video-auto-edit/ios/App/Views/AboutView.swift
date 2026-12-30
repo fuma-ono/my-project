@@ -35,69 +35,83 @@ enum AppInfo {
     static let privacyIcons = ["cpu", "photo.on.rectangle", "square.and.arrow.down", "waveform", "hand.raised"]
 }
 
+/// このアプリについて(2026-12-30 からオーナーの原画の 3 画面と同じ見た目): 左上に原画の板の角の光(ホームの左上の印の所と同じ)、
+/// その上にアプリアイコンと名前、柿色の縦の棒の見出しと暗いガラスのカード
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    // 見出しの行: アプリアイコンの形・名前・バージョン
-                    HStack(spacing: 16) {
-                        BrandMark(size: 64)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(AppInfo.displayName)
-                                .font(.title2.weight(.bold))
-                                .foregroundStyle(Palette.textPrimary)
-                            Text("バージョン\(AppInfo.version)")
-                                .font(.subheadline)
-                                .foregroundStyle(Palette.textSecondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                        .padding(.top, 8)
+                    VStack(alignment: .leading, spacing: 0) {
+                        infoRow("アプリ", AppInfo.displayName)
+                        divider
+                        infoRow("バージョン", AppInfo.version)
+                            .accessibilityIdentifier("aboutVersion")
+                        divider
+                        Text(AppInfo.summary)
+                            .foregroundStyle(OwnerArt.text)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 12)
+                        divider
+                        Text(AppInfo.pricing)
+                            .foregroundStyle(OwnerArt.text)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 12)
+                            .accessibilityIdentifier("aboutPricing")
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(GlassFill(radius: OwnerArt.cardRadius))
+                    .padding(.top, 24)
+
+                    OwnerSectionHeader("プライバシー")
+                        .padding(.top, 28)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(AppInfo.privacyPoints.indices, id: \.self) { i in
+                            if i > 0 { divider }
+                            privacyRow(i)
+                        }
+                        if let url = AppInfo.privacyPolicyURL {
+                            divider
+                            Link(destination: url) {
+                                Label("プライバシーポリシー", systemImage: "doc.text")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(OwnerArt.orange)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            }
+                            .accessibilityIdentifier("privacyPolicyLink")
                         }
                     }
-                    .padding(.vertical, 6)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
-                }
-                .listRowBackground(Palette.surface)
-                Section {
-                    LabeledContent("アプリ", value: AppInfo.displayName)
-                    LabeledContent("バージョン", value: AppInfo.version)
-                        .accessibilityIdentifier("aboutVersion")
-                    Text(AppInfo.summary)
-                        .foregroundStyle(Palette.textPrimary)
-                    Text(AppInfo.pricing)
-                        .foregroundStyle(Palette.textPrimary)
-                        .accessibilityIdentifier("aboutPricing")
-                }
-                .listRowBackground(Palette.surface)
-                Section("プライバシー") {
-                    ForEach(AppInfo.privacyPoints.indices, id: \.self) { i in
-                        Label {
-                            Text(AppInfo.privacyPoints[i])
-                                .foregroundStyle(Palette.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        } icon: {
-                            Image(systemName: AppInfo.privacyIcons.indices.contains(i) ? AppInfo.privacyIcons[i] : "lock.shield")
-                                .foregroundStyle(Palette.accent)
-                        }
-                    }
-                    if let url = AppInfo.privacyPolicyURL {
-                        Link(destination: url) {
-                            Label("プライバシーポリシー", systemImage: "doc.text")
-                        }
-                        .accessibilityIdentifier("privacyPolicyLink")
-                    }
-                }
-                .listRowBackground(Palette.surface)
-                Section("音楽") {
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(GlassFill(radius: OwnerArt.cardRadius))
+                    .padding(.top, 12)
+
+                    OwnerSectionHeader("音楽")
+                        .padding(.top, 28)
                     Text("音楽はアプリの中でその場で作っています（ほかの人の音源は使っていません）。")
-                        .foregroundStyle(Palette.textPrimary)
+                        .foregroundStyle(OwnerArt.text)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .ownerCard()
+                        .padding(.top, 12)
                 }
-                .listRowBackground(Palette.surface)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 32)
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Palette.background.ignoresSafeArea())
+            .background {
+                // 左上の光(ホームの左上の印の後ろと同じ所)。見出しの行の文字は光の薄い所に来る
+                OwnerCornerGlow(topLeading: true, bottomTrailing: false, strength: 0.85, scale: 0.8)
+            }
             .navigationTitle("このアプリについて")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -107,6 +121,57 @@ struct AboutView: View {
                 }
             }
         }
-        .appSheet()
+        .ownerSheet()
+    }
+
+    /// 見出しの行: アプリアイコン・名前・バージョン
+    private var header: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                                  : AnyLayout(HStackLayout(spacing: 16))
+        return layout {
+            BrandMark(size: 64)
+                .shadow(color: OwnerArt.buttonGlow.opacity(0.35), radius: 12)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(AppInfo.displayName)
+                    .font(.title.weight(.heavy))
+                    .foregroundStyle(OwnerArt.text)
+                Text("バージョン\(AppInfo.version)")
+                    .font(.subheadline)
+                    .foregroundStyle(OwnerArt.textSoft)
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+    }
+
+    /// 名前と値の行(前の LabeledContent と同じ読み上げ: 名前、値)
+    private func infoRow(_ name: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(name).foregroundStyle(OwnerArt.text)
+            Spacer(minLength: 12)
+            Text(value).foregroundStyle(OwnerArt.textSoft).multilineTextAlignment(.trailing)
+        }
+        .frame(minHeight: 44)
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func privacyRow(_ i: Int) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            OwnerIconBadge(systemName: AppInfo.privacyIcons.indices.contains(i) ? AppInfo.privacyIcons[i] : "lock.shield",
+                           size: 30, font: .subheadline.weight(.semibold))
+            Text(AppInfo.privacyPoints[i])
+                .foregroundStyle(OwnerArt.text)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
     }
 }

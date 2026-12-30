@@ -10,7 +10,7 @@ struct VAEApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .tint(Palette.accent)
+                .tint(OwnerArt.orange)   // 原画の強調の柿色 #FA7A0E(シートの上の帯のボタン・確認の画面・切り替え)
                 .modifier(ScreenshotAppearance())
         }
     }

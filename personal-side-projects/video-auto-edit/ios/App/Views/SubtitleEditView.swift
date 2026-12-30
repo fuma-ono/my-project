@@ -2,7 +2,7 @@ import AVKit
 import SwiftUI
 import VAECore
 
-/// E 字幕を直す(仕様 8.5): 上に動画、下に字幕ごとのカード。時間のチップを押すとその場面から再生。文字を直す・左にスワイプで消す →
+/// E 字幕を直す(仕様 8.5。2026-12-30 から面はオーナーの原画の暗いガラス・柿色 #FA7A0E): 上に動画、下に字幕ごとのカード。時間のチップを押すとその場面から再生。文字を直す・左にスワイプで消す →
 /// 「反映する」で書き出し直す(解析・場面の選び直しはしない)
 struct SubtitleEditView: View {
     let videoURL: URL
@@ -45,7 +45,7 @@ struct SubtitleEditView: View {
                     .accessibilityLabel("できあがった動画")
                 Text("押すとその場面から再生します。ごみ箱のボタンか、左にスワイプで消せます")
                     .font(.footnote)
-                    .foregroundStyle(Palette.textSecondary)
+                    .foregroundStyle(OwnerArt.textSoft)
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -61,7 +61,7 @@ struct SubtitleEditView: View {
                     if edits.hasChanges {
                         // 2 番目の色(字幕ごとの柿色の「元に戻す」と見分ける。2026-12-25、QA)
                         Button("すべて元に戻す") { edits.revertAll() }
-                            .buttonStyle(TextButtonStyle(font: .subheadline.weight(.semibold), color: Palette.textSecondary))
+                            .buttonStyle(TextButtonStyle(font: .subheadline.weight(.semibold), color: OwnerArt.textSoft))
                             .frame(maxWidth: .infinity)
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
@@ -73,7 +73,6 @@ struct SubtitleEditView: View {
                 .scrollContentBackground(.hidden)
                 .contentMargins(.top, 12, for: .scrollContent)
             }
-            .background(Palette.background.ignoresSafeArea())
             .navigationTitle("字幕を直す")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -101,7 +100,7 @@ struct SubtitleEditView: View {
         }
         .interactiveDismissDisabled(edits != applied)
         .presentationDetents([.large])
-        .appSheet()
+        .ownerSheet()
         .onAppear { player.load(videoURL, autoplay: false) }
         .onDisappear { player.pause() }
         .onChange(of: focused) { _, id in
@@ -109,11 +108,21 @@ struct SubtitleEditView: View {
         }
     }
 
-    /// 字幕ごとのカード(左右 20pt 空ける)。直した字幕は柿色の縁、消した字幕は NeutralFill の面
+    /// 字幕ごとのカード(左右 20pt 空ける。原画の暗いガラス)。直した字幕は柿色の縁、消した字幕は退いた面(縁だけ)
     private func rowBackground(_ item: SubtitleEditList.Item) -> some View {
-        CardShape(fill: item.removed ? Palette.neutralFill : Palette.surface,
-                  selectedBorder: !item.removed && item.isEdited ? 1.5 : 0)
-            .padding(.horizontal, 20)
+        let shape = RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous)
+        return Group {
+            if item.removed {
+                shape.fill(OwnerArt.recessed)
+                    .overlay(shape.strokeBorder(OwnerArt.cardEdge, lineWidth: 1))
+            } else if item.isEdited {
+                GlassFill(radius: OwnerArt.cardRadius)
+                    .overlay(shape.strokeBorder(OwnerArt.orange, lineWidth: 1.5))
+            } else {
+                GlassFill(radius: OwnerArt.cardRadius)
+            }
+        }
+        .padding(.horizontal, 20)
     }
 
     @ViewBuilder
@@ -123,11 +132,11 @@ struct SubtitleEditView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Self.timeLabel(item.start))
                         .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(Palette.textSecondary)
+                        .foregroundStyle(OwnerArt.textSoft)
                     Text(item.originalLines.joined(separator: " "))
                         .font(.body)
                         .strikethrough()
-                        .foregroundStyle(Palette.textSecondary)
+                        .foregroundStyle(OwnerArt.textSoft)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Button("元に戻す") { edits.restore(item.id) }
@@ -143,8 +152,8 @@ struct SubtitleEditView: View {
                         player.play(from: item.start)
                     } label: {
                         Label(Self.timeLabel(item.start), systemImage: "play.circle.fill")
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .foregroundStyle(Palette.accent)
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(OwnerArt.orange)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -152,11 +161,11 @@ struct SubtitleEditView: View {
                     .accessibilityLabel("\(Self.timeLabel(item.start))から再生")
                     if item.isEdited {
                         Text(item.isHidden ? "出さない" : "直した")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Palette.accentSoftText)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(OwnerArt.orange)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
-                            .background(Capsule().fill(Palette.accentSoft))
+                            .background(Capsule().fill(OwnerArt.orangeSoft))
                     }
                     Spacer(minLength: 8)
                     if item.isEdited {
@@ -169,7 +178,7 @@ struct SubtitleEditView: View {
                     } label: {
                         Image(systemName: "trash")
                             .font(.body)
-                            .foregroundStyle(Palette.textSecondary)
+                            .foregroundStyle(OwnerArt.textSoft)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -179,7 +188,7 @@ struct SubtitleEditView: View {
                 }
                 TextField("字幕", text: textBinding(item.id), axis: .vertical)
                     .font(.body)
-                    .foregroundStyle(Palette.textPrimary)
+                    .foregroundStyle(OwnerArt.text)
                     .lineLimit(1...3)
                     .textFieldStyle(.plain)
                     .focused($focused, equals: item.id)
@@ -190,7 +199,7 @@ struct SubtitleEditView: View {
                         .font(.footnote)
                         .foregroundStyle(Palette.destructiveText)
                 } else if item.isHidden {
-                    Text("空のままにすると、この字幕は出しません").font(.footnote).foregroundStyle(Palette.textSecondary)
+                    Text("空のままにすると、この字幕は出しません").font(.footnote).foregroundStyle(OwnerArt.textSoft)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {

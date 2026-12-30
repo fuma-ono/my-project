@@ -29,6 +29,9 @@ enum OwnerArt {
     /// 主ボタンの面(上 #FE9016 → 下 #F45A04。左上が明るい)
     static let buttonTop = Color(red: 0xFE / 255, green: 0x92 / 255, blue: 0x1A / 255)
     static let buttonBottom = Color(red: 0xF2 / 255, green: 0x55 / 255, blue: 0x03 / 255)
+    /// 「コントラストを上げる」の主ボタンの面(白い文字が 4.5:1 以上: 上 #C24A00 で 4.9:1、下 #A63A00 で 6.5:1)
+    static let buttonTopHigh = Color(red: 0xC2 / 255, green: 0x4A / 255, blue: 0x00 / 255)
+    static let buttonBottomHigh = Color(red: 0xA6 / 255, green: 0x3A / 255, blue: 0x00 / 255)
     /// 主ボタンのまわりの光
     static let buttonGlow = Color(red: 1, green: 0x6A / 255, blue: 0x10 / 255)
     /// カードの面 #1B1B20(上)→ #17181D(下)
@@ -299,8 +302,10 @@ struct FrameFill: View {
 struct OwnerPrimaryButtonStyle: ButtonStyle {
     let height: CGFloat
     var glow: CGFloat = 16
+    /// 処理の途中(保存中など)。押せないが、柿色の面のまま(できあがりの「保存しています」)
+    var busy = false
     func makeBody(configuration: Configuration) -> some View {
-        OwnerPrimaryButton(configuration: configuration, height: height, glow: glow)
+        OwnerPrimaryButton(configuration: configuration, height: height, glow: glow, busy: busy)
     }
 }
 
@@ -308,18 +313,24 @@ private struct OwnerPrimaryButton: View {
     let configuration: ButtonStyleConfiguration
     let height: CGFloat
     let glow: CGFloat
+    let busy: Bool
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let shape = Capsule(style: .continuous)
+        let lit = isEnabled || busy
+        // 「コントラストを上げる」: 白い文字が 4.5:1 以上になる濃い柿色(ふつうの設定では原画の色のまま)
+        let high = contrast == .increased
         configuration.label
-            .foregroundStyle(isEnabled ? Color.white : Color.white.opacity(0.62))
+            .foregroundStyle(lit ? Color.white : Color.white.opacity(0.62))
             .frame(maxWidth: .infinity, minHeight: height)
             .background {
-                if isEnabled {
+                if lit {
                     ZStack {
-                        shape.fill(LinearGradient(colors: [OwnerArt.buttonTop, OwnerArt.buttonBottom],
+                        shape.fill(LinearGradient(colors: high ? [OwnerArt.buttonTopHigh, OwnerArt.buttonBottomHigh]
+                                                               : [OwnerArt.buttonTop, OwnerArt.buttonBottom],
                                                   startPoint: .top, endPoint: .bottom))
                         // 左上の明るさ・右の少し濃い所(原画のボタンの面)
                         shape.fill(LinearGradient(colors: [.white.opacity(0.10), .clear, .black.opacity(0.04)],
@@ -382,5 +393,277 @@ private struct NoTopEdgeEffect: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+// MARK: - ほかの画面の部品(できあがり・シート・このアプリについて。2026-12-30)
+// オーナーの原画の 3 画面と同じ言葉で描く: 地の黒 #07080C、暗いガラスのカード(GlassFill)、柿色の縦の棒の見出し、
+// 柿色のカプセルの主ボタン(OwnerPrimaryButtonStyle)、ガラスのカプセルの 2 番目のボタン(「変更」「中止」と同じ)、
+// 選んだ印(柿色の丸に白いチェック / 白い輪)、強調の柿色 #FA7A0E。原画の画素ではなく文字の大きさの設定で伸びる pt で書く
+// (原画の 6.9 インチの値: 見出しの棒 9×28 画素 = 4.6×14.5pt、カードの角 32 画素 = 16.5pt)
+
+extension OwnerArt {
+    /// シートの地(地の黒より 1 段明るい。後ろの暗くなった画面とシートの端を見分ける)
+    static let sheet = Color(red: 0x0D / 255, green: 0x0E / 255, blue: 0x13 / 255)
+    /// カードの角(原画の「選択した動画」のカード 32 画素)
+    static let cardRadius: CGFloat = 16
+    /// 柿色の薄い面(アイコンの丸・「戻す」「直した」の面)。カードの上で柿色の文字が 4.5:1 以上
+    static let orangeSoft = OwnerArt.orange.opacity(0.16)
+    /// 消した字幕など、退いたカードの面
+    static let recessed = Color.white.opacity(0.035)
+}
+
+/// 原画の板(作る前の確認の板)の角の光だけを、画面の角に薄く置く。絵の無い滑らかな光だけを使う
+/// (左上 = 原画の (0,0)-(300,360)、右下 = (512,1286)-(852,1846)。どちらもフィルム・写真の札が無い所)。
+/// 文字・動画の後ろには置かない(右下は画面の下の余白、左上は上の帯の後ろ)
+struct OwnerCornerGlow: View {
+    var topLeading = false
+    var bottomTrailing = true
+    /// 光の強さ(1 = 原画のまま)
+    var strength: Double = 1
+    /// 大きさの倍率(1 = 6.9 インチの原画と同じ。シートでは小さく)
+    var scale: CGFloat = 1
+
+    var body: some View {
+        GeometryReader { geo in
+            let k = OwnerArt.columnWidth(geo.size.width) / OwnerArt.mockWidth * scale
+            let s = OwnerPlate.prepare.size
+            ZStack {
+                if topLeading {
+                    PlatePiece(name: OwnerPlate.prepare.name, plateSize: s, rect: CGRect(x: 0, y: 0, width: 300, height: 360),
+                               k: k, fadeBottom: 180, fadeTrailing: 170)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+                if bottomTrailing {
+                    PlatePiece(name: OwnerPlate.prepare.name, plateSize: s,
+                               rect: CGRect(x: s.width - 340, y: s.height - 560, width: 340, height: 560),
+                               k: k, fadeTop: 280, fadeLeading: 200)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                }
+            }
+            .opacity(strength)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 見出し(左に柿色の縦の棒。作る前の確認の「選択した動画」「仕上がりスタイル」と同じ形)
+struct OwnerSectionHeader: View {
+    let text: String
+    @ScaledMetric(relativeTo: .subheadline) private var bar: CGFloat = 14.5
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Capsule()
+                .fill(OwnerArt.orange)
+                .frame(width: 4.6, height: bar)
+            Text(text)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(OwnerArt.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// 暗いガラスのカード(原画の「選択した動画」のカードの面)
+    func ownerCard(padding: CGFloat = 16, radius: CGFloat = OwnerArt.cardRadius) -> some View {
+        self.padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(GlassFill(radius: radius))
+    }
+
+    /// シートの見た目: 原画の地の色・右下に角の光(小さく薄く)・柿色の印
+    func ownerSheet(glow: Bool = true) -> some View {
+        modifier(OwnerSheetModifier(glow: glow))
+    }
+}
+
+private struct OwnerSheetModifier: ViewModifier {
+    let glow: Bool
+    func body(content: Content) -> some View {
+        let base = content
+            .tint(OwnerArt.orange)
+            .environment(\.colorScheme, .dark)
+        if #available(iOS 18.0, *) {
+            base
+                .presentationBackground { background }
+                .presentationDragIndicator(.visible)
+                .presentationSizing(.form)
+        } else {
+            base
+                .presentationBackground { background }
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    private var background: some View {
+        ZStack {
+            OwnerArt.sheet
+            if glow { OwnerCornerGlow(bottomTrailing: true, strength: 0.75, scale: 0.8) }
+        }
+    }
+}
+
+/// 2 番目のボタン: 暗いガラスのカプセルに白い文字(原画の「変更」「中止」と同じ面)。主ボタンと同じ高さ
+struct OwnerGlassButtonStyle: ButtonStyle {
+    var height: CGFloat = 56
+    var fullWidth = true
+    func makeBody(configuration: Configuration) -> some View {
+        OwnerGlassButton(configuration: configuration, height: height, fullWidth: fullWidth)
+    }
+}
+
+private struct OwnerGlassButton: View {
+    let configuration: ButtonStyleConfiguration
+    let height: CGFloat
+    let fullWidth: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        configuration.label
+            .font(.headline.weight(.bold))
+            .foregroundStyle(isEnabled ? OwnerArt.text : OwnerArt.textDim)
+            .labelStyle(SpacedLabelStyle())
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 18)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height)
+            .background(GlassFill(top: Color(white: 0.17), bottom: Color(white: 0.135), edge: .white.opacity(0.12)))
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// 小さなガラスのチップ(「外す」「動画を選ぶ」。原画の「変更」と同じ形): 高さ 34(当たりは 44)。soft は柿色の薄い面(「戻す」)
+struct OwnerChipStyle: ButtonStyle {
+    var soft = false
+    func makeBody(configuration: Configuration) -> some View {
+        OwnerChip(configuration: configuration, soft: soft)
+    }
+}
+
+private struct OwnerChip: View {
+    let configuration: ButtonStyleConfiguration
+    let soft: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        configuration.label
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(!isEnabled ? OwnerArt.textDim : (soft ? OwnerArt.orange : OwnerArt.text))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .frame(minHeight: 34)
+            .background {
+                if soft {
+                    Capsule().fill(OwnerArt.orangeSoft)
+                        .overlay(Capsule().strokeBorder(OwnerArt.orange.opacity(0.45), lineWidth: 1))
+                } else {
+                    GlassFill(top: Color(white: 0.17), bottom: Color(white: 0.145), edge: .white.opacity(0.09))
+                }
+            }
+            .opacity(isEnabled ? 1 : 0.6)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// 選んだ印(作る前の確認のスタイルのカードと同じ): 柿色の丸に白いチェック / 薄い白い輪
+struct OwnerSelectMark: View {
+    let selected: Bool
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 23
+
+    var body: some View {
+        Group {
+            if selected {
+                Image(systemName: "checkmark")
+                    .font(.system(size: size * 0.5, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(OwnerArt.orange))
+            } else {
+                Circle()
+                    .fill(Color.black.opacity(0.35))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.55), lineWidth: 1.8))
+                    .frame(width: size * 0.84, height: size * 0.84)
+                    .frame(width: size, height: size)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// 選べるカードの面: 暗いガラス、選んだときは柿色の太い縁と光(スタイルのカードと同じ)
+struct OwnerSelectableFill: View {
+    let selected: Bool
+    var radius: CGFloat = OwnerArt.cardRadius
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        ZStack {
+            shape.fill(LinearGradient(colors: [OwnerArt.cardTop, OwnerArt.cardBottom], startPoint: .top, endPoint: .bottom))
+            if selected {
+                shape.strokeBorder(LinearGradient(colors: [Color(red: 1, green: 0.62, blue: 0.20),
+                                                           Color(red: 0.98, green: 0.45, blue: 0.05)],
+                                                  startPoint: .top, endPoint: .bottom), lineWidth: 3.5)
+                    .shadow(color: OwnerArt.buttonGlow.opacity(0.7), radius: 9)
+            } else {
+                shape.strokeBorder(OwnerArt.cardEdge, lineWidth: 1)
+            }
+        }
+    }
+}
+
+/// アイコンの丸(柿色の印に柿色の薄い面。できあがりの道具・音楽・このアプリについて)
+struct OwnerIconBadge: View {
+    let systemName: String
+    var size: CGFloat = 34
+    var font: Font = .body.weight(.semibold)
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(font)
+            .foregroundStyle(OwnerArt.orange)
+            .frame(width: size, height: size)
+            .background(Circle().fill(OwnerArt.orangeSoft))
+            .accessibilityHidden(true)
+    }
+}
+
+/// 知らせの一覧(暗いガラス・`info.circle`)。できあがりの「素材が少ないため…」など
+struct OwnerNotesCard: View {
+    let notes: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(notes, id: \.self) { OwnerNoteLine(text: $0) }
+        }
+        .ownerCard(padding: 13, radius: 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("notesCard")
+    }
+}
+
+struct OwnerNoteLine: View {
+    let text: String
+    var body: some View {
+        Label {
+            Text(text)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "info.circle")
+        }
+        .font(.footnote)
+        .foregroundStyle(OwnerArt.textSoft)
     }
 }

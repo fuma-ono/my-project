@@ -35,7 +35,9 @@ enum ResultSheet: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// D できあがり(仕様 8.4): 暗い舞台(端末の設定がライトでも暗く)に動画を大きく、その下に表紙の行(撮影日)・保存と共有・道具のタイル
+/// D できあがり(仕様 8.4。2026-12-30 からオーナーの原画の 3 画面と同じ見た目): 地の黒 #07080C に動画を大きく、その下に表紙の行(撮影日)・
+/// 柿色のカプセルの「写真に保存」とガラスの「共有」・見出し「さらに編集」と道具のタイル(暗いガラス)。
+/// 原画の板の角の光を、上の帯の後ろ(左上)と画面の下の余白(右下)にだけ置く(動画・文字の後ろには置かない)
 struct ResultScreen: View {
     @ObservedObject var model: EditorModel
     let id: UUID
@@ -54,8 +56,8 @@ struct ResultScreen: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 端末の設定のライト / ダーク(この画面の中は暗い舞台にするが、シートは端末の設定に従わせる)
-    @Environment(\.colorScheme) private var deviceScheme
+    /// 主ボタン・2 番目のボタンの高さ(文字の大きさの設定に合わせて伸ばす)
+    @ScaledMetric(relativeTo: .headline) private var buttonHeight: CGFloat = 56
 
     private var regular: Bool { sizeClass == .regular }
     private var ax: Bool { typeSize.isAccessibilitySize }
@@ -63,13 +65,12 @@ struct ResultScreen: View {
     var body: some View {
         stage
             .environment(\.colorScheme, .dark)
-            .background(Palette.stage.ignoresSafeArea())
+            .background { backdrop }
             .onDisappear { player.pause() }
             .navigationTitle(model.result(id)?.parentID == nil ? "できあがり" : "SNS用（縦）")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(model.result(id)?.parentID == nil)
-            .toolbarBackground(Palette.stage, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .modifier(ResultBarBackground())
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: model.result(id)?.parentID == nil ? .topBarLeading : .topBarTrailing) {
@@ -89,8 +90,16 @@ struct ResultScreen: View {
             }
             .sheet(item: $sheet, onDismiss: runPending) { s in
                 sheetContent(s)
-                    .environment(\.colorScheme, deviceScheme)
             }
+    }
+
+    /// 地の黒と、原画の板の角の光(左上は上の帯の後ろ、右下は画面の下の余白。iOS 26 より前は上の帯が黒いので右下だけ見える)
+    private var backdrop: some View {
+        ZStack {
+            OwnerArt.ink
+            OwnerCornerGlow(topLeading: true, bottomTrailing: true, strength: 0.9)
+        }
+        .ignoresSafeArea()
     }
 
     @ViewBuilder
@@ -218,10 +227,10 @@ struct ResultScreen: View {
                 .padding(.top, topPadding)
             if !r.notes.isEmpty || model.resultMessage != nil {
                 VStack(alignment: .leading, spacing: 8) {
-                    if !r.notes.isEmpty { NotesCard(notes: r.notes) }
+                    if !r.notes.isEmpty { OwnerNotesCard(notes: r.notes) }
                     if let msg = model.resultMessage {
-                        NoteLine(text: msg)
-                            .card(padding: 13, radius: 14)
+                        OwnerNoteLine(text: msg)
+                            .ownerCard(padding: 13, radius: 14)
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("resultMessage")
                     }
@@ -230,9 +239,11 @@ struct ResultScreen: View {
             }
             saveShare(r)
                 .padding(.top, 20)
+            OwnerSectionHeader("さらに編集")
+                .padding(.top, 28)
             ToolGrid(items: tools(r), columns: columns, showsIcon: !ax, largeHeight: largeTiles)
                 .disabled(model.isBusy)
-                .padding(.top, largeTiles == nil ? 20 : 24)
+                .padding(.top, 12)
             if r.fromSample && r.parentID == nil {
                 sampleBand
                     .padding(.top, 24)
@@ -254,25 +265,25 @@ struct ResultScreen: View {
         return Group {
             if let day {
                 let big = Text(Format.keepTokensTogether(day))
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(Palette.textPrimary)
+                    .font(.title2.weight(.heavy))
+                    .foregroundStyle(OwnerArt.text)
                 if ax {
                     VStack(alignment: .leading, spacing: 2) {
                         big
                         Text(Format.keepTokensTogether(rest))
-                            .font(.subheadline)
-                            .foregroundStyle(Palette.textSecondary)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(OwnerArt.textSoft)
                     }
                 } else {
                     let small = Text(Format.keepTokensTogether("・" + rest))
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.textSecondary)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(OwnerArt.textSoft)
                     Text("\(big)\(small)")
                 }
             } else {
                 Text(Format.keepTokensTogether(rest))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.textSecondary)
+                    .foregroundStyle(OwnerArt.textSoft)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -299,7 +310,7 @@ struct ResultScreen: View {
                 } label: {
                     Label("写真で見る", systemImage: "photo")
                 }
-                .buttonStyle(TextButtonStyle(font: .subheadline.weight(.semibold)))
+                .buttonStyle(TextButtonStyle(font: .subheadline.weight(.bold)))
                 .accessibilityIdentifier("openPhotos")
             }
         }
@@ -308,16 +319,18 @@ struct ResultScreen: View {
     @ViewBuilder
     private func saveButton(_ r: EditResult) -> some View {
         if r.savedToPhotos {
-            // 主ボタンの場所に、同じ大きさで 2 番目のボタンの見た目(押しても何もしない。読み上げではボタンではなく文字)
+            // 主ボタンの場所に、同じ大きさで 2 番目のボタン(ガラス)の見た目に柿色のチェック(押しても何もしない。読み上げではボタンではなく文字)
             Button {} label: {
                 Label {
                     Text("保存しました")
                 } icon: {
                     Image(systemName: "checkmark")
+                        .fontWeight(.heavy)
+                        .foregroundStyle(OwnerArt.orange)
                         .symbolEffect(.bounce, value: savedBounce)
                 }
             }
-            .buttonStyle(SecondaryButtonStyle())
+            .buttonStyle(OwnerGlassButtonStyle(height: buttonHeight))
             .allowsHitTesting(false)
             .onAppear { if !reduceMotion { savedBounce += 1 } }
             .accessibilityRemoveTraits(.isButton)
@@ -334,13 +347,18 @@ struct ResultScreen: View {
                     Text(saving ? "保存しています" : "写真に保存")
                 } icon: {
                     if saving {
-                        ProgressView()
+                        ProgressView().tint(.white)
                     } else {
                         Image(systemName: "square.and.arrow.down")
+                            .fontWeight(.bold)
                     }
                 }
+                .font(.headline.weight(.bold))
+                .labelStyle(SpacedLabelStyle())
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
             }
-            .buttonStyle(PrimaryButtonStyle(busy: saving))
+            .buttonStyle(OwnerPrimaryButtonStyle(height: buttonHeight, glow: 12, busy: saving))
             .disabled(saving)
             .accessibilityIdentifier("saveButton")
             .saveTraceForScreenshots(model)
@@ -356,17 +374,17 @@ struct ResultScreen: View {
         ShareLink(item: r.outputURL, preview: SharePreview(title, image: preview)) {
             Label("共有", systemImage: "square.and.arrow.up")
         }
-        .buttonStyle(SecondaryButtonStyle())
+        .buttonStyle(OwnerGlassButtonStyle(height: buttonHeight))
         .accessibilityIdentifier("shareButton")
     }
 
-    /// サンプルの時だけ: 自分の動画で作る帯(面なし・細い縁。主ボタンと競わないように道具の下に)
+    /// サンプルの時だけ: 自分の動画で作る帯(面なし・細い縁・ガラスのチップ。主ボタンと競わないように道具の下に)
     private var sampleBand: some View {
         let layout = ax ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             Text("サンプルです。自分の動画でも作ってみましょう")
                 .font(.subheadline)
-                .foregroundStyle(Palette.textSecondary)
+                .foregroundStyle(OwnerArt.textSoft)
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -374,13 +392,13 @@ struct ResultScreen: View {
                          preferredItemEncoding: .current) {
                 Text("動画を選ぶ")
             }
-            .buttonStyle(ChipButtonStyle())
+            .buttonStyle(OwnerChipStyle())
             .fixedSize()
             .accessibilityIdentifier("samplePickVideos")
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous).strokeBorder(OwnerArt.cardEdge, lineWidth: 1))
     }
 
     // MARK: 道具のタイル(仕様 6.7)
@@ -468,24 +486,25 @@ struct ScenesSheet: View {
                     Text(canRemove ? "AIが選んで、この順につないだ場面です。いらない場面を外して作り直せます。"
                                    : "AIが選んで、この順につないだ場面です。")
                         .font(.footnote)
-                        .foregroundStyle(Palette.textSecondary)
+                        .foregroundStyle(OwnerArt.textSoft)
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
+                    OwnerSectionHeader("つないだ順（\(segments.count)場面）")
+                        .padding(.top, 8)
                     VStack(spacing: 0) {
                         ForEach(Array(segments.enumerated()), id: \.offset) { i, s in
                             if i > 0 {
-                                Rectangle().fill(Palette.hairline).frame(height: 1)
+                                Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
                                     .padding(.leading, typeSize.isAccessibilitySize ? 16 : 128)
                             }
                             row(i, s)
                         }
                     }
-                    .background(CardShape())
+                    .background(GlassFill(radius: OwnerArt.cardRadius))
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
             }
-            .background(Palette.background.ignoresSafeArea())
             .navigationTitle("AIが選んだ場面")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -508,7 +527,7 @@ struct ScenesSheet: View {
         }
         // 半分の高さで開き、場面が多いときは引き上げて全部を見る(仕様 8.5 は .large だけ。QA の指摘で 2026-12-25 に .medium も)
         .presentationDetents([.medium, .large])
-        .appSheet()
+        .ownerSheet()
     }
 
     private func row(_ i: Int, _ s: PlanSegment) -> some View {
@@ -517,28 +536,31 @@ struct ScenesSheet: View {
         let layout = ax ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
         return layout {
             if !ax {
+                // 作る前の確認の「選択した動画」の札と同じ形(角 9・細い明るい縁)
+                let thumbShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
                 Rectangle()
-                    .fill(Palette.neutralFill)
+                    .fill(Color.white.opacity(0.06))
                     .frame(width: 96, height: 54)
                     .overlay {
                         if let img = thumbs[i] {
                             Image(uiImage: img).resizable().scaledToFill()
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(thumbShape)
+                    .overlay(thumbShape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
                     .opacity(isRemoved ? 0.4 : 1)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.name)
-                    .font(.headline)
-                    .foregroundStyle(Palette.textPrimary)
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(OwnerArt.text)
                     .strikethrough(isRemoved)
                 Text("\(Format.duration(s.start))–\(Format.duration(s.end))")
                     .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(Palette.textSecondary)
+                    .foregroundStyle(OwnerArt.textSoft)
                 Text(SceneReason.plain(s, position: SceneReason.Position(index: i, count: segments.count)))
                     .font(.footnote)
-                    .foregroundStyle(Palette.textSecondary)
+                    .foregroundStyle(OwnerArt.textSoft)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -548,7 +570,7 @@ struct ScenesSheet: View {
                 Button(isRemoved ? "戻す" : "外す") {
                     if isRemoved { removed.remove(i) } else { removed.insert(i) }
                 }
-                .buttonStyle(ChipButtonStyle(soft: isRemoved))
+                .buttonStyle(OwnerChipStyle(soft: isRemoved))
                 .fixedSize()
                 .disabled(!isRemoved && removed.count >= segments.count - 1)   // 1 つは残す
                 .accessibilityIdentifier("removeScene-\(i)")
@@ -606,7 +628,7 @@ enum SceneReason {
     }
 }
 
-/// 音楽: おまかせ / 音楽なし(元の音だけ)。2 つのカードから選ぶ
+/// 音楽: おまかせ / 音楽なし(元の音だけ)。2 つのカードから選ぶ(作る前の確認のスタイルのカードと同じ選び方: 柿色の縁と光・柿色のチェックの丸)
 struct MusicSheet: View {
     let musicOn: Bool
     let onPick: (Bool) -> Void
@@ -615,15 +637,14 @@ struct MusicSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     option(true, title: "おまかせ", icon: "music.note",
                            detail: "動画の雰囲気に合わせて、アプリが作った音楽を入れます。会話の間は音楽を小さくします")
                     option(false, title: "音楽なし（元の音だけ）", icon: "speaker.wave.2", detail: "撮ったときの音だけにします")
                 }
                 .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .padding(.vertical, 14)
             }
-            .background(Palette.background.ignoresSafeArea())
             .navigationTitle("音楽")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -634,7 +655,7 @@ struct MusicSheet: View {
         }
         // とても大きな文字では、引き上げて全部を見られるように .large も
         .presentationDetents([.medium, .large])
-        .appSheet()
+        .ownerSheet()
     }
 
     private func option(_ on: Bool, title: String, icon: String, detail: String) -> some View {
@@ -644,29 +665,23 @@ struct MusicSheet: View {
             dismiss()
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.accent)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Palette.accentSoft))
+                OwnerIconBadge(systemName: icon, size: 40)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.headline)
-                        .foregroundStyle(Palette.textPrimary)
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(OwnerArt.text)
                     Text(detail)
                         .font(.subheadline)
-                        .foregroundStyle(Palette.textSecondary)
+                        .foregroundStyle(OwnerArt.textSoft)
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(selected ? Palette.accent : Palette.textTertiary)
+                OwnerSelectMark(selected: selected)
             }
             .padding(16)
-            .background(CardShape(selectedBorder: selected ? 2.5 : 0))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(OwnerSelectableFill(selected: selected))
+            .contentShape(RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous))
         }
         .buttonStyle(PressDimStyle(pressed: 0.85))
         .accessibilityElement(children: .combine)
@@ -776,5 +791,19 @@ private extension View {
         #else
         self
         #endif
+    }
+}
+
+/// できあがりの上の帯: iOS 26 は帯の面を出さない(原画の角の光が帯の後ろに見える。スクロールした中身は OS のぼかしの端で隠れる)。
+/// それより前は地の黒の帯(中身が帯の文字の下に透けないように)
+private struct ResultBarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.toolbarBackground(.hidden, for: .navigationBar)
+        } else {
+            content
+                .toolbarBackground(OwnerArt.ink, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+        }
     }
 }
