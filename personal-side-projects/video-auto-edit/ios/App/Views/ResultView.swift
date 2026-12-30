@@ -37,7 +37,7 @@ enum ResultSheet: String, Identifiable {
 
 /// D できあがり(仕様 8.4。2026-12-30 からオーナーの原画の 3 画面と同じ見た目): 地の黒 #07080C に動画を大きく、その下に表紙の行(撮影日)・
 /// 柿色のカプセルの「写真に保存」とガラスの「共有」・見出し「さらに編集」と道具のタイル(暗いガラス)。
-/// 原画の板の角の光を、上の帯の後ろ(左上)と画面の下の余白(右下)にだけ置く(動画・文字の後ろには置かない)
+/// 原画の板の右下の角の光を、画面の下の余白にだけ置く(動画・文字の後ろには置かない)
 struct ResultScreen: View {
     @ObservedObject var model: EditorModel
     let id: UUID
@@ -70,7 +70,9 @@ struct ResultScreen: View {
             .navigationTitle(model.result(id)?.parentID == nil ? "できあがり" : "SNS用（縦）")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(model.result(id)?.parentID == nil)
-            .modifier(ResultBarBackground())
+            // 上の帯は地の黒(帯の面を消すと、スクロールした中身が状態の表示の後ろにぼけて残り、帯のボタンが角の光で柿色のガラスになった。2026-12-30)
+            .toolbarBackground(OwnerArt.ink, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: model.result(id)?.parentID == nil ? .topBarLeading : .topBarTrailing) {
@@ -93,11 +95,11 @@ struct ResultScreen: View {
             }
     }
 
-    /// 地の黒と、原画の板の角の光(左上は上の帯の後ろ、右下は画面の下の余白。iOS 26 より前は上の帯が黒いので右下だけ見える)
+    /// 地の黒と、原画の板の右下の角の光(画面の下の余白。動画・文字の後ろには来ない)
     private var backdrop: some View {
         ZStack {
             OwnerArt.ink
-            OwnerCornerGlow(topLeading: true, bottomTrailing: true, strength: 0.9)
+            OwnerCornerGlow(topLeading: false, bottomTrailing: true, strength: 0.9)
         }
         .ignoresSafeArea()
     }
@@ -791,19 +793,5 @@ private extension View {
         #else
         self
         #endif
-    }
-}
-
-/// できあがりの上の帯: iOS 26 は帯の面を出さない(原画の角の光が帯の後ろに見える。スクロールした中身は OS のぼかしの端で隠れる)。
-/// それより前は地の黒の帯(中身が帯の文字の下に透けないように)
-private struct ResultBarBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.toolbarBackground(.hidden, for: .navigationBar)
-        } else {
-            content
-                .toolbarBackground(OwnerArt.ink, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-        }
     }
 }
