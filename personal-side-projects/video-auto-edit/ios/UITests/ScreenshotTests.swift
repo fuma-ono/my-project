@@ -14,7 +14,8 @@ import XCTest
 /// - `-VAEDarkMode`: ダークモード、`-VAELargeText`: とても大きな文字(アクセシビリティのサイズ)
 final class ScreenshotTests: VAEUITestCase {
     /// iPhone(ライト): A ホーム、B 作る前の確認・スタイル 3 つ・細かい設定、C 処理中、D できあがり(Vlog)・再生中・保存した・
-    /// 編集の道具・AI が選んだ場面・音楽・字幕を直す・別のスタイル、D SNS 用(縦)、このアプリについて、ホーム画面のアイコン。できあがりの動画のコマも取り出す
+    /// 動画を編集する(カット・字幕・音楽・その他のタブ、AI が選んだ場面・字幕を直す、取っ手を動かして切った 1 本)・別のスタイル、
+    /// D SNS 用(縦)、このアプリについて、ホーム画面のアイコン。できあがりの動画のコマも取り出す
     @MainActor
     func test01_MainFlow() throws {
         try XCTSkipIf(isPad, "iPad は test06")
@@ -63,35 +64,15 @@ final class ScreenshotTests: VAEUITestCase {
         sleep(1)
         snap("06_saved")
 
-        // 編集する → 編集の道具(場面・字幕・音楽)
-        app.buttons["editButton"].tap()
-        let toolsBar = app.navigationBars["編集する"]
-        XCTAssertTrue(toolsBar.waitForExistence(timeout: 10), "編集の道具のシートが出ない")
-        sleep(1)
-        snap("06_edit_tools")
-        toolsBar.buttons["閉じる"].tap()
-        XCTAssertTrue(toolsBar.waitForNonExistence(timeout: 10))
-        sleep(1)
+        // 編集する → 「動画を編集する」の画面(カットのタブ。オーナーの原画 EditA-owner-mock と重ねる 1 枚)
+        let before = app.descendants(matching: .any)["resultVideo"].label
+        openEditScreen(app)
+        sleep(3)                                                // 帯のコマを読み込む
+        snap("06_edit_video")
 
-        // AI が選んだ場面
-        openEditTool(app, "scenesButton", bar: "AIが選んだ場面")
-        let scenesBar = app.navigationBars["AIが選んだ場面"]
-        sleep(4)                                                // 場面の絵を読み込む
-        snap("07_scenes")
-        scenesBar.buttons["キャンセル"].tap()
-        XCTAssertTrue(scenesBar.waitForNonExistence(timeout: 10))
-        sleep(1)
-
-        // 音楽
-        openEditTool(app, "musicButton", bar: "音楽")
-        let musicBar = app.navigationBars["音楽"]
-        sleep(1)
-        snap("08_music")
-        musicBar.buttons["閉じる"].tap()
-        XCTAssertTrue(musicBar.waitForNonExistence(timeout: 10))
-        sleep(1)
-
-        // 字幕を直す(見本の字幕)。1 つを左にスワイプして消した状態も撮る(書き出し直しはしない)
+        // 字幕のタブ → 字幕を直す(見本の字幕)。1 つを消した状態も撮る(画面の直しは捨てる)
+        openEditTab(app, "editTab-subtitles")
+        snap("06_edit_subtitles")
         openEditTool(app, "editSubtitles", bar: "字幕を直す")
         let editorBar = app.navigationBars["字幕を直す"]
         sleep(2)
@@ -108,6 +89,53 @@ final class ScreenshotTests: VAEUITestCase {
         if discard.waitForExistence(timeout: 5) { discard.tap() }
         XCTAssertTrue(editorBar.waitForNonExistence(timeout: 10), "字幕を直す画面が閉じない")
         sleep(1)
+
+        // 音楽のタブ(おまかせ・なし・明るい・おだやか・エモーショナル)
+        openEditTool(app, "musicButton", bar: "音楽")
+        sleep(1)
+        snap("08_music")
+
+        // その他のタブ → AI が選んだ場面
+        openEditTab(app, "editTab-other")
+        snap("06_edit_other")
+        openEditTool(app, "scenesButton", bar: "AIが選んだ場面")
+        let scenesBar = app.navigationBars["AIが選んだ場面"]
+        sleep(4)                                                // 場面の絵を読み込む
+        snap("07_scenes")
+        scenesBar.buttons["キャンセル"].tap()
+        XCTAssertTrue(scenesBar.waitForNonExistence(timeout: 10))
+        sleep(1)
+
+        // カット: 開始の取っ手を右へ、終了の取っ手を左へ動かし、「編集を完了する」で切った 1 本を作る
+        openEditTab(app, "editTab-cut")
+        let startHandle = app.descendants(matching: .any)["trimStart"]
+        let endHandle = app.descendants(matching: .any)["trimEnd"]
+        require(startHandle, timeout: 5, "開始の取っ手が無い")
+        require(endHandle, timeout: 5, "終了の取っ手が無い")
+        XCTAssertEqual(startHandle.value as? String, "0:00.0", "開始が 0 秒から始まらない")
+        let s0 = startHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        s0.press(forDuration: 0.3, thenDragTo: s0.withOffset(CGVector(dx: 80, dy: 0)))
+        sleep(1)
+        let e0 = endHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        e0.press(forDuration: 0.3, thenDragTo: e0.withOffset(CGVector(dx: -60, dy: 0)))
+        sleep(1)
+        let startValue = startHandle.value as? String ?? ""
+        let endValue = endHandle.value as? String ?? ""
+        print("VAE-HOOK trim \(startValue) - \(endValue) (before: \(before))")
+        XCTAssertNotEqual(startValue, "0:00.0", "開始の取っ手が動かない")
+        XCTAssertTrue(app.buttons["editReset"].isEnabled, "動かした後も「リセット」が押せない")
+        snap("06_edit_trimmed")
+        app.buttons["finishEdit"].tap()
+        _ = app.staticTexts["workStatus"].waitForExistence(timeout: 10)   // 書き出し直しの処理中の画面
+        waitForResult(app)
+        var after = app.descendants(matching: .any)["resultVideo"].label
+        for _ in 0..<30 where after == before {
+            sleep(2)
+            after = app.descendants(matching: .any)["resultVideo"].label
+        }
+        print("VAE-HOOK trimmed result: \(after)")
+        XCTAssertNotEqual(after, before, "切った後も長さが同じ")
+        snap("05_result_trimmed")
 
         // AIに再編集を依頼 → 別のスタイル → SNS用（縦）(同じ解析から。1920×1080 のサンプルを縦いっぱいに切り抜く)
         openRestyle(app)
@@ -205,6 +233,13 @@ final class ScreenshotTests: VAEUITestCase {
         app.swipeUp()
         sleep(1)
         snap("05_result_ax_scrolled")
+        // 動画を編集する(大きな文字)
+        openEditScreen(app)
+        sleep(2)
+        snap("06_edit_ax")
+        app.swipeUp()
+        sleep(1)
+        snap("06_edit_ax_scrolled")
     }
 
     /// iPad: 縦と横で、ホーム・作る前の確認・できあがり
@@ -221,6 +256,10 @@ final class ScreenshotTests: VAEUITestCase {
         startEditing(app)
         waitForResult(app)
         snap("05_result_portrait")
+        openEditScreen(app)
+        sleep(3)
+        snap("06_edit_portrait")
+        closeEditScreen(app)
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(3)
         snap("05_result_landscape")

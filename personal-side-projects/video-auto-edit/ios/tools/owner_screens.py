@@ -1,6 +1,7 @@
 """ホーム・作る前の確認・処理中の画面の絵を、オーナーの画面の原画(tools/owner-mocks/*.png)から切り出す。
 
 2026-12-31: できあがり(Result-owner-mock-v2.png、850×1850。「05の画像は1枚目をピクセル単位で再現して」)の板も同じ作り方で足した。
+同じ日: 「動画を編集する」(EditA-owner-mock.jpeg、644×1199。「これも再現して」)の上の帯と下の板(EDIT_PIECES)も足した。
 使い方: python3 tools/owner_screens.py   (ios/ で実行。Pillow・numpy・scipy が必要。CI では使わない)
 2026-12-29: オーナーの指示「ホーム画面はこちらをピクセル単位で再現してください」「02＿prepareの画像は添付の画像をピクセル単位で再現してください」
 「04の画像は…ピクセル単位で再現してください」。原画は 852×1847(ホーム)・852×1846(ほか 2 枚)。iPhone 6.9 インチ(440pt 幅)で
@@ -35,12 +36,15 @@ SHA256 = {
     "Result-owner-mock-v2.png": "4522865b714f7815c964d640c4a745f30e683867775b057aefa128c7d421c06f",
     "EditB-owner-mock.jpeg": "97c97ea182badaf0e1f7b1b2b005ff55769d4bb4298a865d49926fb14e7aa71e",
     "Reedit-owner-mock.png": "077cff66fd10993c656aa17d412fe23b44614558793bed3038a7c204d0d385b8",
+    "EditA-owner-mock.jpeg": "3e70cbc2dd8abe2d1a0a486570917d91b34c233c4f1ed5699316b34b4902208b",
 }
 # 原画のファイル名(画面 → ファイル)。できあがりは 2026-12-31 の 1 枚目(850×1850。ほかの 3 枚は 852 幅)
 FILES = {"Home": "Home-owner-mock.png", "Prepare": "Prepare-owner-mock.png", "Working": "Working-owner-mock.png",
          "Result": "Result-owner-mock-v2.png",
          # 2026-12-31「これも再現して」(シェアする、644×1193 の JPEG。6.9 インチより縦が短い)・「それも作って」(AIに再編集を依頼、851×1847)
-         "Share": "EditB-owner-mock.jpeg", "Reedit": "Reedit-owner-mock.png"}
+         "Share": "EditB-owner-mock.jpeg", "Reedit": "Reedit-owner-mock.png",
+         # 同じ日「これも再現して」(動画を編集する、644×1199 の JPEG。6.9 インチより縦が短い)
+         "Edit": "EditA-owner-mock.jpeg"}
 
 # アプリが描く部品の下になる四角(原画の画素。(左, 上, 右, 下)、右・下は含まない)
 HOLES = {
@@ -126,6 +130,19 @@ HOLES = {
     ],
 }
 
+# 2026-12-31「これも再現して」: 「動画を編集する」(EditA-owner-mock.jpeg、644×1199。ほかの原画より縦が短い)。
+# 動画・帯・切り取り・再生の行・BGM の行・ボタンはアプリが描く。背景の絵は上の帯(0〜150 の行: 左上のフィルム)と
+# 下(1022〜1199 の行: 左下の光・右下のフィルム・ボタンのまわりの弱い光)だけで、間は原画の地の色(#090909)の無地
+EDIT_PIECES = {"OwnerEditTopPlate": (0, 150), "OwnerEditBottomPlate": (1022, 1199)}
+EDIT_HOLES = [
+    (92, 34, 158, 66), (466, 34, 610, 66),           # 状態の表示(OS が描く)
+    (34, 90, 68, 136),                               # 戻る「‹」
+    (230, 94, 422, 132),                             # 「動画を編集する」
+    (504, 84, 628, 142),                             # 「リセット」のガラス
+]
+# 「編集を完了する」のカプセル(縁の 3 画素の外まで)。右下のフィルムがボタンの右の端の後ろまであるので、四角ではなくカプセルの形で埋める
+EDIT_CAPSULES = [(31, 1055, 619, 1138)]
+
 # サンプルの絵(作る前の確認)。(左, 上, 右, 下) と、埋める丸 (中心 x, 中心 y, 半径)(原画の画素)
 CROPS = {
     "OwnerSampleThumb": ((64, 908, 209, 1021), []),
@@ -190,8 +207,8 @@ def harmonic_fill(img, mask):
     return out
 
 
-def fill_regions(img, rects=(), circles=()):
-    """四角・丸ごとに埋める(一度に解くと大きすぎるので、つながった塊ごとに)"""
+def fill_regions(img, rects=(), circles=(), capsules=()):
+    """四角・丸・カプセルごとに埋める(一度に解くと大きすぎるので、つながった塊ごとに)"""
     from scipy.ndimage import label
     h, w, _ = img.shape
     mask = np.zeros((h, w), dtype=bool)
@@ -200,6 +217,13 @@ def fill_regions(img, rects=(), circles=()):
     yy, xx = np.mgrid[0:h, 0:w]
     for cx, cy, r in circles:
         mask |= (xx - cx) ** 2 + (yy - cy) ** 2 <= r * r
+    for x0, y0, x1, y1 in capsules:
+        r = (y1 - y0) / 2
+        cy = (y0 + y1) / 2
+        inner = (xx >= x0 + r) & (xx <= x1 - r) & (yy >= y0) & (yy < y1)
+        left = (xx - (x0 + r)) ** 2 + (yy - cy) ** 2 <= r * r
+        right = (xx - (x1 - r)) ** 2 + (yy - cy) ** 2 <= r * r
+        mask |= inner | left | right
     labels, count = label(mask)
     out = img
     for i in range(1, count + 1):
@@ -237,6 +261,11 @@ def main():
         plate, mask = fill_regions(img, HOLES[screen])
         write_imageset(f"Owner{screen}Plate", plate)
         print(f"  埋めた画素 {int(mask.sum())}({mask.mean() * 100:.1f}%)")
+    edit = load(FILES["Edit"])
+    plate, mask = fill_regions(edit, EDIT_HOLES, capsules=EDIT_CAPSULES)
+    for name, (y0, y1) in EDIT_PIECES.items():
+        write_imageset(name, plate[y0:y1])
+        print(f"  埋めた画素 {int(mask[y0:y1].sum())}({mask[y0:y1].mean() * 100:.1f}%)")
     prep = load(FILES["Prepare"])
     for name, ((x0, y0, x1, y1), circles) in CROPS.items():
         img = prep[y0:y1, x0:x1].copy()

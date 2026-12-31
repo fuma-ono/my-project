@@ -109,6 +109,8 @@ final class EditorModel: ObservableObject {
         case music(Bool)
         /// 外す場面(できあがりの計画の区間の番号)
         case removeScenes([Int])
+        /// 「動画を編集する」の画面の直しをまとめて(切り取り・外す場面・字幕・音楽・撮影日のタイトル・画質。EditTrim.application)
+        case edits(EditApplication)
     }
 
     @Published var path: [Route] = []
@@ -715,6 +717,10 @@ final class EditorModel: ObservableObject {
             stored.spec = ctx.spec
             stored.text.title = ctx.text.title
             stage = "場面を外してまとめ直しています"
+        case .edits(let app):
+            ctx = app.render
+            stored = app.stored
+            stage = app.stage
         }
         stopReason = nil
         job += 1
@@ -767,6 +773,10 @@ final class EditorModel: ObservableObject {
                 if r.subtitleEdits?.hasChanges == true { resultMessage = "場面を外したので、字幕の直しは元に戻りました" }
                 r.subtitleBase = out.subtitles
                 r.subtitleEdits = out.subtitles.isEmpty ? nil : SubtitleEditList(events: out.subtitles)
+            case .edits(let app):
+                // 字幕は新しい時刻にずらしたもの(直しも引き継ぐ)
+                r.subtitleBase = app.subtitleBase
+                r.subtitleEdits = app.subtitleEdits
             }
             results[i] = r
             progress = 1
