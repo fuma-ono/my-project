@@ -13,6 +13,12 @@ struct PrepareView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .body) private var typeUnit: CGFloat = 100
+    /// 中身がスクロールして、状態の表示・戻るボタンの後ろに来た
+    @State private var scrolled = false
+    /// 縦の短い iPhone(SE)か(下にホームのバーが無いので、下の帯の下の余白を詰める)
+    @State private var shortPhone = false
+    /// 作れなかった・止めたのカードの高さ(スクロールの目印のため)
+    @State private var problemHeight: CGFloat = 0
 
     private var ax: Bool { typeSize.isAccessibilitySize }
     private var samples: Bool { model.stagedSamples }
@@ -23,8 +29,10 @@ struct PrepareView: View {
             let k = col / OwnerArt.mockWidth
             let narrow = col < geo.size.width - 1
             let sc = OwnerScale(k: k, type: typeUnit / 100)
+            let lift = OwnerArt.topLift(geo.size, k: k)
             ZStack(alignment: .bottom) {
                 PlateBackdrop(plate: .prepare, k: k, column: col)
+                ScrollViewReader { proxy in
                 ScrollView {
                     ZStack(alignment: .top) {
                         // とても大きな文字: 写真の札の絵は出さない(大きな見出しが絵に重なるため)。上の光とフィルムだけ
@@ -36,10 +44,28 @@ struct PrepareView: View {
                         content(sc)
                             .frame(width: col)
                     }
+                    // 縦の短い iPhone: 状態の表示が低い分だけ、絵ごと上へ(SE で約 29pt)。ほかの端末では 0
+                    .padding(.top, -lift)
                     .frame(maxWidth: .infinity)
+                    .reportScrolled(in: "prepareScroll") { scrolled = $0 }
                 }
+                .coordinateSpace(name: "prepareScroll")
                 .scrollBounceBehavior(.basedOnSize)
                 .noTopEdgeEffect()
+                // 作れなかった・止めたの知らせが出たら、そのカード(と「動画を選び直す」)が下の「1本にまとめる」の上に見えるまでスクロールする
+                // (SE・大きな文字では、カードが下の帯の後ろに隠れていた)。もう見えていれば動かない
+                .onChange(of: model.phase) { _, phase in
+                    switch phase {
+                    case .failed, .stopped:
+                        Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 150_000_000)
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { proxy.scrollTo("problemCard", anchor: nil) }
+                        }
+                    default:
+                        break
+                    }
+                }
+                }
                 // 下の「1本にまとめる」の後ろに来た中身は薄くして消す(原画の下の光・地がそのまま見えるように)
                 .mask {
                     VStack(spacing: 0) {
@@ -51,10 +77,13 @@ struct PrepareView: View {
                 }
                 bottomBar(sc)
                     .frame(width: col)
-                backButton(sc)
+                ScrolledScrim(visible: scrolled, height: sc.m(121 + 88 + 30) - lift)
+                backButton(sc, lift: lift)
                     .frame(width: col, height: geo.size.height, alignment: .topLeading)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            .onAppear { shortPhone = OwnerArt.isShortPhone(geo.size) }
+            .onChange(of: geo.size) { _, size in shortPhone = OwnerArt.isShortPhone(size) }
         }
         .ignoresSafeArea()
         .background(OwnerArt.ink.ignoresSafeArea())
@@ -67,7 +96,7 @@ struct PrepareView: View {
     }
 
     /// 戻るボタン(原画: 中心 (81, 165)・直径 88 画素の暗い丸、白い矢印)。スクロールしても同じ所
-    private func backButton(_ sc: OwnerScale) -> some View {
+    private func backButton(_ sc: OwnerScale, lift: CGFloat) -> some View {
         Button {
             dismiss()
         } label: {
@@ -86,7 +115,7 @@ struct PrepareView: View {
         }
         .buttonStyle(PressDimStyle())
         .padding(.leading, sc.m(37))
-        .padding(.top, sc.m(121))
+        .padding(.top, sc.m(121) - lift)
         .accessibilityLabel("戻る")
         .accessibilityIdentifier("backButton")
     }
@@ -104,6 +133,15 @@ struct PrepareView: View {
             selectedCard(sc)
                 .padding(.top, sc.m(PrepareLayout.cardGap))
             problemCard(sc)
+                .readHeight { problemHeight = $0 }
+                // スクロールの目印: カードの下に、下の帯の高さを足した所まで(scrollTo でカードが帯の上に出るように)
+                .overlay(alignment: .top) {
+                    Color.clear
+                        .frame(height: problemHeight + bottomBarHeight(sc) + 12)
+                        .id("problemCard")
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             sectionHeader("仕上がりスタイル", sc)
                 .padding(.top, sc.m(PrepareLayout.section2Gap))
             styleCards(sc)
@@ -564,17 +602,21 @@ struct PrepareView: View {
             Toggle(isOn: $model.subtitlesOn) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("会話を字幕にする").foregroundStyle(OwnerArt.text)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("音声は端末の中だけで文字にします")
                         .font(.footnote)
                         .foregroundStyle(OwnerArt.textSoft)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .tint(OwnerArt.orange)
+            .frame(minHeight: 44)
             .accessibilityIdentifier("subtitlesToggle")
             let sns = model.styleID == EditStyle.sns.id
             Toggle(isOn: sns ? .constant(false) : $model.titleOn) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("最初に撮影日を出す").foregroundStyle(OwnerArt.text)
+                        .fixedSize(horizontal: false, vertical: true)
                     if sns {
                         Text("SNSでは出しません")
                             .font(.footnote)
@@ -583,6 +625,7 @@ struct PrepareView: View {
                 }
             }
             .tint(OwnerArt.orange)
+            .frame(minHeight: 44)
             .disabled(sns)
             .accessibilityIdentifier("titleToggle")
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
@@ -598,10 +641,16 @@ struct PrepareView: View {
     private func settingPicker<T: Hashable>(_ name: String, note: String, selection: Binding<T>,
                                             options: [(T, String)], id: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+            // 大きな文字では、補足を名前の下に(横に並べると「できあがりの後でも変え…」と切れた)
+            let stacked = typeSize >= .xxxLarge
+            let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
                 Text(name).foregroundStyle(OwnerArt.text)
-                Spacer(minLength: 8)
+                if !stacked { Spacer(minLength: 8) }
                 Text(note).font(.footnote).foregroundStyle(OwnerArt.textSoft)
+                    .multilineTextAlignment(stacked ? .leading : .trailing)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Picker(name, selection: selection) {
                 ForEach(options.indices, id: \.self) { i in Text(options[i].1).tag(options[i].0) }
@@ -616,6 +665,7 @@ struct PrepareView: View {
     /// 下の帯の高さ(「1本にまとめる」の上から画面の下まで。原画 1583 → 1846。大きな文字では少し高く)
     private func bottomBarHeight(_ sc: OwnerScale) -> CGFloat {
         sc.m(PrepareLayout.screenHeight - 1583) + max(0, sc.type - 1) * sc.m(90)
+            - (shortPhone ? sc.m(PrepareLayout.shortPhoneBottomTrim) : 0)
     }
 
     private func bottomBar(_ sc: OwnerScale) -> some View {
@@ -733,4 +783,6 @@ enum PrepareLayout {
     static let captionGap: CGFloat = 21
     /// 画面の高さ(原画の画素で 956pt = 1851。原画の絵は 1846 で、下の 5 画素ぶん足りない。下に付ける部品はこの高さから測る)
     static let screenHeight: CGFloat = 1851
+    /// 縦の短い iPhone(下にホームのバーが無い)で、下の帯の鍵の行の下の余白(原画では約 113 画素)から詰める分
+    static let shortPhoneBottomTrim: CGFloat = 80
 }

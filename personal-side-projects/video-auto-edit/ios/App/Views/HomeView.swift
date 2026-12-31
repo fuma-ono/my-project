@@ -24,6 +24,8 @@ struct HomeView: View {
     @State private var textHeight: CGFloat = 0
     @State private var buttonsHeight: CGFloat = 0
     @State private var privacyHeight: CGFloat = 0
+    /// 中身がスクロールして、状態の表示の後ろに来た
+    @State private var scrolled = false
 
     var body: some View {
         GeometryReader { geo in
@@ -32,7 +34,9 @@ struct HomeView: View {
             let width = OwnerArt.mockWidth * k
             let narrow = width < geo.size.width - 1
             let sc = OwnerScale(k: k, type: typeUnit / 100)
-            let fit = Self.fit(k: k, screenHeight: geo.size.height, text: textHeight, buttons: buttonsHeight, privacy: privacyHeight)
+            let lift = OwnerArt.topLift(geo.size, k: k)
+            let fit = Self.fit(k: k, screenHeight: geo.size.height, text: textHeight, buttons: buttonsHeight, privacy: privacyHeight,
+                               lift: lift)
             ZStack(alignment: .bottom) {
                 PlateBackdrop(plate: .home, k: k, column: width)
                 ScrollView {
@@ -45,10 +49,15 @@ struct HomeView: View {
                         content(sc, cut: fit.cut, sticky: fit.sticky, bottomInset: geo.safeAreaInsets.bottom)
                             .frame(width: width)
                     }
+                    // 縦の短い iPhone: 状態の表示が低い分だけ、絵ごと上へ(SE で約 29pt)。ほかの端末では 0
+                    .padding(.top, -lift)
                     .frame(maxWidth: .infinity)
+                    .reportScrolled(in: "homeScroll") { scrolled = $0 }
                 }
+                .coordinateSpace(name: "homeScroll")
                 .scrollBounceBehavior(.basedOnSize)
                 .noTopEdgeEffect()
+                ScrolledScrim(visible: scrolled, height: geo.safeAreaInsets.top + 20)
                 if fit.sticky {
                     // 大きな文字で縦に入りきらないとき: 「動画を選ぶ」「サンプルで試す」を画面の下に付ける(スクロールしないで押せるように)
                     buttons(sc)
@@ -58,8 +67,8 @@ struct HomeView: View {
                         .frame(maxWidth: .infinity)
                         .background {
                             LinearGradient(stops: [.init(color: OwnerArt.ink.opacity(0), location: 0),
-                                                   .init(color: OwnerArt.ink.opacity(0.94), location: 0.3),
-                                                   .init(color: OwnerArt.ink.opacity(0.94), location: 1)],
+                                                   .init(color: OwnerArt.ink.opacity(0.97), location: 0.16),
+                                                   .init(color: OwnerArt.ink.opacity(0.97), location: 1)],
                                            startPoint: .top, endPoint: .bottom)
                         }
                 }
@@ -69,7 +78,7 @@ struct HomeView: View {
         .ignoresSafeArea()
         .background(OwnerArt.ink.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $showAbout) { AboutView() }
+        .sheet(isPresented: $showAbout) { AboutView().screenshotAppearance() }
     }
 
     /// 欄の幅に合わせた倍率。縦が足りない広い画面(iPad の横)では、原画の高さが入るまで小さく(ただし iPhone SE の幅 375pt の倍率より小さくしない)
@@ -82,14 +91,14 @@ struct HomeView: View {
     /// 縦の短い画面(iPhone SE の 375×667 など)での並べ方。cut: 絵の所(写真の札とフィルムの輪)を縦に縮める量(pt)、
     /// sticky: 絵を縮めても入らないとき(大きな文字)、主なボタンを画面の下に付ける。
     /// 6.9 インチ・mini・16e・Plus など縦横比が原画と同じ iPhone の標準の文字の大きさでは、いつも cut = 0・sticky = false(原画どおり)
-    nonisolated static func fit(k: CGFloat, screenHeight: CGFloat, text: CGFloat, buttons: CGFloat, privacy: CGFloat)
-        -> (cut: CGFloat, sticky: Bool) {
+    nonisolated static func fit(k: CGFloat, screenHeight: CGFloat, text: CGFloat, buttons: CGFloat, privacy: CGFloat,
+                                lift: CGFloat = 0) -> (cut: CGFloat, sticky: Bool) {
         // まだ測っていない(最初の 1 回)
         guard text > 0, buttons > 0 else { return (0, false) }
         let hero = (HomeLayout.heroBottom - HomeLayout.heroTop) * k
         let needed = HomeLayout.heroBottom * k + text + HomeLayout.buttonGap * k + buttons
             + HomeLayout.lockGap * k + privacy + HomeLayout.bottomMin * k
-        let over = needed - screenHeight
+        let over = needed - lift - screenHeight
         guard over > 0.5 else { return (0, false) }
         let maxCut = hero * HomeLayout.maxHeroCut
         return (min(over, maxCut).rounded(.up), over > maxCut)
@@ -182,8 +191,17 @@ struct HomeView: View {
         .accessibilityIdentifier("homeHero")
     }
 
+    /// 見出しの文。大きな文字で 2 行に入らないときは、文節の所(撮った / 動画を、/ 選ぶ / だけで / 1本に)でだけ折り返す
+    /// (前は「1本 / に」「撮った動 / 画を、」と切れた)。標準の大きさでは原画どおり(文節の印を入れない)
+    nonisolated static func headlineText(large: Bool) -> String {
+        guard large else { return "撮った動画を、\n選ぶだけで1本に" }
+        let j = { (t: String) in Format.keepTokensTogether(t) }
+        return j("撮った") + j("動画を、") + "\n" + j("選ぶ") + j("だけで") + j("1本に")
+    }
+
     private func headline(_ sc: OwnerScale) -> some View {
-        Text(highlighted("撮った動画を、\n選ぶだけで1本に", "1本"))
+        let large = sc.type > 1.05
+        return Text(highlighted(Self.headlineText(large: large), large ? Format.keepTokensTogether("1本") : "1本"))
             .font(.system(size: sc.font(40), weight: .heavy))
             .tracking(sc.font(2.7))
             .lineSpacing(sc.font(0.6))
@@ -287,6 +305,8 @@ enum HomeLayout {
     /// 絵の所の上(上の行 = 印の上 145 から 89 の下)と下
     static let heroTop: CGFloat = 234
     static let heroBottom: CGFloat = 990
+    /// 画面の下に付ける板(PlateBackdrop)の上の端の行(OwnerPlate.home.split)
+    static let plateJoin: CGFloat = 1010
     /// 縦の短い画面で、絵の所を縮めてよい割合(縮めた絵は 0.6 倍まで)
     static let maxHeroCut: CGFloat = 0.4
     /// 鍵の行の下に残す余白(画面の下の端まで。縦の短い画面で入るかを決めるときだけ使う)
@@ -338,7 +358,26 @@ struct ShortHomePlate: View {
         let plate = OwnerPlate.home
         let s = Self.scale(k: k, cut: cut)
         let art = CGRect(x: 0, y: Self.artTop, width: plate.size.width, height: Self.artBottom - Self.artTop)
+        let heroTop = HomeLayout.heroTop * k
+        // 左右の端の光(原画の端の 45 画素の帯は光だけで、写真・フィルムが無い)を、絵の所の高さに合わせて縦に詰め、縮めた絵の縁の下まで横に伸ばす
+        // (縮めた絵の左右に地の黒の四角が見えないように。1010 の行 = 画面の下に付けた板の上の端までつなぐ)
+        // 下は画面の下に付けた板に 40pt 重ねて、透明へ(SE の上を詰めた分 = topLift も重なりに入る)
+        let stripH = max(1, HomeLayout.plateJoin * k - cut - heroTop) + 40
+        let bandX = OwnerArt.mockWidth * k * (1 - s) / 2
+        let stripW = bandX + 130 * k * s
         ZStack(alignment: .top) {
+            HStack(spacing: 0) {
+                StretchPiece(name: plate.name, plateSize: plate.size,
+                             rect: CGRect(x: 0, y: HomeLayout.heroTop, width: 45, height: HomeLayout.plateJoin - HomeLayout.heroTop),
+                             width: stripW, height: stripH, fadeTop: 30, fadeBottom: 40, fadeTrailing: stripW * 0.45)
+                Spacer(minLength: 0)
+                StretchPiece(name: plate.name, plateSize: plate.size,
+                             rect: CGRect(x: plate.size.width - 45, y: HomeLayout.heroTop, width: 45,
+                                          height: HomeLayout.plateJoin - HomeLayout.heroTop),
+                             width: stripW, height: stripH, fadeTop: 30, fadeBottom: 40, fadeLeading: stripW * 0.45)
+            }
+            .frame(width: OwnerArt.mockWidth * k)
+            .padding(.top, heroTop)
             // 上の光(印・名前の後ろ。原画のまま)
             PlatePiece(name: plate.name, plateSize: plate.size, rect: CGRect(x: 0, y: 0, width: plate.size.width, height: Self.artTop + 40),
                        k: k, fadeBottom: 110, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)

@@ -22,6 +22,7 @@ struct RootView: View {
         // C 処理中(最初の作成・書き出し直しで共通)。できあがりの画面は下に残る
         .fullScreenCover(isPresented: Binding(get: { model.isBusy }, set: { _ in })) {
             WorkingView(model: model)
+                .screenshotAppearance()
         }
         .onChange(of: model.pickerItems) { _, items in
             // 写真から選んだ(ホーム・選び直す・サンプルの後の「動画を選ぶ」)。空の選択は何もしない

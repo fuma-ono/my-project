@@ -92,6 +92,7 @@ struct ResultScreen: View {
             }
             .sheet(item: $sheet, onDismiss: runPending) { s in
                 sheetContent(s)
+                    .screenshotAppearance()
             }
     }
 
@@ -510,6 +511,14 @@ struct ScenesSheet: View {
             .navigationTitle("AIが選んだ場面")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // 上の帯の名前: 幅の狭い iPhone(SE・mini)では両側のボタンに挟まれて「AIが選んだ…」と切れたので、少し小さくしてでも全部出す
+                ToolbarItem(placement: .principal) {
+                    Text("AIが選んだ場面")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button(canRemove ? "キャンセル" : "閉じる") { dismiss() }
                 }

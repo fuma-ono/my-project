@@ -20,6 +20,15 @@ enum OwnerArt {
     /// 欄の幅(画面の幅。iPad・横向きでは真ん中の欄)。560pt より広くしない(広い画面で絵と文字が大きくなりすぎないように)
     static func columnWidth(_ screenWidth: CGFloat) -> CGFloat { min(screenWidth, 560) }
 
+    /// 縦の短い iPhone(ホームボタンのある 16:9 の iPhone SE など。状態の表示が 20pt と低く、下にホームのバーが無い)
+    static func isShortPhone(_ size: CGSize) -> Bool { size.width <= 440 && size.height < size.width * 2 }
+
+    /// 縦の短い iPhone で、画面の上を詰める量(pt)。原画の上の余白は 6.9 インチの状態の表示(62pt = 120 画素)の分なので、
+    /// 状態の表示の低い SE ではその差を詰める(全体を上へずらすだけ。絵の縮め・広げはしない)。ほかの iPhone・iPad では 0
+    static func topLift(_ size: CGSize, k: CGFloat) -> CGFloat {
+        isShortPhone(size) ? max(0, (120 * k - 24).rounded()) : 0
+    }
+
     // MARK: 色(原画から取った値)
 
     /// 地の黒 #07080C(ホームの見出しのまわり)
@@ -665,5 +674,65 @@ struct OwnerNoteLine: View {
         }
         .font(.footnote)
         .foregroundStyle(OwnerArt.textSoft)
+    }
+}
+
+/// 板の rect(原画の画素)の所を、縦横べつの倍率で width × height(pt)に描く(なめらかな光だけの所を、縦の短い画面で伸び縮みさせるため)。
+/// fade*: その辺から内側へ、pt でその幅だけ透明から不透明へ
+struct StretchPiece: View {
+    let name: String
+    let plateSize: CGSize
+    let rect: CGRect
+    let width: CGFloat
+    let height: CGFloat
+    var fadeTop: CGFloat = 0
+    var fadeBottom: CGFloat = 0
+    var fadeLeading: CGFloat = 0
+    var fadeTrailing: CGFloat = 0
+
+    var body: some View {
+        let sx = width / max(1, rect.width), sy = height / max(1, rect.height)
+        Image(name)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: plateSize.width * sx, height: plateSize.height * sy)
+            .offset(x: -rect.minX * sx, y: -rect.minY * sy)
+            .frame(width: width, height: height, alignment: .topLeading)
+            .clipped()
+            .mask(PlatePiece.fade(length: height, start: fadeTop, end: fadeBottom, axis: .vertical))
+            .mask(PlatePiece.fade(length: width, start: fadeLeading, end: fadeTrailing, axis: .horizontal))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// スクロールした中身が状態の表示・上のボタンの後ろに来たときだけ、画面の上を地の黒で薄く覆う(止まっている時は何も描かない = 原画どおり)
+struct ScrolledScrim: View {
+    let visible: Bool
+    let height: CGFloat
+
+    var body: some View {
+        LinearGradient(stops: [.init(color: OwnerArt.ink.opacity(0.96), location: 0),
+                               .init(color: OwnerArt.ink.opacity(0.85), location: 0.55),
+                               .init(color: OwnerArt.ink.opacity(0), location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+            .frame(height: height)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .opacity(visible ? 1 : 0)
+            .animation(.easeOut(duration: 0.2), value: visible)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// スクロールの中身の上の端が、名前の座標で上へ動いたか(4pt より多く)を知らせる
+    func reportScrolled(in space: String, _ onChange: @escaping (Bool) -> Void) -> some View {
+        background(GeometryReader { g in
+            let y = g.frame(in: .named(space)).minY
+            Color.clear
+                .onAppear { onChange(y < -4) }
+                .onChange(of: y < -4) { _, v in onChange(v) }
+        })
     }
 }

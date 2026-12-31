@@ -25,13 +25,17 @@ final class SmallScreenLayoutTests: XCTestCase {
     func testSEShrinksOnlyTheArt() {
         let k = HomeView.k(column: 375, height: 667)
         let m = measured(k: k)
-        let fit = HomeView.fit(k: k, screenHeight: 667, text: m.text, buttons: m.buttons, privacy: m.privacy)
-        XCTAssertGreaterThan(fit.cut, 50)
+        let lift = OwnerArt.topLift(CGSize(width: 375, height: 667), k: k)
+        XCTAssertEqual(lift, 29, accuracy: 1)
+        let fit = HomeView.fit(k: k, screenHeight: 667, text: m.text, buttons: m.buttons, privacy: m.privacy, lift: lift)
+        XCTAssertGreaterThan(fit.cut, 30)
+        // 上を詰めた分だけ、絵を縮める量が減る
+        XCTAssertLessThan(fit.cut, HomeView.fit(k: k, screenHeight: 667, text: m.text, buttons: m.buttons, privacy: m.privacy).cut)
         XCTAssertFalse(fit.sticky)
         let hero = (HomeLayout.heroBottom - HomeLayout.heroTop) * k
         XCTAssertLessThanOrEqual(fit.cut, hero * HomeLayout.maxHeroCut + 1)
         // 縮めた後の全体の高さが画面に入る
-        let total = HomeLayout.heroBottom * k - fit.cut + m.text + HomeLayout.buttonGap * k + m.buttons
+        let total = HomeLayout.heroBottom * k - lift - fit.cut + m.text + HomeLayout.buttonGap * k + m.buttons
             + HomeLayout.lockGap * k + m.privacy + HomeLayout.bottomMin * k
         XCTAssertLessThanOrEqual(total, 667 + 1)
         // 縮めた絵: 縦横の比は変えず(1 つの倍率)、絵の所の上の端から始まり、縮めた絵の所の下の端で終わる
@@ -85,5 +89,25 @@ final class SmallScreenLayoutTests: XCTestCase {
         XCTAssertFalse(WorkingView.fit(width: 375, height: 667, ax: false, upper: 0, lower: 0).showArt)
         // 文字が大きくて札が状態の表示にかかるほどずらすなら、絵は出さない
         XCTAssertFalse(WorkingView.fit(width: 375, height: 667, ax: false, upper: 700, lower: 600).showArt)
+    }
+
+    /// 縦の短い iPhone は SE(16:9)だけ。ほかの iPhone・iPad では上を詰めない(原画どおり)
+    func testShortPhoneIsOnlySE() {
+        XCTAssertTrue(OwnerArt.isShortPhone(CGSize(width: 375, height: 667)))
+        for (w, h) in [(440.0, 956.0), (430.0, 932.0), (402.0, 874.0), (393.0, 852.0), (390.0, 844.0), (375.0, 812.0),
+                       (1032.0, 1376.0), (820.0, 1180.0), (667.0, 375.0), (956.0, 440.0)] {
+            let size = CGSize(width: w, height: h)
+            XCTAssertFalse(OwnerArt.isShortPhone(size), "\(w)×\(h)")
+            XCTAssertEqual(OwnerArt.topLift(size, k: OwnerArt.columnWidth(w) / OwnerArt.mockWidth), 0, "\(w)×\(h)")
+        }
+    }
+
+    /// 大きな文字の見出しは文節の所でだけ折り返す(標準は原画どおりの文)
+    func testHeadlineKeepsPhrasesTogether() {
+        XCTAssertEqual(HomeView.headlineText(large: false), "撮った動画を、\n選ぶだけで1本に")
+        let large = HomeView.headlineText(large: true)
+        XCTAssertEqual(large.replacingOccurrences(of: "\u{2060}", with: ""), "撮った動画を、\n選ぶだけで1本に")
+        XCTAssertTrue(large.contains("1\u{2060}本\u{2060}に"))
+        XCTAssertFalse(large.contains("た\u{2060}動"), "文節の間では折り返せる")
     }
 }

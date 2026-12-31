@@ -18,7 +18,7 @@ struct VAEApp: App {
 
 /// 画面のレビュー用のスクリーンショット(Debug のビルドで -VAEScreenshots のときだけ): ダークモード・とても大きな文字で撮る。
 /// Release のビルドでは何もしない
-private struct ScreenshotAppearance: ViewModifier {
+struct ScreenshotAppearance: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         #if DEBUG
@@ -36,4 +36,10 @@ private struct ScreenshotAppearance: ViewModifier {
         content
         #endif
     }
+}
+
+extension View {
+    /// 画面のレビュー用の文字の大きさ(Debug の -VAEScreenshots のときだけ)を、シート・全画面の中にも効かせる
+    /// (.dynamicTypeSize はアプリの上の段から、シート・fullScreenCover の中に届かなかったため)。Release では何もしない
+    func screenshotAppearance() -> some View { modifier(ScreenshotAppearance()) }
 }
