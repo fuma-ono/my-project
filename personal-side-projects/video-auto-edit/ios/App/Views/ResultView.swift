@@ -516,7 +516,7 @@ struct ScenesSheet: View {
                     Text("AIが選んだ場面")
                         .font(.headline)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.5)
                         .accessibilityAddTraits(.isHeader)
                 }
                 ToolbarItem(placement: .cancellationAction) {

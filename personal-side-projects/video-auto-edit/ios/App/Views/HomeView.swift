@@ -37,6 +37,8 @@ struct HomeView: View {
             let lift = OwnerArt.topLift(geo.size, k: k)
             let fit = Self.fit(k: k, screenHeight: geo.size.height, text: textHeight, buttons: buttonsHeight, privacy: privacyHeight,
                                lift: lift)
+            // 窓の安全な領域(geo の値は .ignoresSafeArea() のため 0)。geo の大きさが変わる(回す)たびに読み直す
+            let insets = OwnerArt.windowInsets()
             ZStack(alignment: .bottom) {
                 PlateBackdrop(plate: .home, k: k, column: width)
                 ScrollView {
@@ -46,7 +48,7 @@ struct HomeView: View {
                         } else {
                             PlateTop(plate: .home, k: k, narrow: narrow)
                         }
-                        content(sc, cut: fit.cut, sticky: fit.sticky, bottomInset: geo.safeAreaInsets.bottom)
+                        content(sc, cut: fit.cut, sticky: fit.sticky, bottomInset: insets.bottom)
                             .frame(width: width)
                     }
                     // 縦の短い iPhone: 状態の表示が低い分だけ、絵ごと上へ(SE で約 29pt)。ほかの端末では 0
@@ -57,18 +59,19 @@ struct HomeView: View {
                 .coordinateSpace(name: "homeScroll")
                 .scrollBounceBehavior(.basedOnSize)
                 .noTopEdgeEffect()
-                ScrolledScrim(visible: scrolled, height: geo.safeAreaInsets.top + 20)
+                ScrolledScrim(visible: scrolled, height: insets.top + 20)
                 if fit.sticky {
                     // 大きな文字で縦に入りきらないとき: 「動画を選ぶ」「サンプルで試す」を画面の下に付ける(スクロールしないで押せるように)
                     buttons(sc)
                         .padding(.top, sc.m(70))
-                        .padding(.bottom, max(sc.m(40), geo.safeAreaInsets.bottom + 8))
+                        .padding(.bottom, max(sc.m(40), insets.bottom + 8))
                         .frame(width: width)
                         .frame(maxWidth: .infinity)
                         .background {
                             LinearGradient(stops: [.init(color: OwnerArt.ink.opacity(0), location: 0),
                                                    .init(color: OwnerArt.ink.opacity(0.97), location: 0.16),
-                                                   .init(color: OwnerArt.ink.opacity(0.97), location: 1)],
+                                                   .init(color: OwnerArt.ink, location: 0.45),
+                                                   .init(color: OwnerArt.ink, location: 1)],
                                            startPoint: .top, endPoint: .bottom)
                         }
                 }
@@ -239,15 +242,21 @@ struct HomeView: View {
                         .font(.system(size: sc.font(24), weight: .semibold))
                     Text("動画を選ぶ")
                         .font(.system(size: sc.font(20.8), weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .offset(x: sc.m(-13))
-                HStack {
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: sc.font(17), weight: .semibold))
-                        .padding(.trailing, sc.m(50))
+                // とても大きな文字では右の矢印を出さない(文字と重なった)。標準〜xxxLarge は原画どおり
+                .padding(.horizontal, sc.type > 1.4 ? sc.m(40) : 0)
+                if sc.type <= 1.4 {
+                    HStack {
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: sc.font(17), weight: .semibold))
+                            .padding(.trailing, sc.m(50))
+                    }
+                    .accessibilityHidden(true)
                 }
-                .accessibilityHidden(true)
             }
             .padding(.vertical, sc.m(10))
         }

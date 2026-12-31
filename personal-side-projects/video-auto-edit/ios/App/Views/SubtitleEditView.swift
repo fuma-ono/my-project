@@ -76,6 +76,14 @@ struct SubtitleEditView: View {
             .navigationTitle("字幕を直す")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // 上の帯の名前: 大きな文字では両側のボタンに挟まれて「字幕…」と切れたので、小さくしてでも全部出す
+                ToolbarItem(placement: .principal) {
+                    Text("字幕を直す")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("キャンセル") {
                         if edits != applied { confirmDiscard = true } else { dismiss() }

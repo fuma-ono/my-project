@@ -20,6 +20,14 @@ enum OwnerArt {
     /// 欄の幅(画面の幅。iPad・横向きでは真ん中の欄)。560pt より広くしない(広い画面で絵と文字が大きくなりすぎないように)
     static func columnWidth(_ screenWidth: CGFloat) -> CGFloat { min(screenWidth, 560) }
 
+    /// 窓の安全な領域(状態の表示・ホームのバー・横のノッチ)。画面は .ignoresSafeArea() で描くので、GeometryReader の値は 0 になる。そのため窓から読む
+    @MainActor
+    static func windowInsets() -> UIEdgeInsets {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first?.windows.first
+        return window?.safeAreaInsets ?? .zero
+    }
+
     /// 縦の短い iPhone(ホームボタンのある 16:9 の iPhone SE など。状態の表示が 20pt と低く、下にホームのバーが無い)
     static func isShortPhone(_ size: CGSize) -> Bool { size.width <= 440 && size.height < size.width * 2 }
 

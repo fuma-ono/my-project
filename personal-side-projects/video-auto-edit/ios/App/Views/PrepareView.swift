@@ -608,9 +608,10 @@ struct PrepareView: View {
                         .foregroundStyle(OwnerArt.textSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                // 行の高さ 44pt 以上(読み上げ・UI テストの要素の大きさはラベルの大きさで決まるため、ラベルに付ける)
+                .frame(minHeight: 44)
             }
             .tint(OwnerArt.orange)
-            .frame(minHeight: 44)
             .accessibilityIdentifier("subtitlesToggle")
             let sns = model.styleID == EditStyle.sns.id
             Toggle(isOn: sns ? .constant(false) : $model.titleOn) {
@@ -623,9 +624,9 @@ struct PrepareView: View {
                             .foregroundStyle(OwnerArt.textSoft)
                     }
                 }
+                .frame(minHeight: 44)
             }
             .tint(OwnerArt.orange)
-            .frame(minHeight: 44)
             .disabled(sns)
             .accessibilityIdentifier("titleToggle")
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
