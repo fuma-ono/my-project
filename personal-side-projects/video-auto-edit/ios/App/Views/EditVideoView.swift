@@ -662,7 +662,7 @@ struct EditVideoView: View {
             Color.clear
             // 進み具合の線(原画の細い線。再生した所は柿色)
             Capsule().fill(EditLayout.divider)
-                .frame(width: sc.m(EditLayout.dividerRight - EditLayout.dividerLeft), height: max(1, sc.m(2)))
+                .frame(width: sc.m(EditLayout.dividerRight - EditLayout.dividerLeft), height: max(1, sc.m(1.5)))
                 .overlay(alignment: .leading) {
                     Capsule().fill(OwnerArt.orange)
                         .frame(width: len > 0 ? sc.m(EditLayout.dividerRight - EditLayout.dividerLeft) * pos / len : 0)
@@ -851,7 +851,7 @@ enum EditLayout {
     static let headerCenterY: CGFloat = 113
     static let backX: CGFloat = 52.5
     static let backFont: CGFloat = 22.5
-    static let titleX: CGFloat = 325.5
+    static let titleX: CGFloat = 327.5
     static let titleFont: CGFloat = 18.2
     static let titleTracking: CGFloat = 0.3
     static let resetLeft: CGFloat = 510
@@ -881,7 +881,7 @@ enum EditLayout {
     static let badgeHeight: CGFloat = 29
     static let badgeRadius: CGFloat = 9
     static let badgeRightInset: CGFloat = 14
-    static let badgeBottomInset: CGFloat = 15
+    static let badgeBottomInset: CGFloat = 13.5
     static let badgeFont: CGFloat = 14
     static let badgeOpacity: Double = 0.55
     // タブ(24〜625、503〜612、角 20)。選んだタブの面(上の角 12)・下の線(5 画素)
@@ -910,7 +910,7 @@ enum EditLayout {
     static let tabLabelFont: CGFloat = 14.1
     static let tabLabelTracking: CGFloat = 0.3
     static let tGlyph: CGFloat = 43
-    static let slidersGlyph: CGFloat = 34
+    static let slidersGlyph: CGFloat = 36
     // カットのタブ(612〜815)
     static let tabContentHeight: CGFloat = 815 - 612
     /// 吹き出し(上 637、高さ 42、文字の左右 18、先は取っ手の線から 28.5 の所が吹き出しの端)
@@ -982,14 +982,14 @@ enum EditLayout {
     static let disc: CGFloat = 57
     static let discFill = Color(red: 1, green: 0x84 / 255, blue: 0x2E / 255).opacity(0.13)
     static let discOrange = Color(red: 214 / 255, green: 128 / 255, blue: 62 / 255)
-    static let rowTextLeft: CGFloat = 144 - 33
+    static let rowTextLeft: CGFloat = 141.5 - 33
     static let rowTitleFont: CGFloat = 14.9
     static let rowSubFont: CGFloat = 12.4
-    static let rowLineGap: CGFloat = 6.5
-    static let rowTextDY: CGFloat = 1.5
+    static let rowLineGap: CGFloat = 4.5
+    static let rowTextDY: CGFloat = 1
     static let subText = Color.white.opacity(0.76)
-    static let chevronFont: CGFloat = 17
-    static let chevronRight: CGFloat = 28
+    static let chevronFont: CGFloat = 18
+    static let chevronRight: CGFloat = 26.5
     // 編集を完了する(34〜616、1058〜1135。画面の下から 64)
     static let doneLeft: CGFloat = 34
     static let doneRight: CGFloat = 616
