@@ -85,7 +85,20 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
   `DeviceLayoutTests` は ‹・編集する・3 つの行・ヒントのカードの押す所 44pt 以上を見る
 
 ### CI の結果
-(下に書く)
+- f474df1(push の run https://github.com/fuma-ono/my-project/actions/runs/52974495179 。1 回目は macOS のランナーが割り当てられずにすべて取り消し → 失敗したジョブの再実行で):
+  VAECore `swift test` 115 件(1 件スキップ、失敗 0)・App Store の決まりのコードの確認 OK、App の build + test **126 件**(3 件スキップ、失敗 0。`ResultOwnerTests` 4 件成功。スキップは Milestone2Tests の端末だけの 2 件と、`testSoundClassifierFindsSyntheticSpeech`(シミュレーターで音の分類が使えないときに飛ばす、前からの条件))・
+  速さ(Release)・実機向けビルド・Release に画面の確認用の仕掛けが無いこと・Release のアプリの確認(問題 0 件)・strict concurrency 成功。スクリーンショット iPhone 6 件・iPad 1 件 成功
+  (f59d9c5 では iPad の test06 が「サンプルで試す」を押した後に作る前の確認が出ずに 1 回失敗。できあがりより前の所で、次の run では成功)
+- layout ジョブ(f474df1): 16e・Plus・17 Pro Max は成功。SE で ‹・ホームの印の押す所が状態の表示(20pt)にかかった、SE・mini でヒントのカードの高さが 43pt → 次のコミットで直した(下)。
+  前からの未回答の「詳細設定の切り替えの押す所」の確かめは、この run では失敗しなかった
+- (次のコミットの結果は下に足す)
+
+### 残り
+- 実機では見ていない(再生の見た目・押した時の動き・写真に保存したコマ)
+- 文字の線の細かい違い(書体の描き方)は残る。画面全体の差 5.0 のほとんどは文字の縁
+- iPad の横は欄 560pt で、下の行がスクロールの先(縦は入る)
+- ストアのスクリーンショット(store-shots-v1)は作り直していない(リリース準備のブランチの台本で作り直す)
+
 
 ## 小さな iPhone・大きな文字の並び方(2026-12-31、QA・iOS 担当、44ac53b・72b39cb・17b0284・bb9c470 ほか)
 

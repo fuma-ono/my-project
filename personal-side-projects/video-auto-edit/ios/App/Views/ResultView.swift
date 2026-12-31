@@ -152,7 +152,8 @@ struct ResultScreen: View {
 
     private func header(_ sc: ResultScale, lift: CGFloat, narrow: Bool) -> some View {
         let s = OwnerPlate.result.size
-        let cy = sc.m(ResultLayout.headerCenterY) - lift
+        // 縦の短い iPhone(SE、状態の表示 20pt)でも、44pt の押す所が状態の表示にかからないように(真ん中を 42pt より上にしない)
+        let cy = max(sc.m(ResultLayout.headerCenterY) - lift, 42)
         // 上の帯は文字の大きさの設定で 1.3 倍まで(帯の高さは原画のまま。印は大きくしない)
         let hf = min(sc.type, 1.3)
         return ZStack(alignment: .topLeading) {
@@ -568,7 +569,7 @@ struct ResultScreen: View {
             .padding(.leading, sc.m(ResultLayout.bulbLeft))
             .padding(.trailing, sc.m(24))
             .padding(.vertical, sc.m(10))
-            .frame(maxWidth: .infinity, minHeight: sc.m(ResultLayout.tipHeight))
+            .frame(maxWidth: .infinity, minHeight: max(44, sc.m(ResultLayout.tipHeight)))
             .background(ResultCardFill(radius: sc.m(ResultLayout.rowRadius), top: ResultLayout.tipTop, bottom: ResultLayout.tipBottom,
                                        edge: .white.opacity(0.055), lineWidth: sc.m(3)))
             .contentShape(RoundedRectangle(cornerRadius: sc.m(ResultLayout.rowRadius), style: .continuous))
@@ -1032,6 +1033,7 @@ struct EditToolsSheet: View {
     let result: EditResult
     let onPick: (ResultSheet) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -1064,7 +1066,8 @@ struct EditToolsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        // とても大きな文字では、はじめから全部の高さで開く(半分の高さでは道具が 1 つしか見えない)
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .ownerSheet()
     }
 
@@ -1110,6 +1113,7 @@ struct RestyleSheet: View {
     let made: Set<String>
     let onPick: (EditStyle) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -1140,7 +1144,7 @@ struct RestyleSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .ownerSheet()
     }
 
