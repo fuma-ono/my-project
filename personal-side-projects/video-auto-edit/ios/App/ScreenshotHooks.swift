@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import SwiftUI
 import UIKit
 import VAECore
 
@@ -29,6 +30,23 @@ enum ScreenshotHooks {
     static let darkMode = flag("-VAEDarkMode")
     /// 文字をとても大きく(アクセシビリティのサイズ)して撮る
     static let largeText = flag("-VAELargeText")
+    /// 文字の大きさ(`-VAETypeSize xxxLarge` / `ax3` など。小さな iPhone・大きな文字の並び方の UI テスト DeviceLayoutTests)。無ければ nil
+    static let typeSize: DynamicTypeSize? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard enabled, let i = args.firstIndex(of: "-VAETypeSize"), i + 1 < args.count else { return nil }
+        switch args[i + 1].lowercased() {
+        case "large": return .large
+        case "xlarge": return .xLarge
+        case "xxlarge": return .xxLarge
+        case "xxxlarge": return .xxxLarge
+        case "ax1": return .accessibility1
+        case "ax2": return .accessibility2
+        case "ax3": return .accessibility3
+        case "ax4": return .accessibility4
+        case "ax5": return .accessibility5
+        default: return nil
+        }
+    }()
     /// サンプル動画を、写真から選んだ動画と同じに扱う(作る前の確認・処理中の「自分の動画」の画面を撮るため。写真の中身は使わない)
     static let samplesAsPicked = flag("-VAESamplesAsPicked")
 

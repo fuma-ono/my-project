@@ -1,0 +1,61 @@
+import CoreGraphics
+import XCTest
+@testable import AIVideoEdit
+
+/// 小さな iPhone・大きな文字のホームの並べ方(`HomeView.fit`・`ShortHomePlate`)。並び方そのものは UI テスト DeviceLayoutTests
+/// (CI の layout ジョブ、SE・mini・16e・Plus・6.9 インチ)で、画面の中にあるか・重ならないか・44pt あるかを確かめる
+final class SmallScreenLayoutTests: XCTestCase {
+    /// 標準の文字の大きさの、絵の所より下の部品の高さの目安(pt。原画の画素 × k、「サンプルで試す」は 44pt)
+    private func measured(k: CGFloat) -> (text: CGFloat, buttons: CGFloat, privacy: CGFloat) {
+        (text: (29 + 190 + 28 + 42) * k, buttons: (129 + 26.5) * k + 44, privacy: 33 * k)
+    }
+
+    /// 縦横比が原画と同じ iPhone(6.9 インチ・Plus・16e・mini)の標準の文字では、ホームは原画どおり(絵を縮めない・ボタンを下に付けない)
+    func testStandardPhonesKeepOwnerLayout() {
+        for (w, h) in [(440.0, 956.0), (430.0, 932.0), (402.0, 874.0), (393.0, 852.0), (390.0, 844.0), (375.0, 812.0)] {
+            let k = HomeView.k(column: OwnerArt.columnWidth(w), height: h)
+            let m = measured(k: k)
+            let fit = HomeView.fit(k: k, screenHeight: h, text: m.text, buttons: m.buttons, privacy: m.privacy)
+            XCTAssertEqual(fit.cut, 0, "\(w)×\(h) で絵を縮めた")
+            XCTAssertFalse(fit.sticky, "\(w)×\(h) でボタンを下に付けた")
+        }
+    }
+
+    /// iPhone SE(375×667): 絵の所だけを縮めて、鍵の行まで 1 画面に入れる(ボタンは原画どおり見出しの下)
+    func testSEShrinksOnlyTheArt() {
+        let k = HomeView.k(column: 375, height: 667)
+        let m = measured(k: k)
+        let fit = HomeView.fit(k: k, screenHeight: 667, text: m.text, buttons: m.buttons, privacy: m.privacy)
+        XCTAssertGreaterThan(fit.cut, 50)
+        XCTAssertFalse(fit.sticky)
+        let hero = (HomeLayout.heroBottom - HomeLayout.heroTop) * k
+        XCTAssertLessThanOrEqual(fit.cut, hero * HomeLayout.maxHeroCut + 1)
+        // 縮めた後の全体の高さが画面に入る
+        let total = HomeLayout.heroBottom * k - fit.cut + m.text + HomeLayout.buttonGap * k + m.buttons
+            + HomeLayout.lockGap * k + m.privacy + HomeLayout.bottomMin * k
+        XCTAssertLessThanOrEqual(total, 667 + 1)
+        // 縮めた絵: 縦横の比は変えず(1 つの倍率)、絵の所の上の端から始まり、縮めた絵の所の下の端で終わる
+        let s = ShortHomePlate.scale(k: k, cut: fit.cut)
+        XCTAssertGreaterThanOrEqual(s, 1 - HomeLayout.maxHeroCut)
+        XCTAssertLessThan(s, 1)
+        XCTAssertEqual(ShortHomePlate.mapY(HomeLayout.heroTop, k: k, cut: fit.cut), HomeLayout.heroTop * k, accuracy: 0.01)
+        XCTAssertEqual(ShortHomePlate.mapY(HomeLayout.heroBottom, k: k, cut: fit.cut), HomeLayout.heroBottom * k - fit.cut, accuracy: 0.5)
+    }
+
+    /// とても大きな文字で絵を縮めても入らないときは、主なボタンを画面の下に付ける(スクロールしないで押せる)
+    func testLargeTextPinsButtons() {
+        let k = HomeView.k(column: 375, height: 667)
+        let m = measured(k: k)
+        let fit = HomeView.fit(k: k, screenHeight: 667, text: m.text * 2.6, buttons: m.buttons * 2, privacy: m.privacy * 3)
+        XCTAssertTrue(fit.sticky)
+        let hero = (HomeLayout.heroBottom - HomeLayout.heroTop) * k
+        XCTAssertLessThanOrEqual(fit.cut, (hero * HomeLayout.maxHeroCut).rounded(.up))
+    }
+
+    /// まだ測っていない最初の 1 回は原画どおり
+    func testUnmeasuredKeepsOwnerLayout() {
+        let fit = HomeView.fit(k: 0.44, screenHeight: 667, text: 0, buttons: 0, privacy: 0)
+        XCTAssertEqual(fit.cut, 0)
+        XCTAssertFalse(fit.sticky)
+    }
+}

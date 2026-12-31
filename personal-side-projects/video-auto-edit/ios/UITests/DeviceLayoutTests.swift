@@ -1,0 +1,311 @@
+import UIKit
+import XCTest
+
+/// 小さな iPhone・大きな文字での並び方(CI の layout ジョブだけで動かす。App Store のスクリーンショットのジョブでは動かさない)。
+/// 画面は 6.9 インチの原画の寸法を幅で縮めて描いているので、SE(375×667)・mini(375×812)・16e(390×844)・Plus(430×932)と、
+/// 大きな文字(xxxLarge・AX3。CI が環境変数 VAE_TEXT_SIZE で選ぶ)で、主ボタンが画面の外に出ないか・重ならないか・押す所が 44pt あるかを確かめ、
+/// 画面を撮る(VAE_SCREENSHOT_DIR。CI が端末・文字の大きさごとのフォルダを渡す)。
+///
+/// 確かめること(標準の文字の大きさ):
+/// - ホーム: 「動画を選ぶ」「サンプルで試す」がスクロールしないで画面の中にあり、押せて、44pt 以上。上の行・見出し・下の文・ボタン・鍵の行が重ならない
+/// - 作る前の確認: 下に付いた「1本にまとめる」がいつも画面の中(スクロールしても)。戻る・変更・スタイル・詳細設定が 44pt 以上で、重ならない
+/// - 処理中: 「中止」が画面の中・44pt 以上
+/// - できあがり: 「写真に保存」「完了」が押せる(できあがりは縦にスクロールする画面なので、保存はスクロールして届けばよい)
+/// 大きな文字では、画面がスクロールすることを許し、主ボタンが押せること(スクロールして届く)・44pt 以上を確かめる
+final class DeviceLayoutTests: VAEUITestCase {
+    /// CI が選んだ文字の大きさ(無ければ標準)
+    private var textSize: String { ProcessInfo.processInfo.environment["VAE_TEXT_SIZE"] ?? "" }
+    private var largeText: Bool { !textSize.isEmpty }
+
+    override func setUp() {
+        // 1 つの確かめが失敗しても、残りの画面を撮り、ほかの確かめも続ける(並び方の問題を 1 回の CI で全部見るため)
+        continueAfterFailure = true
+    }
+
+    /// 画面(アプリの窓)の大きさ
+    @MainActor
+    private func window(_ app: XCUIApplication) -> CGRect {
+        let w = app.windows.firstMatch
+        if let s = peek(w), !s.frame.isEmpty { return s.frame }
+        return app.frame
+    }
+
+    /// 上下の安全な領域の目安(状態の表示・ホームのバー)。ホームボタンのある iPhone(縦 667)は上 20・下 0、ほかは上 44・下 20
+    @MainActor
+    private func insets(_ app: XCUIApplication) -> (top: CGFloat, bottom: CGFloat) {
+        let w = window(app)
+        let tall = max(w.width, w.height) >= 800
+        return tall ? (44, 20) : (20, 0)
+    }
+
+    /// 要素がスクロールしないで画面の中(上下の安全な領域の内側)に全部見えていて、押せて、押す所が 44pt 以上
+    @MainActor
+    private func assertOnScreen(_ el: XCUIElement, _ app: XCUIApplication, _ what: String,
+                                minTap: CGFloat = 44, file: StaticString = #filePath, line: UInt = #line) {
+        guard let s = peek(el) else {
+            XCTFail("\(what) が無い", file: file, line: line)
+            return
+        }
+        let w = window(app), ins = insets(app)
+        let safe = CGRect(x: w.minX, y: w.minY + ins.top, width: w.width, height: w.height - ins.top - ins.bottom)
+        let f = s.frame
+        print("VAE-LAYOUT \(what) frame=\(f) window=\(w) safe=\(safe)")
+        XCTAssertTrue(safe.insetBy(dx: -0.5, dy: -0.5).contains(f),
+                      "\(what) が画面の安全な領域の外にはみ出す(\(f)、安全な領域 \(safe))", file: file, line: line)
+        XCTAssertTrue(el.isHittable, "\(what) が押せない", file: file, line: line)
+        if minTap > 0 {
+            XCTAssertGreaterThanOrEqual(f.height, minTap - 0.5, "\(what) の押す所の高さが \(minTap)pt より小さい(\(f.height))", file: file, line: line)
+            XCTAssertGreaterThanOrEqual(f.width, minTap - 0.5, "\(what) の押す所の幅が \(minTap)pt より小さい(\(f.width))", file: file, line: line)
+        }
+    }
+
+    /// 押す所が 44pt 以上(画面の中にあるかは問わない。スクロールの中の物)
+    @MainActor
+    private func assertTapSize(_ el: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        guard let s = peek(el) else {
+            XCTFail("\(what) が無い", file: file, line: line)
+            return
+        }
+        print("VAE-LAYOUT \(what) frame=\(s.frame)")
+        XCTAssertGreaterThanOrEqual(s.frame.height, 43.5, "\(what) の押す所の高さが 44pt より小さい(\(s.frame.height))", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(s.frame.width, 43.5, "\(what) の押す所の幅が 44pt より小さい(\(s.frame.width))", file: file, line: line)
+    }
+
+    /// 要素どうしが重ならない(1pt より大きく重なれば失敗)。無い要素は飛ばす
+    @MainActor
+    private func assertNoOverlap(_ items: [(String, XCUIElement)], file: StaticString = #filePath, line: UInt = #line) {
+        let frames = items.compactMap { name, el -> (String, CGRect)? in
+            guard let s = peek(el), !s.frame.isEmpty else { return nil }
+            return (name, s.frame)
+        }
+        for i in frames.indices {
+            for j in frames.indices where j > i {
+                let r = frames[i].1.intersection(frames[j].1)
+                if !r.isNull && r.width > 1 && r.height > 1 {
+                    XCTFail("\(frames[i].0) と \(frames[j].0) が重なる(\(frames[i].1) / \(frames[j].1))", file: file, line: line)
+                }
+            }
+        }
+    }
+
+    /// 起動(文字の大きさは CI の VAE_TEXT_SIZE。launch が -VAETypeSize で渡す)
+    @MainActor
+    private func start(_ extra: [String] = []) -> XCUIApplication {
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(extra)
+        XCTAssertTrue(app.buttons["trySamples"].waitForExistence(timeout: 60), "最初の画面が出ない")
+        sleep(1)
+        return app
+    }
+
+    /// シートを閉じる(上の帯のボタン)
+    @MainActor
+    private func closeSheet(_ app: XCUIApplication, bar: String, button: String) {
+        let nav = app.navigationBars[bar]
+        XCTAssertTrue(nav.waitForExistence(timeout: 10), "\(bar) が出ない")
+        nav.buttons[button].tap()
+        XCTAssertTrue(nav.waitForNonExistence(timeout: 10), "\(bar) が閉じない")
+        sleep(1)
+    }
+
+    // MARK: - 主な流れ(ホーム → このアプリについて → 作る前の確認 → 詳細設定 → 処理中 → できあがり → シート → SNS 用)
+
+    @MainActor
+    func testA_MainFlow() throws {
+        try XCTSkipIf(isPad, "iPhone だけ")
+        let app = start(["-VAEDemoSubtitles"])
+
+        // A ホーム
+        snap("L01_home")
+        let pick = app.buttons["pickVideos"], samples = app.buttons["trySamples"]
+        if largeText {
+            assertTapSize(pick, "動画を選ぶ")
+            assertTapSize(samples, "サンプルで試す")
+            XCTAssertTrue(pick.isHittable || samples.isHittable, "大きな文字のホームで、主なボタンがどちらも押せない")
+        } else {
+            assertOnScreen(pick, app, "ホームの「動画を選ぶ」")
+            assertOnScreen(samples, app, "ホームの「サンプルで試す」")
+        }
+        assertOnScreen(app.buttons["aboutButton"], app, "このアプリについて(丸)")
+        assertNoOverlap([("Clipwrap", app.staticTexts["appTitle"]), ("このアプリについて", app.buttons["aboutButton"]),
+                         ("見出し", app.staticTexts["撮った動画を、選ぶだけで1本に"]),
+                         ("下の文", app.staticTexts["AIが良い場面を選んで、音楽と字幕をつけます"]),
+                         ("動画を選ぶ", pick), ("サンプルで試す", samples),
+                         ("鍵の行", app.descendants(matching: .any)["privacyCaption"])])
+        if largeText || !pick.isHittable {
+            app.swipeUp()
+            sleep(1)
+            snap("L01_home_scrolled")
+            app.swipeDown()
+            sleep(1)
+        }
+
+        // このアプリについて
+        app.buttons["aboutButton"].tap()
+        XCTAssertTrue(app.navigationBars["このアプリについて"].waitForExistence(timeout: 10), "このアプリについてが出ない")
+        sleep(2)
+        snap("L10_about")
+        app.swipeUp()
+        sleep(1)
+        snap("L10_about_scrolled")
+        closeSheet(app, bar: "このアプリについて", button: "閉じる")
+
+        // B 作る前の確認(サンプル)
+        openSamples(app)
+        snap("L02_prepare")
+        let startButton = app.buttons["startEdit"]
+        assertOnScreen(startButton, app, "作る前の確認の「1本にまとめる」")
+        assertOnScreen(app.buttons["backButton"], app, "戻る")
+        assertTapSize(app.buttons["repick"], "変更")
+        for id in ["style-vlog", "style-sns", "style-cinema"] { assertTapSize(app.buttons[id], id) }
+        assertTapSize(app.buttons["detailsDisclosure"], "詳細設定")
+        assertNoOverlap([("戻る", app.buttons["backButton"]), ("見出し", app.staticTexts["prepareTitle"]),
+                         ("動画のまとめ", app.staticTexts["clipSummary"]), ("変更", app.buttons["repick"])])
+        assertNoOverlap([("Vlog", app.buttons["style-vlog"]), ("SNS", app.buttons["style-sns"]),
+                         ("ゆったり", app.buttons["style-cinema"]), ("詳細設定", app.buttons["detailsDisclosure"])])
+        // 下に付いた「1本にまとめる」と、その上の鍵の行は重ならない
+        assertNoOverlap([("1本にまとめる", startButton), ("下の注意", app.staticTexts["bottomCaption"])])
+        app.swipeUp()
+        sleep(1)
+        snap("L02_prepare_scrolled")
+        assertOnScreen(startButton, app, "スクロールした後の「1本にまとめる」")
+        // 詳細設定を開く(スクロールの下の方)
+        let details = app.buttons["detailsDisclosure"]
+        if !details.isHittable { app.swipeUp(); sleep(1) }
+        details.tap()
+        sleep(1)
+        app.swipeUp()
+        sleep(1)
+        snap("L03_details_open")
+        app.swipeUp()
+        sleep(1)
+        snap("L03_details_open_bottom")
+        assertOnScreen(startButton, app, "詳細設定を開いた後の「1本にまとめる」")
+        for id in ["subtitlesToggle", "titleToggle"] where app.switches[id].exists { assertTapSize(app.switches[id], id) }
+        details.tap()                                           // 閉じる
+        sleep(1)
+        app.swipeDown()
+        app.swipeDown()
+        sleep(1)
+
+        // C 処理中
+        startEditing(app)
+        waitForWorking(app)
+        sleep(2)
+        snap("L04_working")
+        assertOnScreen(app.buttons["cancelEdit"], app, "処理中の「中止」")
+
+        // D できあがり(Vlog)
+        waitForResult(app)
+        snap("L05_result_vlog")
+        assertOnScreen(app.buttons["doneButton"], app, "完了", minTap: 0)
+        let save = app.buttons["saveButton"]
+        if !save.isHittable { app.swipeUp(); sleep(1) }
+        assertOnScreen(save, app, "写真に保存")
+        assertTapSize(app.buttons["shareButton"], "共有")
+        app.swipeUp()
+        sleep(1)
+        snap("L05_result_vlog_scrolled")
+        for id in ["scenesButton", "musicButton", "editSubtitles", "makeSNS"] { assertTapSize(app.buttons[id], id) }
+
+        // シート: AI が選んだ場面・音楽・字幕を直す
+        app.buttons["scenesButton"].tap()
+        XCTAssertTrue(app.navigationBars["AIが選んだ場面"].waitForExistence(timeout: 10), "AI が選んだ場面が出ない")
+        sleep(4)
+        snap("L07_scenes")
+        if app.buttons["removeScene-0"].exists { assertTapSize(app.buttons["removeScene-0"], "外す") }
+        closeSheet(app, bar: "AIが選んだ場面", button: "キャンセル")
+
+        if !app.buttons["musicButton"].isHittable { app.swipeUp(); sleep(1) }
+        app.buttons["musicButton"].tap()
+        XCTAssertTrue(app.navigationBars["音楽"].waitForExistence(timeout: 10), "音楽の画面が出ない")
+        sleep(1)
+        snap("L08_music")
+        closeSheet(app, bar: "音楽", button: "閉じる")
+
+        if !app.buttons["editSubtitles"].isHittable { app.swipeUp(); sleep(1) }
+        app.buttons["editSubtitles"].tap()
+        XCTAssertTrue(app.navigationBars["字幕を直す"].waitForExistence(timeout: 10), "字幕を直す画面が出ない")
+        sleep(2)
+        snap("L09_subtitle_edit")
+        if app.buttons["removeSubtitle-0"].exists { assertTapSize(app.buttons["removeSubtitle-0"], "字幕を消す") }
+        closeSheet(app, bar: "字幕を直す", button: "キャンセル")
+
+        // SNS 用(縦)
+        let sns = app.buttons["makeSNS"]
+        if !sns.isHittable { app.swipeUp(); sleep(1) }
+        XCTAssertTrue(sns.waitForExistence(timeout: 10), "SNS用も作るが無い")
+        sns.tap()
+        waitForResult(app, title: "SNS用（縦）")
+        snap("L05_result_sns")
+        let saveSNS = app.buttons["saveButton"]
+        if !saveSNS.isHittable { app.swipeUp(); sleep(1); snap("L05_result_sns_scrolled") }
+        assertOnScreen(saveSNS, app, "SNS 用の「写真に保存」")
+    }
+
+    // MARK: - エラーのカード(使える動画が無い)
+
+    @MainActor
+    func testB_ErrorCard() throws {
+        try XCTSkipIf(isPad, "iPhone だけ")
+        let app = start(["-VAETooShortSamples"])
+        openSamples(app)
+        app.buttons["startEdit"].tap()
+        XCTAssertTrue(app.staticTexts["この動画からは作れませんでした"].waitForExistence(timeout: 300), "エラーのカードが出ない")
+        sleep(2)
+        snap("L11_error")
+        let repick = app.descendants(matching: .any)["errorRepick"]
+        if !repick.isHittable { app.swipeUp(); sleep(1); snap("L11_error_scrolled") }
+        assertOnScreen(repick, app, "エラーのカードの「動画を選び直す」")
+        assertOnScreen(app.buttons["startEdit"], app, "エラーの時の「1本にまとめる」(押せない見た目)", minTap: 44)
+        assertNoOverlap([("動画を選び直す", repick), ("1本にまとめる", app.buttons["startEdit"])])
+    }
+
+    // MARK: - 自分の動画のとき(作る前の確認・処理中)
+
+    @MainActor
+    func testC_OwnVideo() throws {
+        try XCTSkipIf(isPad, "iPhone だけ")
+        let app = start(["-VAESamplesAsPicked"])
+        openSamples(app)
+        snap("L02_prepare_own")
+        assertOnScreen(app.buttons["startEdit"], app, "自分の動画の「1本にまとめる」")
+        startEditing(app)
+        waitForWorking(app)
+        sleep(2)
+        snap("L04_working_own")
+        assertOnScreen(app.buttons["cancelEdit"], app, "自分の動画の処理中の「中止」")
+        app.buttons["cancelEdit"].tap()
+        let confirm = app.buttons["中止する"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "中止の確認が出ない")
+        confirm.tap()
+        require(app.descendants(matching: .any)["stoppedMessage"], timeout: 120, "止めた知らせが出ない")
+        sleep(1)
+        snap("L12_stopped")
+    }
+
+    // MARK: - 横向き(iPhone の横。ホーム・作る前の確認)
+
+    @MainActor
+    func testD_Landscape() throws {
+        try XCTSkipIf(isPad, "iPhone だけ")
+        let app = start()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        snap("L14_home_landscape")
+        let pick = app.buttons["pickVideos"]
+        if !pick.isHittable { app.swipeUp(); sleep(1); snap("L14_home_landscape_scrolled") }
+        assertTapSize(pick, "横のホームの「動画を選ぶ」")
+        app.swipeDown()
+        sleep(1)
+        openSamples(app)
+        snap("L14_prepare_landscape")
+        // 下に付いた「1本にまとめる」は横でも画面の中
+        let startButton = app.buttons["startEdit"]
+        guard let s = peek(startButton) else { return XCTFail("横の「1本にまとめる」が無い") }
+        XCTAssertTrue(window(app).insetBy(dx: -0.5, dy: -0.5).contains(s.frame), "横の「1本にまとめる」が画面の外(\(s.frame))")
+        XCTAssertTrue(startButton.isHittable, "横の「1本にまとめる」が押せない")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+    }
+}

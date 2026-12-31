@@ -14,6 +14,8 @@ on:
       - "!claude/video-autoedit-ios-testflight"
       # 画面のレビュー用のスクリーンショットだけを置くブランチ(下の screenshots ジョブが書く。コードは無い)
       - "!claude/video-autoedit-ios-screens"
+      # 小さな iPhone・大きな文字の並び方の画像だけを置くブランチ(下の layout ジョブが書く。コードは無い)
+      - "!claude/video-autoedit-ios-screens-devices"
     paths:
       - "personal-side-projects/video-auto-edit/ios/**"
       - ".github/workflows/video-auto-edit-ios.yml"
@@ -204,7 +206,7 @@ jobs:
           find "$APP" -type f -exec strings -a {} + > "$RUNNER_TEMP/release-strings.txt" 2>/dev/null || true
           echo "Release のアプリの文字列: $(wc -l < "$RUNNER_TEMP/release-strings.txt") 行"
           found=0
-          for w in VAEScreenshots ScreenshotHooks VAEDemoSubtitles VAEExportFrames VAEFullResolution VAETooShortSamples VAEDarkMode VAELargeText vae-frames SeedingGate; do
+          for w in VAEScreenshots ScreenshotHooks VAEDemoSubtitles VAEExportFrames VAEFullResolution VAETooShortSamples VAEDarkMode VAELargeText VAETypeSize vae-frames SeedingGate; do
             if grep -q "$w" "$RUNNER_TEMP/release-strings.txt"; then
               echo "::error::Release のアプリに「${w}」がある"
               found=1
@@ -352,7 +354,8 @@ jobs:
             xcrun simctl install "$UDID" build/DerivedDataShots/Build/Products/Debug-iphonesimulator/AIVideoEdit.app || true
             xcrun simctl privacy "$UDID" grant photos-add jp.fuma.vae.aivideoedit || echo "::warning::photos-add を先に許可できなかった(UI テストが許可の画面で許可する)"
             # iPad は縦と横の画面(test06)だけ。iPhone はそれ以外(主な流れ・エラー・裏に回ったとき・ダークモード・大きな文字)
-            ONLY=(-skip-testing:AIVideoEditUITests/ScreenshotTests/test06_iPad)
+            # 小さな iPhone・大きな文字の並び方(DeviceLayoutTests)は下の layout ジョブだけで動かす
+            ONLY=(-skip-testing:AIVideoEditUITests/ScreenshotTests/test06_iPad -skip-testing:AIVideoEditUITests/DeviceLayoutTests)
             if [ "$NAME" = ipad ]; then ONLY=(-only-testing:AIVideoEditUITests/ScreenshotTests/test06_iPad); fi
             TEST_RUNNER_VAE_SCREENSHOT_DIR="$OUT" xcodebuild test-without-building \
               -project AIVideoEdit.xcodeproj \
@@ -447,5 +450,207 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: aivideoedit-screenshots-logs
+          path: personal-side-projects/video-auto-edit/ios/build-logs/
+          retention-days: 7
+
+  # 小さな iPhone・大きな文字の並び方(UI テスト DeviceLayoutTests)。画面はオーナーの 6.9 インチの原画の寸法を幅で縮めて描くので、
+  # 縦の短い iPhone SE(375×667)・mini(375×812)・16e(390×844)・Plus(430×932)と、SE の大きな文字(xxxLarge・AX3)で、
+  # 主ボタンが画面の外に出ないか・重ならないか・押す所が 44pt あるかを確かめ、画面を撮る。App Store のスクリーンショット(上の screenshots)とは別のジョブ
+  # (6.9 インチの画像・その置き場所は変えない)。PR では動かさない。claude/video-autoedit-ios-app への push のときだけ、
+  # 画像を専用のブランチ claude/video-autoedit-ios-screens-devices に置く(画像と端末の一覧だけ。コード・秘密情報・利用者の動画は置かない)
+  layout:
+    name: Layout on small iPhones (UI test, SE / mini / 16e / Plus, large text)
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 150
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: personal-side-projects/video-auto-edit/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode (pinned)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: ${{ env.XCODE_VERSION }}
+      - name: Install XcodeGen (pinned release)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          XG="$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen -perm -u+x | head -n 1)"
+          test -n "$XG"
+          dirname "$XG" >> "$GITHUB_PATH"
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Create simulators (iPhone SE 3rd gen, 13 mini, 16e, 16 Plus; newest iOS runtime)
+        run: |
+          set -euo pipefail
+          xcrun simctl list runtimes
+          xcrun simctl list devicetypes | grep -E "iPhone" || true
+          RT="$(xcrun simctl list runtimes -j | python3 -c '
+          import json, sys
+          rts = [r for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and r.get("platform") == "iOS"]
+          rts.sort(key=lambda r: [int(p) for p in r["version"].split(".") if p.isdigit()])
+          print(rts[-1]["identifier"] if rts else "")
+          ')"
+          test -n "$RT"
+          echo "runtime: $RT"
+          xcrun simctl list devicetypes -j > "$RUNNER_TEMP/devicetypes.json"
+          : > "$RUNNER_TEMP/layout-devices.txt"
+          # 端末の型の名前の候補(前から順に、この Xcode にある物で作る)
+          make() {
+            key="$1"; shift
+            for name in "$@"; do
+              tid="$(python3 -c 'import json, sys; print(next((d["identifier"] for d in json.load(open(sys.argv[1]))["devicetypes"] if d["name"] == sys.argv[2]), ""))' "$RUNNER_TEMP/devicetypes.json" "$name")"
+              [ -n "$tid" ] || continue
+              if udid="$(xcrun simctl create "VAE-layout-$key" "$tid" "$RT" 2>/dev/null)"; then
+                echo "$key|$name|$udid" >> "$RUNNER_TEMP/layout-devices.txt"
+                echo "ok: $key = $name ($udid)"
+                return 0
+              fi
+              echo "作れなかった: $name"
+            done
+            echo "::warning::$key の端末を作れなかった(候補: $*)"
+          }
+          make se3 "iPhone SE (3rd generation)" "iPhone SE (2nd generation)"
+          make mini "iPhone 13 mini" "iPhone 12 mini"
+          make e16 "iPhone 16e" "iPhone 16" "iPhone 17"
+          make plus "iPhone 16 Plus" "iPhone 15 Plus" "iPhone Air"
+          # くらべるための 6.9 インチ(原画の大きさ。ここでも同じ確かめが通ること)
+          make max "iPhone 17 Pro Max" "iPhone 16 Pro Max"
+          cat "$RUNNER_TEMP/layout-devices.txt"
+          grep -q '^se3|' "$RUNNER_TEMP/layout-devices.txt" || { echo "::error::iPhone SE の端末を作れなかった"; exit 1; }
+      - name: Build for testing (UI tests, generic simulator, no signing)
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          xcodebuild build-for-testing \
+            -project AIVideoEdit.xcodeproj \
+            -scheme AIVideoEditScreenshots \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/DerivedDataLayout \
+            CODE_SIGNING_ALLOWED=NO > build-logs/layout-build.log 2>&1 || {
+              grep -E "error:|\*\* .* (SUCCEEDED|FAILED)" build-logs/layout-build.log | sort | uniq | head -n 60
+              exit 1
+            }
+          grep -E "\*\* .* SUCCEEDED" build-logs/layout-build.log | tail -n 2
+      - name: Run layout tests and take screenshots
+        run: |
+          set -o pipefail
+          OUT="$PWD/build/layout"
+          mkdir -p "$OUT" build-logs
+          status=0
+          : > "$OUT/RUNS.txt"
+          # 1 回の流れ: 端末の鍵・文字の大きさ(空 = 標準)・動かすテスト
+          run() {
+            key="$1"; size="$2"; shift 2
+            line="$(grep "^$key|" "$RUNNER_TEMP/layout-devices.txt" || true)"
+            [ -n "$line" ] || { echo "::warning::$key の端末が無いので飛ばす"; return 0; }
+            name="$(echo "$line" | cut -d'|' -f2)"; udid="$(echo "$line" | cut -d'|' -f3)"
+            tag="$key${size:+_$size}"
+            only=()
+            for t in "$@"; do only+=("-only-testing:AIVideoEditUITests/DeviceLayoutTests/$t"); done
+            xcrun simctl boot "$udid" || true
+            xcrun simctl bootstatus "$udid" -b > /dev/null
+            xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+              --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
+            mkdir -p "$OUT/$tag"
+            envs=(TEST_RUNNER_VAE_SCREENSHOT_DIR="$OUT/$tag")
+            [ -n "$size" ] && envs+=(TEST_RUNNER_VAE_TEXT_SIZE="$size")
+            started=$(date +%s); rc=0
+            env "${envs[@]}" xcodebuild test-without-building \
+              -project AIVideoEdit.xcodeproj \
+              -scheme AIVideoEditScreenshots \
+              -destination "platform=iOS Simulator,id=$udid" \
+              -derivedDataPath build/DerivedDataLayout \
+              -resultBundlePath "build/layout-$tag.xcresult" \
+              "${only[@]}" \
+              CODE_SIGNING_ALLOWED=NO > "build-logs/layout-$tag.log" 2>&1 || rc=$?
+            [ "$rc" = 0 ] || status=1
+            echo "=== $tag: $name, text ${size:-standard}, exit $rc, $(( $(date +%s) - started ))s"
+            grep -E "VAE-LAYOUT|VAE-SCREENSHOT|VAE-FAIL|error:|Test Case .* (passed|failed|skipped)|Executed [0-9]+ test|\*\* TEST " "build-logs/layout-$tag.log" | tail -n 200 || true
+            if ! ls "$OUT/$tag"/*.png > /dev/null 2>&1; then
+              xcrun xcresulttool export attachments --path "build/layout-$tag.xcresult" --output-path "$OUT/$tag" || true
+            fi
+            n="$(find "$OUT/$tag" -name '*.png' | wc -l | tr -d ' ')"
+            echo "$tag|$name|text=${size:-standard}|exit=$rc|images=$n" >> "$OUT/RUNS.txt"
+            xcrun simctl shutdown "$udid" || true
+          }
+          ALL=(testA_MainFlow testB_ErrorCard testC_OwnVideo testD_Landscape)
+          run se3 "" "${ALL[@]}"
+          run se3 xxxLarge testA_MainFlow testB_ErrorCard
+          run se3 ax3 testA_MainFlow testB_ErrorCard
+          run mini "" "${ALL[@]}"
+          run e16 "" "${ALL[@]}"
+          run plus "" "${ALL[@]}"
+          run max "" testA_MainFlow testB_ErrorCard
+          echo "--- 流れ"
+          cat "$OUT/RUNS.txt"
+          echo "--- 画像の大きさ"
+          find "$OUT" -name '*.png' | sort | while read -r f; do
+            echo "$(sips -g pixelWidth -g pixelHeight "$f" | awk '/pixelWidth/{w=$2}/pixelHeight/{h=$2}END{print w "x" h}')  ${f#"$OUT"/}"
+          done
+          exit $status
+      - name: Publish to claude/video-autoedit-ios-screens-devices (images only)
+        if: (success() || failure()) && github.event_name == 'push' && github.ref == 'refs/heads/claude/video-autoedit-ios-app'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          SRC="$PWD/build/layout"
+          DEST="$RUNNER_TEMP/devices-branch"
+          rm -rf "$DEST" && mkdir -p "$DEST/devices"
+          # se3/iphone_750x1334_L01_home.png → devices/se3/L01_home.png
+          for d in "$SRC"/*/; do
+            [ -d "$d" ] || continue
+            tag="$(basename "$d")"
+            mkdir -p "$DEST/devices/$tag"
+            for f in "$d"*.png; do
+              [ -e "$f" ] || continue
+              b="$(basename "$f" .png)"
+              case "$b" in iphone_*_*) b="${b#iphone_}"; b="${b#*_}";; esac
+              cp "$f" "$DEST/devices/$tag/$b.png"
+            done
+          done
+          find "$DEST/devices" -type f ! -name '*.png' -delete
+          COUNT="$(find "$DEST/devices" -name '*.png' | wc -l | tr -d ' ')"
+          test "$COUNT" -gt 0
+          {
+            echo "source_commit: ${GITHUB_SHA}"
+            echo "source_branch: ${GITHUB_REF_NAME}"
+            echo "run: ${RUN_URL}"
+            echo "files: ${COUNT}"
+            echo "runs (tag|device|text size|exit|images):"
+            cat "$SRC/RUNS.txt" 2>/dev/null || true
+          } > "$DEST/SOURCE.txt"
+          find "$DEST/devices" -type f | sort
+          cd "$DEST"
+          git init -q
+          git checkout -q --orphan claude/video-autoedit-ios-screens-devices
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "VAE iOS: 小さな iPhone・大きな文字の画面(${GITHUB_SHA::7}、画像だけ)"
+          AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$AUTH"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" push -f "https://github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/claude/video-autoedit-ios-screens-devices
+      - name: Upload layout screenshots
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aivideoedit-layout-screenshots
+          path: personal-side-projects/video-auto-edit/ios/build/layout/
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aivideoedit-layout-logs
           path: personal-side-projects/video-auto-edit/ios/build-logs/
           retention-days: 7

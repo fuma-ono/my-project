@@ -537,7 +537,8 @@ struct PrepareView: View {
                         .padding(.leading, sc.m(18))
                         .padding(.trailing, sc.m(34))
                 }
-                .frame(minHeight: sc.m(88))
+                // 押す所は 44pt 以上(原画の 88 画素は 6.9 インチで 45pt。SE・mini の幅では 39pt になるため)
+                .frame(minHeight: max(44, sc.m(88)))
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressDimStyle(pressed: 0.6))

@@ -20,6 +20,10 @@ struct HomeView: View {
     @State private var showAbout = false
     /// 文字の大きさの設定の倍率(標準 = 100)
     @ScaledMetric(relativeTo: .body) private var typeUnit: CGFloat = 100
+    /// 絵の所より下の部品の高さ(pt。並べ方を決めるために測る。どこに置いても高さは同じ部品だけ)
+    @State private var textHeight: CGFloat = 0
+    @State private var buttonsHeight: CGFloat = 0
+    @State private var privacyHeight: CGFloat = 0
 
     var body: some View {
         GeometryReader { geo in
@@ -28,18 +32,37 @@ struct HomeView: View {
             let width = OwnerArt.mockWidth * k
             let narrow = width < geo.size.width - 1
             let sc = OwnerScale(k: k, type: typeUnit / 100)
-            ZStack(alignment: .top) {
+            let fit = Self.fit(k: k, screenHeight: geo.size.height, text: textHeight, buttons: buttonsHeight, privacy: privacyHeight)
+            ZStack(alignment: .bottom) {
                 PlateBackdrop(plate: .home, k: k, column: width)
                 ScrollView {
                     ZStack(alignment: .top) {
-                        PlateTop(plate: .home, k: k, narrow: narrow)
-                        content(sc)
+                        if fit.cut > 0 {
+                            ShortHomePlate(k: k, cut: fit.cut, narrow: narrow)
+                        } else {
+                            PlateTop(plate: .home, k: k, narrow: narrow)
+                        }
+                        content(sc, cut: fit.cut, sticky: fit.sticky, bottomInset: geo.safeAreaInsets.bottom)
                             .frame(width: width)
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .noTopEdgeEffect()
+                if fit.sticky {
+                    // 大きな文字で縦に入りきらないとき: 「動画を選ぶ」「サンプルで試す」を画面の下に付ける(スクロールしないで押せるように)
+                    buttons(sc)
+                        .padding(.top, sc.m(70))
+                        .padding(.bottom, max(sc.m(40), geo.safeAreaInsets.bottom + 8))
+                        .frame(width: width)
+                        .frame(maxWidth: .infinity)
+                        .background {
+                            LinearGradient(stops: [.init(color: OwnerArt.ink.opacity(0), location: 0),
+                                                   .init(color: OwnerArt.ink.opacity(0.94), location: 0.3),
+                                                   .init(color: OwnerArt.ink.opacity(0.94), location: 1)],
+                                           startPoint: .top, endPoint: .bottom)
+                        }
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
@@ -56,25 +79,59 @@ struct HomeView: View {
         return max(375 / OwnerArt.mockWidth, min(byWidth, height / OwnerArt.homeHeight))
     }
 
+    /// 縦の短い画面(iPhone SE の 375×667 など)での並べ方。cut: 絵の所(写真の札とフィルムの輪)を縦に縮める量(pt)、
+    /// sticky: 絵を縮めても入らないとき(大きな文字)、主なボタンを画面の下に付ける。
+    /// 6.9 インチ・mini・16e・Plus など縦横比が原画と同じ iPhone の標準の文字の大きさでは、いつも cut = 0・sticky = false(原画どおり)
+    nonisolated static func fit(k: CGFloat, screenHeight: CGFloat, text: CGFloat, buttons: CGFloat, privacy: CGFloat)
+        -> (cut: CGFloat, sticky: Bool) {
+        // まだ測っていない(最初の 1 回)
+        guard text > 0, buttons > 0 else { return (0, false) }
+        let hero = (HomeLayout.heroBottom - HomeLayout.heroTop) * k
+        let needed = HomeLayout.heroBottom * k + text + HomeLayout.buttonGap * k + buttons
+            + HomeLayout.lockGap * k + privacy + HomeLayout.bottomMin * k
+        let over = needed - screenHeight
+        guard over > 0.5 else { return (0, false) }
+        let maxCut = hero * HomeLayout.maxHeroCut
+        return (min(over, maxCut).rounded(.up), over > maxCut)
+    }
+
     // MARK: 中身(原画の画素の位置)
 
-    private func content(_ sc: OwnerScale) -> some View {
+    private func content(_ sc: OwnerScale, cut: CGFloat, sticky: Bool, bottomInset: CGFloat) -> some View {
         VStack(spacing: 0) {
             topRow(sc)
                 .padding(.top, sc.m(145))
-            heroTap(sc)
-            headline(sc)
-                .padding(.top, sc.m(HomeLayout.headlineGap))
-            subline(sc)
-                .padding(.top, sc.m(HomeLayout.subGap))
-            pickButton(sc)
-                .padding(.top, sc.m(HomeLayout.buttonGap))
-            samplesButton(sc)
-                .padding(.top, sc.m(HomeLayout.sampleGap))
+            heroTap(sc, cut: cut)
+            VStack(spacing: 0) {
+                headline(sc)
+                    .padding(.top, sc.m(HomeLayout.headlineGap))
+                subline(sc)
+                    .padding(.top, sc.m(HomeLayout.subGap))
+            }
+            .readHeight { textHeight = $0 }
+            if !sticky {
+                buttons(sc)
+                    .padding(.top, sc.m(HomeLayout.buttonGap))
+            }
             privacy(sc)
+                .readHeight { privacyHeight = $0 }
                 .padding(.top, sc.m(HomeLayout.lockGap))
             Spacer(minLength: sc.m(60))
+            if sticky {
+                // 下に付けたボタンの後ろに隠れないように(ボタンの高さ + 上下の余白)
+                Color.clear.frame(height: buttonsHeight + sc.m(70) + max(sc.m(40), bottomInset + 8))
+            }
         }
+    }
+
+    /// 「動画を選ぶ」と「サンプルで試す」(標準では見出しの下、大きな文字で入りきらないときは画面の下に付ける)
+    private func buttons(_ sc: OwnerScale) -> some View {
+        VStack(spacing: 0) {
+            pickButton(sc)
+            samplesButton(sc)
+                .padding(.top, sc.m(HomeLayout.sampleGap))
+        }
+        .readHeight { buttonsHeight = $0 }
     }
 
     /// 左上の印(アプリアイコンの原画)+「Clipwrap」、右に「このアプリについて」の丸
@@ -113,11 +170,11 @@ struct HomeView: View {
     }
 
     /// 写真の札とフィルムの輪(背景の板の絵)の所。押すと「サンプルで試す」と同じ(同じ働きのボタンがあるので読み上げには出さない)
-    private func heroTap(_ sc: OwnerScale) -> some View {
+    private func heroTap(_ sc: OwnerScale, cut: CGFloat) -> some View {
         Button { model.startWithSamples() } label: {
             Color.clear
                 .frame(maxWidth: .infinity)
-                .frame(height: sc.m(HomeLayout.heroBottom - 234))
+                .frame(height: sc.m(HomeLayout.heroBottom - HomeLayout.heroTop) - cut)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressDimStyle(pressed: 1))
@@ -227,8 +284,13 @@ struct HomeView: View {
 
 /// ホームの縦の間(原画の画素)。CI のスクリーンショットと原画を重ねて合わせた値
 enum HomeLayout {
-    /// 上の行(印の上 145 から 89)の下から、絵の所の下まで
+    /// 絵の所の上(上の行 = 印の上 145 から 89 の下)と下
+    static let heroTop: CGFloat = 234
     static let heroBottom: CGFloat = 990
+    /// 縦の短い画面で、絵の所を縮めてよい割合(縮めた絵は 0.6 倍まで)
+    static let maxHeroCut: CGFloat = 0.4
+    /// 鍵の行の下に残す余白(画面の下の端まで。縦の短い画面で入るかを決めるときだけ使う)
+    static let bottomMin: CGFloat = 40
     /// 文字の左(見出し・下の文)
     static let textX: CGFloat = 76
     static let subX: CGFloat = 75
@@ -247,4 +309,47 @@ enum HomeLayout {
     static let underlineDY: CGFloat = 11.5
     /// 「サンプルで試す」の当たりの下 → 鍵の行の上
     static let lockGap: CGFloat = 54
+}
+
+/// 縦の短い画面(iPhone SE など)のホームの板: 上の光(印・名前の後ろ)は同じ大きさのまま、写真の札とフィルムの輪(原画の 300〜990 の行)だけを
+/// 縦の空きに合わせて縮め(縦横の比は変えない)、左右の真ん中に置く。縮めた絵の縁は地の黒へなめらかに。文字の後ろには来ない
+struct ShortHomePlate: View {
+    let k: CGFloat
+    /// 絵の所を縦に縮める量(pt)
+    let cut: CGFloat
+    let narrow: Bool
+
+    /// 絵の所の縮め方(1 = 原画のまま)
+    nonisolated static func scale(k: CGFloat, cut: CGFloat) -> CGFloat {
+        let hero = (HomeLayout.heroBottom - HomeLayout.heroTop) * k
+        return hero > 0 ? max(1 - HomeLayout.maxHeroCut, (hero - cut) / hero) : 1
+    }
+
+    /// 縮めた絵の板の行 y(原画の画素)が来る所(pt): 絵の所の上の端から、縮めた倍率で
+    nonisolated static func mapY(_ y: CGFloat, k: CGFloat, cut: CGFloat) -> CGFloat {
+        HomeLayout.heroTop * k + (y - HomeLayout.heroTop) * k * scale(k: k, cut: cut)
+    }
+
+    /// 縮める絵の行(原画の画素)
+    static let artTop: CGFloat = 300
+    static let artBottom: CGFloat = 990
+
+    var body: some View {
+        let plate = OwnerPlate.home
+        let s = Self.scale(k: k, cut: cut)
+        let art = CGRect(x: 0, y: Self.artTop, width: plate.size.width, height: Self.artBottom - Self.artTop)
+        ZStack(alignment: .top) {
+            // 上の光(印・名前の後ろ。原画のまま)
+            PlatePiece(name: plate.name, plateSize: plate.size, rect: CGRect(x: 0, y: 0, width: plate.size.width, height: Self.artTop + 40),
+                       k: k, fadeBottom: 110, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
+            // 写真の札とフィルムの輪(縮める)
+            PlatePiece(name: plate.name, plateSize: plate.size, rect: art, k: k * s,
+                       fadeTop: 60, fadeBottom: 50, fadeLeading: 110, fadeTrailing: 110)
+                .frame(maxWidth: .infinity)
+                .padding(.top, Self.mapY(Self.artTop, k: k, cut: cut))
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }

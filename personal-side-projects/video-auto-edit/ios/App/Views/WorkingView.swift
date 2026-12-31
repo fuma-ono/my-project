@@ -102,7 +102,8 @@ struct WorkingView: View {
                 }
                 .foregroundStyle(OwnerArt.text)
                 .frame(width: sc.m(308))
-                .frame(minHeight: sc.m(94))
+                // 押す所は 44pt 以上(原画の 94 画素は 6.9 インチで 48pt。SE・mini では 38〜41pt になるため)
+                .frame(minHeight: max(44, sc.m(94)))
                 .background(Capsule(style: .continuous).fill(Color.white.opacity(0.095)))
                 .contentShape(Capsule())
             }

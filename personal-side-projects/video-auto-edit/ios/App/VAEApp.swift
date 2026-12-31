@@ -23,7 +23,10 @@ private struct ScreenshotAppearance: ViewModifier {
     func body(content: Content) -> some View {
         #if DEBUG
         // アプリはいつもダーク(RootView)。-VAEDarkMode は前からの撮り方の名前のまま残す(同じ見た目になる)
-        if ScreenshotHooks.largeText {
+        if let size = ScreenshotHooks.typeSize {
+            content
+                .dynamicTypeSize(size)
+        } else if ScreenshotHooks.largeText {
             content
                 .dynamicTypeSize(.accessibility3)
         } else {
