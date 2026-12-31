@@ -116,12 +116,16 @@ final class VAEInstruction: NSObject, AVVideoCompositionInstructionProtocol, @un
     let activeOverlays: [TextOverlay]
     /// 合成の速さの工夫
     let tweaks: CompositingTweaks
+    /// 色の仕上げ(スタイルの彩度・コントラストと、再編集の依頼の明るさ。前からの 3 つのスタイルは彩度 1.08・コントラスト 1.03)
+    let grade: ColorGrade
 
-    init(timeRange: CMTimeRange, layers: [LayerSpec], overlays: OverlaySet = OverlaySet([]), tweaks: CompositingTweaks = .standard) {
+    init(timeRange: CMTimeRange, layers: [LayerSpec], overlays: OverlaySet = OverlaySet([]), tweaks: CompositingTweaks = .standard,
+         grade: ColorGrade = .standard) {
         self.timeRange = timeRange
         self.layers = layers
         self.overlays = overlays
         self.tweaks = tweaks
+        self.grade = grade
         let a = timeRange.start.seconds, b = timeRange.end.seconds
         self.activeOverlays = overlays.items.filter { $0.end > a && $0.start < b }
         let ids = Array(Set(layers.map { $0.trackID })).sorted()
@@ -225,7 +229,7 @@ class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
             if perf.enabled {                                               // 速さのテストで、画素の入れ物の種類を数える
                 perf.add(CVPixelBufferGetIOSurface(src) != nil ? "export.buffer.source.iosurface" : "export.buffer.source.plain", 0)
             }
-            let img = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size, tweaks: tweaks)
+            let img = Self.layerImage(layer, source: CIImage(cvPixelBuffer: src), t: t, canvas: size, tweaks: tweaks, grade: inst.grade)
             if let below = base {
                 base = img.composited(over: below)
             } else {
@@ -236,8 +240,7 @@ class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         var image = base ?? black
         if inst.tweaks.contains(.singleColorPass) {
             // 彩度とコントラストの軽い調整は、重ねた後に 1 回(ディゾルブで 2 回しない。結果はほぼ同じ)
-            image = image.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.08, kCIInputContrastKey: 1.03])
-                .cropped(to: canvas)
+            image = Self.graded(image, inst.grade).cropped(to: canvas)
         }
         // 字幕・タイトル。速い形では、この範囲に出る文字だけを見る(文字の無い範囲では何もしない)
         for o in inst.tweaks.contains(.skipIdleText) ? inst.activeOverlays : inst.overlays.items {
@@ -294,8 +297,17 @@ class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         return a
     }
 
+    /// 色の仕上げ(彩度・コントラスト。明るさの依頼があれば露出も)。standard は前からの CIColorControls だけ(結果は前と同じ)
+    static func graded(_ image: CIImage, _ g: ColorGrade) -> CIImage {
+        var img = image.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: g.saturation, kCIInputContrastKey: g.contrast])
+        if abs(g.exposure) > 1e-6 {
+            img = img.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: g.exposure])
+        }
+        return img
+    }
+
     static func layerImage(_ layer: LayerSpec, source: CIImage, t: Double, canvas: CGSize,
-                           tweaks: CompositingTweaks = .standard) -> CIImage {
+                           tweaks: CompositingTweaks = .standard, grade: ColorGrade = .standard) -> CIImage {
         var img = source.oriented(layer.orientation)
         img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
         let iw = img.extent.width, ih = img.extent.height
@@ -347,8 +359,7 @@ class VAECompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
         }
         placed = placed.cropped(to: rect)
         if !tweaks.contains(.singleColorPass) {                          // singleColorPass では、重ねた後に 1 回だけ調整する
-            placed = placed.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.08, kCIInputContrastKey: 1.03])
-                .cropped(to: rect)
+            placed = Self.graded(placed, grade).cropped(to: rect)
         }
         let a = alpha(layer, t: t)
         if a < 0.999 {

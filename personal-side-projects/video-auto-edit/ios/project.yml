@@ -51,6 +51,10 @@ targets:
           UIColorName: LaunchBackground
         UIApplicationSupportsIndirectInputEvents: true
         ITSAppUsesNonExemptEncryption: false
+        # 「シェアする」の「Instagramにシェア」: Instagram が入っているかを確かめる口(canOpenURL)。Instagram だけ(2026-12-31)。
+        # TikTok・YouTube は動画を渡して開く公開された口が無いので確かめない(iOS の共有の画面を開く)。通信はしない
+        LSApplicationQueriesSchemes:
+          - instagram
         # 動画は PhotosPicker で選ぶ(写真ライブラリの読み取りの許可は不要)。保存は「追加のみ」の許可だけ
         NSPhotoLibraryAddUsageDescription: 完成した動画と、動画の中の 1 コマ（写真）を「写真」に保存するために使います。動画は端末の外に送りません。
         # 字幕のための音声認識は端末の中だけ(requiresOnDeviceRecognition = true)

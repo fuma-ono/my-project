@@ -49,6 +49,9 @@ enum ScreenshotHooks {
     }()
     /// サンプル動画を、写真から選んだ動画と同じに扱う(作る前の確認・処理中の「自分の動画」の画面を撮るため。写真の中身は使わない)
     static let samplesAsPicked = flag("-VAESamplesAsPicked")
+    /// 「AIに再編集を依頼」の文の欄を押したとき、空なら見本の依頼を入れる(UI テストで日本語を打たずに、読み替えた内容を撮るため)
+    static let reeditDemoText: String? = flag("-VAEReeditDemoText")
+        ? "もう少し明るくして、テロップを追加して。BGMは静かな曲に、犬をもっと映して" : nil
 
     /// 見本の字幕(完成動画の中の時刻。1 行 16 文字以内)
     static let demoSubtitleEvents: [SubtitleEvent] = [

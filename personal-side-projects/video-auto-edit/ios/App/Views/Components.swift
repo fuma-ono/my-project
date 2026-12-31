@@ -427,6 +427,7 @@ extension EditStyle {
         switch id {
         case "sns": return "SNS"
         case "cinema": return "ゆったり"
+        case "energetic": return "エネルギッシュ"
         default: return "Vlog"
         }
     }

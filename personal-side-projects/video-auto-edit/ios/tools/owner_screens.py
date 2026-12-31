@@ -33,10 +33,14 @@ SHA256 = {
     "Prepare-owner-mock.png": "7cd664594ef22796f11386b4d3d7ea0d91f46efcf371dfba8ba8bdb68399f5f2",
     "Working-owner-mock.png": "42a866f875c7ff912389405e5882e6be595c93d69a46f8668577bf7fdd3a65f3",
     "Result-owner-mock-v2.png": "4522865b714f7815c964d640c4a745f30e683867775b057aefa128c7d421c06f",
+    "EditB-owner-mock.jpeg": "97c97ea182badaf0e1f7b1b2b005ff55769d4bb4298a865d49926fb14e7aa71e",
+    "Reedit-owner-mock.png": "077cff66fd10993c656aa17d412fe23b44614558793bed3038a7c204d0d385b8",
 }
 # 原画のファイル名(画面 → ファイル)。できあがりは 2026-12-31 の 1 枚目(850×1850。ほかの 3 枚は 852 幅)
 FILES = {"Home": "Home-owner-mock.png", "Prepare": "Prepare-owner-mock.png", "Working": "Working-owner-mock.png",
-         "Result": "Result-owner-mock-v2.png"}
+         "Result": "Result-owner-mock-v2.png",
+         # 2026-12-31「これも再現して」(シェアする、644×1193 の JPEG。6.9 インチより縦が短い)・「それも作って」(AIに再編集を依頼、851×1847)
+         "Share": "EditB-owner-mock.jpeg", "Reedit": "Reedit-owner-mock.png"}
 
 # アプリが描く部品の下になる四角(原画の画素。(左, 上, 右, 下)、右・下は含まない)
 HOLES = {
@@ -90,6 +94,36 @@ HOLES = {
         (22, 1548, 828, 1662),                           # ヒントのカード
         (262, 1814, 590, 1842),                          # ホームの印(OS が描く)
     ],
+    # 2026-12-31「これも再現して」。原画は 644 幅(6.9 インチで 1pt = 1.464 画素)。動画・文字・ボタン・行はアプリが描く
+    "Share": [
+        (85, 22, 150, 58), (465, 22, 600, 58),           # 状態の表示(OS が描く)
+        (28, 76, 66, 122),                               # 戻る「‹」
+        (258, 80, 388, 116),                             # 「シェアする」
+        (568, 74, 618, 122),                             # ホームの印
+        (10, 126, 632, 440),                             # 動画のカード(再生の丸・長さの札も)
+        (112, 448, 532, 534),                            # チェックと「動画の準備ができました！」・下の文
+        (0, 538, 644, 650),                              # 「写真に保存」(まわりの柿色の光も)
+        (18, 658, 206, 694),                             # 「他の方法でシェア」
+        (18, 694, 628, 1070),                            # 4 つの行(Instagram・TikTok・YouTube・その他のアプリ)
+        (70, 1086, 574, 1167),                           # 「ホームに戻る」
+        (222, 1176, 420, 1191),                          # ホームの印(OS が描く)
+    ],
+    # 2026-12-31「それも作って」。原画は 851 幅(1pt = 1.934 画素)
+    "Reedit": [
+        (105, 28, 205, 80), (585, 28, 770, 80),          # 状態の表示(OS が描く)
+        (36, 118, 88, 182),                              # 戻る「‹」
+        (278, 122, 574, 178),                            # 「AIに再編集を依頼」
+        (10, 198, 842, 648),                             # 動画のカード(再生の丸も)
+        (18, 648, 832, 768),                             # 選択中の動画のカード
+        (20, 792, 404, 844),                             # 「仕上がりスタイルを選択」と柿色の棒
+        (20, 842, 832, 1146),                            # スタイルのカード 3 つ(選んだカードの光・チェックも)
+        (20, 1182, 600, 1234),                           # 「修正したい内容を教えてください（任意）」
+        (20, 1234, 832, 1438),                           # 文の欄
+        (716, 1434, 826, 1472),                          # 「0 / 200」
+        (0, 1498, 851, 1664),                            # 「再編集を依頼する」(まわりの光も)
+        (116, 1652, 724, 1702),                          # 「AIが最適な編集を行い、別の動画として作成します」
+        (262, 1806, 590, 1836),                          # ホームの印(OS が描く)
+    ],
 }
 
 # サンプルの絵(作る前の確認)。(左, 上, 右, 下) と、埋める丸 (中心 x, 中心 y, 半径)(原画の画素)
@@ -98,6 +132,23 @@ CROPS = {
     "OwnerStyleVlog": ((60, 1163, 268, 1292), [(249, 1180, 25)]),
     "OwnerStyleSNS": ((342, 1161, 476, 1290), []),
     "OwnerStyleYuttari": ((591, 1161, 797, 1292), [(781, 1178, 23)]),
+}
+# ほかの原画から切り出す絵(画面 → 名前 → (四角, 埋める丸))。
+# シェアする: 3 つのサービスの印(公式の素材の置き場にこの環境から届かないので、オーナーの原画の印をそのまま切り出す。
+# 形・色は変えない。IOS_APP.md と提出の確認表に、公式の素材に差し替える条件を書いた)。
+# AIに再編集を依頼: 3 つのスタイルの写真(シネマ風の右上のチェックの下だけ埋める)と、選択中の動画の印の四角
+EXTRA_CROPS = {
+    "Share": {
+        "OwnerLogoInstagram": ((54, 716, 113, 775), []),
+        "OwnerLogoTikTok": ((54, 807, 113, 866), []),
+        "OwnerLogoYouTube": ((53, 905, 116, 954), []),
+    },
+    "Reedit": {
+        "OwnerReeditCinema": ((45, 869, 275, 1000), [(263, 878, 30)]),
+        "OwnerReeditNatural": ((316, 869, 534, 1000), []),
+        "OwnerReeditEnergetic": ((575, 869, 806, 1000), []),
+        "OwnerReeditFilmTile": ((56, 669, 134, 745), []),
+    },
 }
 
 
@@ -181,7 +232,7 @@ def write_imageset(name, image):
 
 
 def main():
-    for screen in ("Home", "Prepare", "Working", "Result"):
+    for screen in ("Home", "Prepare", "Working", "Result", "Share", "Reedit"):
         img = load(FILES[screen])
         plate, mask = fill_regions(img, HOLES[screen])
         write_imageset(f"Owner{screen}Plate", plate)
@@ -193,6 +244,13 @@ def main():
             # 写真の四角の中だけで埋める(外のカードの縁・柿色の枠の色を混ぜない)
             img, _ = fill_regions(img, circles=[(cx - x0, cy - y0, r) for cx, cy, r in circles])
         write_imageset(name, img)
+    for screen, crops in EXTRA_CROPS.items():
+        src = load(FILES[screen])
+        for name, ((x0, y0, x1, y1), circles) in crops.items():
+            img = src[y0:y1, x0:x1].copy()
+            if circles:
+                img, _ = fill_regions(img, circles=[(cx - x0, cy - y0, r) for cx, cy, r in circles])
+            write_imageset(name, img)
 
 
 if __name__ == "__main__":

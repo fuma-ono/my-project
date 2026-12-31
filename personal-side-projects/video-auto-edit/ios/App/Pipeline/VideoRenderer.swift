@@ -116,7 +116,8 @@ final class VideoRenderer {
 
     /// 時間の範囲ごとの描き方(instructions)を作る。区間 i は [start, start + dur + tail] に出る
     static func instructions(starts: [CMTime], durs: [CMTime], tails: [CMTime], layers: [LayerSpec], total: CMTime,
-                             overlays: OverlaySet = OverlaySet([]), tweaks: CompositingTweaks = .standard) -> [VAEInstruction] {
+                             overlays: OverlaySet = OverlaySet([]), tweaks: CompositingTweaks = .standard,
+                             grade: ColorGrade = .standard) -> [VAEInstruction] {
         var bounds: [CMTime] = [.zero, total]
         for i in starts.indices {
             bounds.append(starts[i])
@@ -132,7 +133,7 @@ final class VideoRenderer {
                 CMTimeCompare(starts[i], a) <= 0 && CMTimeCompare(starts[i] + durs[i] + tails[i], b) >= 0
             }
             out.append(VAEInstruction(timeRange: CMTimeRange(start: a, end: b), layers: active.sorted(by: >).map { layers[$0] },
-                                      overlays: overlays, tweaks: tweaks))
+                                      overlays: overlays, tweaks: tweaks, grade: grade))
         }
         return out
     }
@@ -380,7 +381,7 @@ final class VideoRenderer {
         vc.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
         vc.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
         vc.instructions = Self.instructions(starts: starts, durs: durs, tails: tails, layers: layers, total: total,
-                                           overlays: OverlaySet(overlays), tweaks: tweaks)
+                                           overlays: OverlaySet(overlays), tweaks: tweaks, grade: spec.grade)
 
         // 書き出し
         try Task.checkCancellation()

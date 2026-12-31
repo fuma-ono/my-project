@@ -51,16 +51,25 @@ protocol PhotoLibrarySaving: Sendable {
     func add(videoAt url: URL) async throws
     /// 写真(JPEG など)を足す(できあがりの今のコマ)
     func add(imageData: Data) async throws
+    /// 動画を足して、写真の中の目印(PHAsset の localIdentifier。追加のみの許可でも、足したものの目印は受け取れる)を返す。
+    /// シェアするの「Instagramにシェア」で、Instagram に保存した動画を渡すため(2026-12-31)。目印が無ければ nil
+    func addVideoReturningIdentifier(at url: URL) async throws -> String?
 }
 
 extension PhotoLibrarySaving {
     func add(imageData: Data) async throws { try await PhotoSaver.add(imageData: imageData) }
+    /// テストの差し替え(目印を返さないもの)は、前からの add(videoAt:) を使う
+    func addVideoReturningIdentifier(at url: URL) async throws -> String? {
+        try await add(videoAt: url)
+        return nil
+    }
 }
 
 /// 本物の写真ライブラリ
 struct SystemPhotoLibrary: PhotoLibrarySaving {
     func authorize() async throws -> PHAuthorizationStatus { try await PhotoSaver.authorize() }
-    func add(videoAt url: URL) async throws { try await PhotoSaver.add(videoAt: url) }
+    func add(videoAt url: URL) async throws { _ = try await PhotoSaver.add(videoAt: url) }
+    func addVideoReturningIdentifier(at url: URL) async throws -> String? { try await PhotoSaver.add(videoAt: url) }
 }
 
 /// 写真への保存(追加のみの許可)
@@ -72,18 +81,28 @@ enum PhotoSaver {
         return status
     }
 
-    /// 動画を写真に足す。ファイルが無い・写真が受け付けないときは投げる(黙って終わらない)
-    static func add(videoAt url: URL) async throws {
+    /// 足した写真の目印の入れ物(変更の処理の中から受け取る)
+    private final class IdentifierBox: @unchecked Sendable {
+        var value: String?
+    }
+
+    /// 動画を写真に足す。ファイルが無い・写真が受け付けないときは投げる(黙って終わらない)。
+    /// 足した動画の目印(placeholderForCreatedAsset の localIdentifier)を返す(追加のみの許可で使える。写真の読み取りはしない)
+    @discardableResult
+    static func add(videoAt url: URL) async throws -> String? {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw VAEError.saveFailed("動画のファイルが見つかりません")
         }
+        let box = IdentifierBox()
         do {
             try await PHPhotoLibrary.shared().performChanges {
-                _ = PHAssetCreationRequest.creationRequestForAssetFromVideo(atFileURL: url)
+                let req = PHAssetCreationRequest.creationRequestForAssetFromVideo(atFileURL: url)
+                box.value = req?.placeholderForCreatedAsset?.localIdentifier
             }
         } catch {
             throw VAEError.saveFailed(error.localizedDescription)
         }
+        return box.value
     }
 
     /// 写真(JPEG)を写真に足す

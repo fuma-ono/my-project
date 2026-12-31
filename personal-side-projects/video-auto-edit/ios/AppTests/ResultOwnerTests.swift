@@ -63,11 +63,13 @@ final class ResultOwnerTests: XCTestCase {
         XCTAssertEqual(plate?.size.height, 1850)
     }
 
-    /// 別のスタイルのシートの識別子(SNS は前からの makeSNS)
+    /// 別のスタイルの識別子(SNS は前からの makeSNS)。2026-12-31 から、別のスタイルのシートは「AIに再編集を依頼」の画面
+    /// (ReeditScreen)になった。同じ識別子を引き継ぐ(エネルギッシュも同じ形)
     func testRestyleIdentifiers() {
-        XCTAssertEqual(RestyleSheet.identifier("sns"), "makeSNS")
-        XCTAssertEqual(RestyleSheet.identifier("vlog"), "remake-vlog")
-        XCTAssertEqual(RestyleSheet.identifier("cinema"), "remake-cinema")
+        XCTAssertEqual(ReeditScreen.identifier("sns"), "makeSNS")
+        XCTAssertEqual(ReeditScreen.identifier("vlog"), "remake-vlog")
+        XCTAssertEqual(ReeditScreen.identifier("cinema"), "remake-cinema")
+        XCTAssertEqual(ReeditScreen.identifier("energetic"), "remake-energetic")
     }
 
     /// 「AIに再編集を依頼」: Vlog のできあがりから、同じ解析で「ゆったり」を作る。最初のできあがりを親にした別のできあがりになり、

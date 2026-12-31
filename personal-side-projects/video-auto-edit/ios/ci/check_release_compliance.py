@@ -127,6 +127,10 @@ LOG_PATTERNS = [r"(?<![\w.])print\s*\(", r"(?<![\w.])debugPrint\s*\(", r"(?<![\w
 JAPANESE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 MEDIA_EXT = {".mov", ".mp4", ".m4v", ".m4a", ".caf", ".wav", ".mp3", ".aac", ".aiff"}
 
+# ほかのアプリが入っているかを確かめる口(LSApplicationQueriesSchemes)。決めたものだけ(2026-12-31「シェアする」の
+# 「Instagramにシェア」: instagram://library?LocalIdentifier= で開く前に canOpenURL で確かめる)。足すときはここと理由を書き足す
+QUERY_SCHEMES_ALLOWED = {"instagram"}
+
 APP_ID = "jp.fuma.vae.aivideoedit"
 DISPLAY_NAME = "Clipwrap"
 MIN_OS = "17.0"
@@ -423,6 +427,15 @@ def check_info(info: dict, perms: set[str], rep: Report, built: bool) -> None:
             rep.ok("iPad の向きが 4 つともある(画面分割に対応するときの決まり)")
         else:
             rep.error(f"iPad の画面分割に対応するには向きが 4 つとも要る(足りない: {sorted(want - ipad)})")
+    schemes = info.get("LSApplicationQueriesSchemes")
+    if schemes is not None:
+        if not isinstance(schemes, list) or not all(isinstance(x, str) for x in schemes):
+            rep.error(f"Info.plist LSApplicationQueriesSchemes の形が違う: {schemes!r}")
+        elif set(schemes) - QUERY_SCHEMES_ALLOWED:
+            rep.error(f"Info.plist LSApplicationQueriesSchemes に決めていない口がある: {sorted(set(schemes) - QUERY_SCHEMES_ALLOWED)}"
+                      f"(使ってよいのは {sorted(QUERY_SCHEMES_ALLOWED)}。ほかのアプリを調べるのは審査で理由を聞かれる)")
+        else:
+            rep.ok(f"Info.plist LSApplicationQueriesSchemes = {schemes}(決めた口だけ)")
     for key in ("NSAppTransportSecurity", "UIBackgroundModes", "UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace",
                 "NSUserTrackingUsageDescription"):
         if key in info:

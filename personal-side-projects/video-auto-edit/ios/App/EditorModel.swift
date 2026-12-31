@@ -57,6 +57,11 @@ struct EditResult: Identifiable {
     /// この動画から作った(SNS 用)ときの、元のできあがり
     var parentID: UUID?
     var thumbnail: UIImage?
+    /// 写真に保存した動画の目印(PHAsset の localIdentifier。「Instagramにシェア」で使う)。書き出し直すと消す
+    var photosLocalID: String?
+    /// 「AIに再編集を依頼」で作ったときのスタイルの名前(原画のカードの名前「シネマ風」「ナチュラル」「エネルギッシュ」)と、反映した内容
+    var reeditName: String?
+    var reeditApplied: [String] = []
 
     var style: EditStyle { EditStyle.named(styleID) }
     var musicOn: Bool { context?.music ?? true }
@@ -699,7 +704,8 @@ final class EditorModel: ObservableObject {
             plan.segments.removeAll { drop.contains(Self.sceneKey($0)) }
             guard !drop.isEmpty, !plan.segments.isEmpty, plan.segments.count < base.plan.segments.count else { return }
             plan.totalSec = (plan.segments.reduce(0) { $0 + $1.dur } * 100).rounded() / 100
-            let spec = RenderPlanner.makeSpec(plan: &plan, clips: base.clips, short: min(base.spec.width, base.spec.height))
+            var spec = RenderPlanner.makeSpec(plan: &plan, clips: base.clips, short: min(base.spec.width, base.spec.height))
+            spec.grade = base.spec.grade                               // 再編集の依頼の色(明るさ・鮮やかさ)はそのまま
             ctx.plan = plan
             ctx.spec = spec
             if base.text.title != nil {
@@ -747,6 +753,7 @@ final class EditorModel: ObservableObject {
             r.duration = out.render.duration
             r.context = stored
             r.savedToPhotos = false
+            r.photosLocalID = nil
             r.stillSavedAt = nil
             r.thumbnail = nil
             r.subtitleEvents = out.subtitles
@@ -800,9 +807,18 @@ final class EditorModel: ObservableObject {
     /// 「AIに再編集を依頼 / 別のスタイルで再作成できます」、2026-12-31)。最初のできあがりを親にした、別のできあがりとして出す。
     /// 同じ組(親と、親から作ったもの)にそのスタイルがもうあれば、作り直さずにそれを出す
     func makeStyleVersion(of id: UUID, style: EditStyle) {
+        makeReeditVersion(of: id, style: style, request: ReeditRequest())
+    }
+
+    /// 「AIに再編集を依頼」(2026-12-31): 選んだスタイル(シネマ風 = cinema・ナチュラル = vlog・エネルギッシュ = energetic)と、
+    /// 文の依頼を読み替えた設定(ReeditRequest)で、同じ解析から別の動画を作る(元のできあがりは残す)。
+    /// 依頼が空で、そのスタイルの動画がもうあれば、作り直さずにそれを出す。name: 画面に出すスタイルの名前(できあがりの帯)
+    func makeReeditVersion(of id: UUID, style chosen: EditStyle, request: ReeditRequest, name: String? = nil) {
         guard !isBusy, let r = result(id), let base = r.context else { return }
+        let style = request.resolvedStyle(chosen)
         let rootID = r.parentID ?? id
-        if let made = version(of: rootID, style: style.id) {
+        if request.isEmpty, let made = version(of: rootID, style: style.id),
+           result(made)?.reeditApplied.isEmpty ?? true {
             show(made, root: rootID)
             return
         }
@@ -810,15 +826,25 @@ final class EditorModel: ObservableObject {
         job += 1
         let jid = job
         resultMessage = nil
-        workTitle = style.id == EditStyle.sns.id ? "SNS用（縦）を作っています" : "\(style.cardName)で作り直しています"
+        // 向きの依頼で別のスタイルになったら(縦に → SNS用)、選んだカードの名前は使わない
+        let label = style.id == chosen.id ? name : nil
+        let shown = label ?? style.cardName
+        workTitle = style.id == EditStyle.sns.id ? "SNS用（縦）を作っています" : "\(shown)で作り直しています"
         workingPreview = r.thumbnail
         phase = .working
         progress = 0
-        status = style.id == EditStyle.sns.id ? "縦に合う場面を選んでいます" : "\(style.cardName)に合う場面を選んでいます"
-        let title = titleOn
+        status = style.id == EditStyle.sns.id ? "縦に合う場面を選んでいます" : "\(shown)に合う場面を選んでいます"
+        let title = request.title ?? titleOn
         task = Task { [weak self] in
-            await self?.runStyle(style, parent: rootID, base: base, title: title, job: jid)
+            await self?.runStyle(style, parent: rootID, base: base, title: title, request: request, name: label, job: jid)
         }
+    }
+
+    /// 依頼の文の中で、この動画では反映できない所(字幕にできる会話が無い・縦に日付)。画面の「この内容は反映できません」に出す
+    func reeditNotApplicable(_ request: ReeditRequest, for id: UUID, style chosen: EditStyle) -> [String] {
+        guard let r = result(id), let ctx = r.context else { return [] }
+        let hasSpeech = ctx.text.fixedSubtitles?.isEmpty == false || !ctx.text.words.isEmpty || !r.subtitleBase.isEmpty
+        return request.notApplicable(hasSpeech: hasSpeech, portrait: request.resolvedStyle(chosen).orientation == .portrait)
     }
 
     /// 組(最初のできあがり rootID と、そこから作ったもの)の中で、そのスタイルのできあがり
@@ -833,23 +859,34 @@ final class EditorModel: ObservableObject {
         if target != rootID { path.append(.result(target)) }
     }
 
-    private func runStyle(_ style: EditStyle, parent: UUID, base: EditPipeline.RenderContext, title: Bool, job jid: Int) async {
+    private func runStyle(_ style: EditStyle, parent: UUID, base: EditPipeline.RenderContext, title: Bool,
+                          request: ReeditRequest = ReeditRequest(), name: String? = nil, job jid: Int) async {
         defer { endBackgroundTask() }
         let isSNS = style.id == EditStyle.sns.id
         do {
             let clips = base.clips
-            var plan = await Task.detached { Planner.planWithMusic(clips, style: style) }.value
+            let inputs = request.planInputs(style)
+            var plan = await Task.detached { Planner.planForRequest(clips, inputs) }.value
             try Task.checkCancellation()
             guard !plan.segments.isEmpty else { throw VAEError.noUsableScenes }
-            let spec = RenderPlanner.makeSpec(plan: &plan, clips: clips, short: min(base.spec.width, base.spec.height))
-            let planURL = base.workDir.appendingPathComponent("edit_plan_\(style.id).json")
+            var spec = RenderPlanner.makeSpec(plan: &plan, clips: clips, short: min(base.spec.width, base.spec.height))
+            spec.grade = request.grade(style.grade)                    // 依頼の明るさ・鮮やかさ
+            let planURL = base.workDir.appendingPathComponent("edit_plan_\(style.id)_\(jid).json")
             try? plan.jsonData().write(to: planURL)
             var text = base.text
-            // 撮影日のタイトルは、作る前の確認の設定どおり(SNS では出さない。最初の作成と同じ)
+            // 撮影日のタイトルは、作る前の確認の設定どおり(依頼の「日付」があればそれ。SNS では出さない。最初の作成と同じ)
             text.title = (title && !isSNS) ? TitlePlanner.plan(clips: clips, segments: plan.segments, style: style.id) : nil
+            // 依頼の「字幕なし」「字幕あり」(字幕は文字起こしか見本の字幕から。直した字幕は場面が変わるので使わない = 前から同じ)
+            if let on = request.subtitles {
+                text.subtitles = on
+                if !on { text.fixedSubtitles = nil }
+            }
+            // 依頼の「音楽なし」「音楽あり」(静かな曲・明るい曲も BGM を入れる)
+            var music = base.music
+            if let m = request.music { music = m != .off }
             let ctx = EditPipeline.RenderContext(style: style, plan: plan, spec: spec, clips: clips, sources: base.sources,
                                                  workDir: base.workDir, text: text, tweaks: base.tweaks, planURL: planURL,
-                                                 music: base.music)
+                                                 music: music)
             let out = try await EditPipeline.rerender(ctx, stage: isSNS ? "縦の1本にまとめています" : "1本にまとめています") { [weak self] p, s in
                 Task { @MainActor in self?.setProgress(p, s, job: jid) }
             }
@@ -861,10 +898,14 @@ final class EditorModel: ObservableObject {
             if let w = out.plan.warning { notes.append(w) }
             // 組の中から作ったときも、画面の行き先は最初のできあがりの上に 1 つ(戻るで最初のできあがりへ)
             show(parent, root: parent)
-            present(out, rerenderable: true, notes: notes, parent: parent)
+            let made = present(out, rerenderable: true, notes: notes, parent: parent)
+            if let i = index(made) {
+                results[i].reeditName = name
+                results[i].reeditApplied = request.applied
+            }
         } catch {
             guard jid == job else { return }
-            let what = isSNS ? "SNS用" : style.cardName
+            let what = isSNS ? "SNS用" : (name ?? style.cardName)
             switch stopReason {
             case .background?:
                 resultMessage = "アプリを離れたので、\(what)を作るのを止めました"
@@ -1006,7 +1047,7 @@ final class EditorModel: ObservableObject {
         do {
             let status = try await photoLibrary.authorize()
             traceSave("auth=\(status.rawValue)")
-            try await photoLibrary.add(videoAt: url)
+            let localID = try await photoLibrary.addVideoReturningIdentifier(at: url)
             traceSave("done")
             guard let i = index(id) else { return true }              // 保存は済んだ(できあがりはもう閉じた)
             guard results[i].outputURL == url else {
@@ -1015,6 +1056,7 @@ final class EditorModel: ObservableObject {
                 return false
             }
             results[i].savedToPhotos = true
+            results[i].photosLocalID = localID
             resultMessage = nil
             return true
         } catch {

@@ -206,7 +206,7 @@ jobs:
           find "$APP" -type f -exec strings -a {} + > "$RUNNER_TEMP/release-strings.txt" 2>/dev/null || true
           echo "Release のアプリの文字列: $(wc -l < "$RUNNER_TEMP/release-strings.txt") 行"
           found=0
-          for w in VAEScreenshots ScreenshotHooks VAEDemoSubtitles VAEExportFrames VAEFullResolution VAETooShortSamples VAEDarkMode VAELargeText VAETypeSize vae-frames SeedingGate; do
+          for w in VAEScreenshots ScreenshotHooks VAEDemoSubtitles VAEExportFrames VAEFullResolution VAETooShortSamples VAEDarkMode VAELargeText VAETypeSize VAEReeditDemoText vae-frames SeedingGate; do
             if grep -q "$w" "$RUNNER_TEMP/release-strings.txt"; then
               echo "::error::Release のアプリに「${w}」がある"
               found=1
@@ -356,7 +356,7 @@ jobs:
             # iPad は縦と横の画面(test06)だけ。iPhone はそれ以外(主な流れ・エラー・裏に回ったとき・ダークモード・大きな文字)
             # 小さな iPhone・大きな文字の並び方(DeviceLayoutTests)は下の layout ジョブだけで動かす
             ONLY=(-skip-testing:AIVideoEditUITests/ScreenshotTests/test06_iPad -skip-testing:AIVideoEditUITests/DeviceLayoutTests)
-            if [ "$NAME" = ipad ]; then ONLY=(-only-testing:AIVideoEditUITests/ScreenshotTests/test06_iPad); fi
+            if [ "$NAME" = ipad ]; then ONLY=(-only-testing:AIVideoEditUITests/ScreenshotTests/test06_iPad -only-testing:AIVideoEditUITests/ShareReeditScreenshotTests/testIPad); fi
             TEST_RUNNER_VAE_SCREENSHOT_DIR="$OUT" xcodebuild test-without-building \
               -project AIVideoEdit.xcodeproj \
               -scheme AIVideoEditScreenshots \

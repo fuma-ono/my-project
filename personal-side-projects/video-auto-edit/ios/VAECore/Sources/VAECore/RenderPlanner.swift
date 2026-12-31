@@ -250,6 +250,8 @@ public enum RenderPlanner {
         public var pre: [Double]
         public var post: [Double]
         public var total: Double
+        /// 色の仕上げ(スタイルの値。再編集の依頼の「明るく」「鮮やかに」はこれに足す)
+        public var grade: ColorGrade = .standard
     }
 
     /// EditPlan に書き出しの判断を書き足し、書き出しの設計図を作る
@@ -292,6 +294,8 @@ public enum RenderPlanner {
         }
         plan.segments = segs
         let (pre, post) = ambientOverlaps(segs, xf, by)
-        return Spec(width: w, height: h, xfade: xd, segments: segs, starts: starts, tails: tails, pre: pre, post: post, total: t)
+        var spec = Spec(width: w, height: h, xfade: xd, segments: segs, starts: starts, tails: tails, pre: pre, post: post, total: t)
+        spec.grade = st.grade
+        return spec
     }
 }

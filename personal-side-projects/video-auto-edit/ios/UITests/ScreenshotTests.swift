@@ -115,7 +115,9 @@ final class ScreenshotTests: VAEUITestCase {
         snap("06_restyle")
         let sns = app.buttons["makeSNS"]
         XCTAssertTrue(sns.waitForExistence(timeout: 10), "SNS用（縦）が無い")
-        XCTAssertFalse(app.buttons["remake-vlog"].isEnabled, "今のスタイル(Vlog)が選べる")
+        // 2026-12-31: AIに再編集を依頼の画面。今のスタイル(Vlog = ナチュラル)も文の依頼と一緒に選べる(前のシートでは選べなかった)
+        XCTAssertTrue(app.buttons["remake-vlog"].exists, "ナチュラル(Vlog)のカードが無い")
+        if !sns.isHittable { app.swipeUp(); sleep(1) }
         sns.tap()
         waitForResult(app, title: "SNS用（縦）")
         snap("05_result_sns")
@@ -124,6 +126,7 @@ final class ScreenshotTests: VAEUITestCase {
         waitForResult(app)
         openRestyle(app)
         XCTAssertEqual(app.buttons["makeSNS"].value as? String, "作ってあります", "作った SNS用が「作ってあります」にならない")
+        if !app.buttons["makeSNS"].isHittable { app.swipeUp(); sleep(1) }
         app.buttons["makeSNS"].tap()
         waitForResult(app, title: "SNS用（縦）")
 

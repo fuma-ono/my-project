@@ -210,6 +210,20 @@ class ComplianceTests(unittest.TestCase):
                 code, _ = run("--ios-dir", str(f.ios), "--info-plist", str(f.info_plist({**GOOD_INFO, key: value})))
                 self.assertEqual(code, 1)
 
+    def test_query_schemes_allow_list(self) -> None:
+        f = Fixture(self.root)
+        code, out = run("--ios-dir", str(f.ios), "--info-plist",
+                        str(f.info_plist({**GOOD_INFO, "LSApplicationQueriesSchemes": ["instagram"]})))
+        self.assertEqual(code, 0, out)
+        self.assertIn("LSApplicationQueriesSchemes = ['instagram']", out)
+        code, out = run("--ios-dir", str(f.ios), "--info-plist",
+                        str(f.info_plist({**GOOD_INFO, "LSApplicationQueriesSchemes": ["instagram", "fb"]})))
+        self.assertEqual(code, 1)
+        self.assertIn("決めていない口がある: ['fb']", out)
+        code, out = run("--ios-dir", str(f.ios), "--info-plist",
+                        str(f.info_plist({**GOOD_INFO, "LSApplicationQueriesSchemes": "instagram"})))
+        self.assertEqual(code, 1)
+
     def test_built_app(self) -> None:
         f = Fixture(self.root)
         app = f.app()

@@ -31,8 +31,14 @@ final class LoopingPlayer: ObservableObject {
 
 /// できあがりの画面のシート
 enum ResultSheet: String, Identifiable {
-    /// 編集の道具を選ぶ(「編集する」「動画を編集する」)・別のスタイルで作り直す(「AIに再編集を依頼」)・場面・音楽・字幕
-    case tools, restyle, scenes, music, subtitles
+    /// 編集の道具を選ぶ(「編集する」「動画を編集する」)・場面・音楽・字幕
+    case tools, scenes, music, subtitles
+    var id: String { rawValue }
+}
+
+/// できあがりから進む画面(2026-12-31: オーナーの原画の「シェアする」「AIに再編集を依頼」)
+enum ResultPush: String, Hashable, Identifiable {
+    case share, reedit
     var id: String { rawValue }
 }
 
@@ -46,6 +52,8 @@ struct ResultScreen: View {
     let id: UUID
     @StateObject private var player = LoopingPlayer()
     @State private var sheet: ResultSheet?
+    /// シェアする・AIに再編集を依頼(画面を重ねる。閉じてから pending を行う)
+    @State private var push: ResultPush?
     /// シートを閉じた後に行うこと(書き出し直し・次のシートを開く。シートが閉じきってから)
     @State private var pending: (() -> Void)?
     @State private var confirmDone = false
@@ -126,6 +134,22 @@ struct ResultScreen: View {
             sheetContent(s)
                 .screenshotAppearance()
         }
+        .navigationDestination(item: $push) { p in
+            Group {
+                switch p {
+                case .share:
+                    ShareScreen(model: model, id: id)
+                case .reedit:
+                    ReeditScreen(model: model, id: id) { style, request, name in
+                        // 画面を閉じてから作る(処理中の画面と、できあがりの行き先が重ならないように)
+                        pending = { model.makeReeditVersion(of: id, style: style, request: request, name: name) }
+                        push = nil
+                    }
+                }
+            }
+            .screenshotAppearance()
+            .onDisappear(perform: runPending)
+        }
     }
 
     /// 欄の幅(pt)。iPhone は画面の幅。iPad はほかの原画の画面と同じ 560pt を下限に、縦で中身(原画の 1714 画素の行まで)が
@@ -139,7 +163,7 @@ struct ResultScreen: View {
     /// 上の帯の名前: 最初のできあがりは「できあがり」、そこから作ったものはスタイルの名前(「SNS用（縦）」など)
     private var title: String {
         guard let r = model.result(id) else { return "できあがり" }
-        return r.parentID == nil ? "できあがり" : r.style.cardName
+        return r.parentID == nil ? "できあがり" : (r.reeditName ?? r.style.cardName)
     }
 
     private func runPending() {
@@ -486,10 +510,10 @@ struct ResultScreen: View {
 
     // MARK: 3 つの行
 
-    /// 「AIに再編集を依頼」: 同じ解析から、別のスタイルで作り直す(スタイルを選ぶシート)
+    /// 「AIに再編集を依頼」: 同じ解析から、別のスタイル・文の依頼で作り直す画面(ReeditScreen、オーナーの原画「それも作って」)
     private func restyleRow(_ r: EditResult, _ sc: ResultScale) -> some View {
         Button {
-            sheet = .restyle
+            push = .reedit
         } label: {
             ResultRow(sc: sc, title: "AIに再編集を依頼", subtitle: "別のスタイルで再作成できます") { _ in
                 Image(systemName: "film")
@@ -498,7 +522,7 @@ struct ResultScreen: View {
         }
         .buttonStyle(PressDimStyle(pressed: 0.8))
         .disabled(r.context == nil)
-        .accessibilityHint("Vlog・SNS用（縦）・ゆったりから選んで、同じ動画から作り直します")
+        .accessibilityHint("シネマ風・ナチュラル・エネルギッシュから選び、直したい所を書いて、同じ動画から別の動画を作ります")
         .accessibilityIdentifier("restyleRow")
     }
 
@@ -517,12 +541,11 @@ struct ResultScreen: View {
         .accessibilityIdentifier("editVideoRow")
     }
 
-    /// 「シェアする」: 共有のシート(ほかのアプリ・SNS に送る)
+    /// 「シェアする」: シェアするの画面(ShareScreen、オーナーの原画「これも再現して」。写真に保存・Instagram・TikTok・YouTube・その他のアプリ)
     private func shareRow(_ r: EditResult, _ sc: ResultScale) -> some View {
-        let title = "Clipwrap・" + [r.day.map(Format.day), r.style.cardName].compactMap { $0 }.joined(separator: "・")
-        // できあがりの絵は少し遅れて読み込まれる。絵の有る・無しで別のボタンにすると、読み込んだときにボタンが作り直されるので、1 つのボタンにする
-        let preview = r.thumbnail.map { Image(uiImage: $0) } ?? Image(systemName: "film")
-        return ShareLink(item: r.outputURL, preview: SharePreview(title, image: preview)) {
+        Button {
+            push = .share
+        } label: {
             ResultRow(sc: sc, title: "シェアする", subtitle: "SNSでシェアできます") { side in
                 ShareNodes(lineWidth: sc.m(3.6))
                     .frame(width: side * 42 / 90, height: side * 46 / 90)
@@ -530,7 +553,7 @@ struct ResultScreen: View {
         }
         .buttonStyle(PressDimStyle(pressed: 0.8))
         .accessibilityLabel("シェアする")
-        .accessibilityHint("SNS やほかのアプリに送ります")
+        .accessibilityHint("写真に保存したり、Instagram・TikTok・YouTube やほかのアプリに送ったりします")
         .accessibilityIdentifier("shareButton")
     }
 
@@ -590,11 +613,6 @@ struct ResultScreen: View {
             case .tools:
                 EditToolsSheet(result: r) { next in
                     pending = { sheet = next }
-                }
-            case .restyle:
-                RestyleSheet(current: r.styleID,
-                             made: Set(EditStyle.all.map(\.id).filter { model.version(of: r.parentID ?? r.id, style: $0) != nil })) { style in
-                    pending = { model.makeStyleVersion(of: id, style: style) }
                 }
             case .scenes:
                 ScenesSheet(result: r, canRemove: r.context != nil) { removed in
@@ -1102,95 +1120,6 @@ struct EditToolsSheet: View {
         .accessibilityLabel(title)
         .accessibilityValue(detail)
         .accessibilityIdentifier(id)
-    }
-}
-
-/// 「AIに再編集を依頼」: 別のスタイルを選んで、同じ動画から AI に場面を選び直してもらう(解析はやり直さない)。
-/// 今のスタイルは選べない。もう作ってあるスタイルは、作り直さずにそれを出す
-struct RestyleSheet: View {
-    let current: String
-    /// もう作ってあるスタイル(今のも含む)
-    let made: Set<String>
-    let onPick: (EditStyle) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("同じ動画から、AIが別のスタイルで場面を選び直して作ります。今の動画もそのまま残ります。")
-                        .font(.footnote)
-                        .foregroundStyle(OwnerArt.textSoft)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ForEach(EditStyle.all, id: \.id) { s in option(s) }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-            }
-            .navigationTitle("別のスタイルで作り直す")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text("別のスタイルで作り直す")
-                        .font(.headline)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("閉じる") { dismiss() }
-                }
-            }
-        }
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        .ownerSheet()
-    }
-
-    /// 識別子: SNS は前からの「makeSNS」、ほかは「remake-<スタイル>」
-    nonisolated static func identifier(_ id: String) -> String {
-        id == EditStyle.sns.id ? "makeSNS" : "remake-\(id)"
-    }
-
-    private func option(_ s: EditStyle) -> some View {
-        let isCurrent = s.id == current
-        let exists = made.contains(s.id) && !isCurrent
-        let state = isCurrent ? "今の動画" : (exists ? "作ってあります" : nil)
-        return Button {
-            onPick(s)
-            dismiss()
-        } label: {
-            HStack(spacing: 14) {
-                OwnerIconBadge(systemName: s.id == EditStyle.sns.id ? "rectangle.portrait" : "rectangle", size: 40)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(s.cardName)
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(OwnerArt.text)
-                    Text(PrepareView.cardLines(s.id).replacingOccurrences(of: "\n", with: ""))
-                        .font(.subheadline)
-                        .foregroundStyle(OwnerArt.textSoft)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let state {
-                        Text(state)
-                            .font(.footnote.weight(.bold))
-                            .foregroundStyle(OwnerArt.orange)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                OwnerSelectMark(selected: isCurrent)
-            }
-            .padding(16)
-            .background(OwnerSelectableFill(selected: isCurrent))
-            .contentShape(RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous))
-        }
-        .buttonStyle(PressDimStyle(pressed: 0.85))
-        .disabled(isCurrent)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(s.id == EditStyle.sns.id ? ResultScreen.makeSNSTitle : "\(s.cardName)も作る")
-        .accessibilityValue(state ?? (s.id == EditStyle.sns.id ? ResultScreen.makeSNSValue : "横の動画を追加"))
-        .accessibilityAddTraits(isCurrent ? [.isSelected] : [])
-        .accessibilityIdentifier(Self.identifier(s.id))
     }
 }
 

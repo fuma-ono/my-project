@@ -244,14 +244,14 @@ class VAEUITestCase: XCTestCase {
         XCTAssertTrue(app.navigationBars[bar].waitForExistence(timeout: 15), "\(bar) が出ない")
     }
 
-    /// できあがりの「AIに再編集を依頼」→ 別のスタイルのシートを開く(押すのは呼んだ側)
+    /// できあがりの「AIに再編集を依頼」→ AIに再編集を依頼の画面を開く(2026-12-31 から。前は別のスタイルのシート。押すのは呼んだ側)
     @MainActor
     func openRestyle(_ app: XCUIApplication) {
         let row = app.buttons["restyleRow"]
         require(row, timeout: 10, "AIに再編集を依頼が無い")
         if !row.isHittable { app.swipeUp(); sleep(1) }
         row.tap()
-        require(app.navigationBars["別のスタイルで作り直す"], timeout: 10, "別のスタイルのシートが出ない")
+        require(app.staticTexts["reeditTitle"], timeout: 15, "AIに再編集を依頼の画面が出ない")
     }
 
     /// ホーム画面(springboard)に出たアプリのアイコンを撮る(アイコンを実際の大きさで確かめるため)。アプリを閉じてから撮る
