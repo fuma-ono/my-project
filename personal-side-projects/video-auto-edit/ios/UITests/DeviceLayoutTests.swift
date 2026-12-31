@@ -186,7 +186,15 @@ final class DeviceLayoutTests: VAEUITestCase {
         sleep(1)
         snap("L03_details_open_bottom")
         assertOnScreen(startButton, app, "詳細設定を開いた後の「1本にまとめる」")
-        for id in ["subtitlesToggle", "titleToggle"] where app.switches[id].exists { assertTapSize(app.switches[id], id) }
+        // 切り替え(システムのスイッチ): 読み上げの要素の枠は文字とスイッチの大きさ(28〜38pt)で、行の高さ(44pt にした)にはならない。
+        // そのため、押せることと、行の間(上の行の上から次の行の上まで)が 44pt 以上あることを確かめる
+        let subs = app.switches["subtitlesToggle"], title = app.switches["titleToggle"]
+        if let a = peek(subs), let b = peek(title) {
+            print("VAE-LAYOUT toggles \(a.frame) / \(b.frame)")
+            XCTAssertGreaterThanOrEqual(b.frame.minY - a.frame.minY, 43.5, "詳細設定の切り替えの行の間が 44pt より狭い")
+            XCTAssertGreaterThanOrEqual(a.frame.width, 44)
+            XCTAssertTrue(subs.isHittable && title.isHittable, "詳細設定の切り替えが押せない")
+        }
         details.tap()                                           // 閉じる
         sleep(1)
         app.swipeDown()
