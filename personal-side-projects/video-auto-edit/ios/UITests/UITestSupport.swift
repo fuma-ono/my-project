@@ -170,7 +170,7 @@ class VAEUITestCase: XCTestCase {
     func startEditing(_ app: XCUIApplication) {
         let start = app.buttons["startEdit"]
         let status = app.staticTexts["workStatus"]
-        let result = app.navigationBars["できあがり"]
+        let result = resultTitle(app)
         for attempt in 1...3 {
             guard let s = peek(start), s.isEnabled, !s.frame.isEmpty else {
                 print("VAE-HOOK start \(attempt): 1本にまとめるが押せる状態で無い")
@@ -197,7 +197,7 @@ class VAEUITestCase: XCTestCase {
     /// 出なければその時の画面を撮り、画面の要素の木をログに出してから失敗にする(どこで止まったかが CI のログでわかるように)
     @MainActor
     func waitForResult(_ app: XCUIApplication, title: String = "できあがり") {
-        let bar = app.navigationBars[title]
+        let bar = resultTitle(app, title)
         let status = app.staticTexts["workStatus"]
         let started = Date()
         let end = started.addingTimeInterval(1800)
@@ -221,6 +221,38 @@ class VAEUITestCase: XCTestCase {
         sleep(4)                                                // 再生が始まり、処理中の画面が閉じきるのを待つ
     }
 
+
+    /// できあがりの上の帯の名前(2026-12-31 からアプリが描く帯。OS の帯は出さない)。名前が title のもの
+    @MainActor
+    func resultTitle(_ app: XCUIApplication, _ title: String = "できあがり") -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "identifier == 'resultTitle' AND label == %@", title)).firstMatch
+    }
+
+    /// できあがりの「編集する」→ 編集の道具のシート → 道具(scenesButton・editSubtitles・musicButton)を押す。
+    /// 道具のシートが閉じて、その道具のシート(名前 bar)が出るまで待つ
+    @MainActor
+    func openEditTool(_ app: XCUIApplication, _ id: String, bar: String) {
+        let edit = app.buttons["editButton"]
+        require(edit, timeout: 10, "編集するが無い")
+        if !edit.isHittable { app.swipeDown(); sleep(1) }
+        edit.tap()
+        let tools = app.navigationBars["編集する"]
+        require(tools, timeout: 10, "編集の道具のシートが出ない")
+        let tool = app.buttons[id]
+        require(tool, timeout: 5, "\(id) が無い")
+        tool.tap()
+        XCTAssertTrue(app.navigationBars[bar].waitForExistence(timeout: 15), "\(bar) が出ない")
+    }
+
+    /// できあがりの「AIに再編集を依頼」→ 別のスタイルのシートを開く(押すのは呼んだ側)
+    @MainActor
+    func openRestyle(_ app: XCUIApplication) {
+        let row = app.buttons["restyleRow"]
+        require(row, timeout: 10, "AIに再編集を依頼が無い")
+        if !row.isHittable { app.swipeUp(); sleep(1) }
+        row.tap()
+        require(app.navigationBars["別のスタイルで作り直す"], timeout: 10, "別のスタイルのシートが出ない")
+    }
 
     /// ホーム画面(springboard)に出たアプリのアイコンを撮る(アイコンを実際の大きさで確かめるため)。アプリを閉じてから撮る
     @MainActor

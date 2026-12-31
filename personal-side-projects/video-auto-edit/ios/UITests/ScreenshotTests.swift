@@ -13,8 +13,8 @@ import XCTest
 /// - `-VAETooShortSamples`: サンプル動画を 0.15 秒にする(使える動画が無いときの、本当のエラーの画面)
 /// - `-VAEDarkMode`: ダークモード、`-VAELargeText`: とても大きな文字(アクセシビリティのサイズ)
 final class ScreenshotTests: VAEUITestCase {
-    /// iPhone(ライト): A ホーム、B 作る前の確認・スタイル 3 つ・細かい設定、C 処理中、D できあがり(Vlog)・保存した・
-    /// AI が選んだ場面・音楽・字幕を直す、D SNS 用(縦)、このアプリについて、ホーム画面のアイコン。できあがりの動画のコマも取り出す
+    /// iPhone(ライト): A ホーム、B 作る前の確認・スタイル 3 つ・細かい設定、C 処理中、D できあがり(Vlog)・再生中・保存した・
+    /// 編集の道具・AI が選んだ場面・音楽・字幕を直す・別のスタイル、D SNS 用(縦)、このアプリについて、ホーム画面のアイコン。できあがりの動画のコマも取り出す
     @MainActor
     func test01_MainFlow() throws {
         try XCTSkipIf(isPad, "iPad は test06")
@@ -51,16 +51,31 @@ final class ScreenshotTests: VAEUITestCase {
 
         waitForResult(app)
         snap("05_result_vlog")
+        // 動画を押すと再生(再生の丸が消える)。もう一度押すと止まる
+        app.descendants(matching: .any)["resultVideo"].tap()
+        sleep(2)
+        snap("05_result_vlog_playing")
+        app.descendants(matching: .any)["resultVideo"].tap()
+        sleep(1)
 
         // 写真に保存 → 保存しました
         saveToPhotos(app)
         sleep(1)
         snap("06_saved")
 
+        // 編集する → 編集の道具(場面・字幕・音楽)
+        app.buttons["editButton"].tap()
+        let toolsBar = app.navigationBars["編集する"]
+        XCTAssertTrue(toolsBar.waitForExistence(timeout: 10), "編集の道具のシートが出ない")
+        sleep(1)
+        snap("06_edit_tools")
+        toolsBar.buttons["閉じる"].tap()
+        XCTAssertTrue(toolsBar.waitForNonExistence(timeout: 10))
+        sleep(1)
+
         // AI が選んだ場面
-        app.buttons["scenesButton"].tap()
+        openEditTool(app, "scenesButton", bar: "AIが選んだ場面")
         let scenesBar = app.navigationBars["AIが選んだ場面"]
-        XCTAssertTrue(scenesBar.waitForExistence(timeout: 10), "AI が選んだ場面が出ない")
         sleep(4)                                                // 場面の絵を読み込む
         snap("07_scenes")
         scenesBar.buttons["キャンセル"].tap()
@@ -68,9 +83,8 @@ final class ScreenshotTests: VAEUITestCase {
         sleep(1)
 
         // 音楽
-        app.buttons["musicButton"].tap()
+        openEditTool(app, "musicButton", bar: "音楽")
         let musicBar = app.navigationBars["音楽"]
-        XCTAssertTrue(musicBar.waitForExistence(timeout: 10), "音楽の画面が出ない")
         sleep(1)
         snap("08_music")
         musicBar.buttons["閉じる"].tap()
@@ -78,9 +92,8 @@ final class ScreenshotTests: VAEUITestCase {
         sleep(1)
 
         // 字幕を直す(見本の字幕)。1 つを左にスワイプして消した状態も撮る(書き出し直しはしない)
-        app.buttons["editSubtitles"].tap()
+        openEditTool(app, "editSubtitles", bar: "字幕を直す")
         let editorBar = app.navigationBars["字幕を直す"]
-        XCTAssertTrue(editorBar.waitForExistence(timeout: 10), "字幕を直す画面が出ない")
         sleep(2)
         snap("09_subtitle_edit")
         // 1 つ目の字幕を消す(行の右のごみ箱。左に払っても消せる)
@@ -96,12 +109,23 @@ final class ScreenshotTests: VAEUITestCase {
         XCTAssertTrue(editorBar.waitForNonExistence(timeout: 10), "字幕を直す画面が閉じない")
         sleep(1)
 
-        // SNS 用(縦)も作る(同じ解析から。1920×1080 のサンプルを縦いっぱいに切り抜く)
+        // AIに再編集を依頼 → 別のスタイル → SNS用（縦）(同じ解析から。1920×1080 のサンプルを縦いっぱいに切り抜く)
+        openRestyle(app)
+        sleep(1)
+        snap("06_restyle")
         let sns = app.buttons["makeSNS"]
-        XCTAssertTrue(sns.waitForExistence(timeout: 10), "SNS用も作るが無い")
+        XCTAssertTrue(sns.waitForExistence(timeout: 10), "SNS用（縦）が無い")
+        XCTAssertFalse(app.buttons["remake-vlog"].isEnabled, "今のスタイル(Vlog)が選べる")
         sns.tap()
         waitForResult(app, title: "SNS用（縦）")
         snap("05_result_sns")
+        // ‹ で最初のできあがりに戻り、もう一度 SNS を選ぶと作り直さずに出す
+        app.buttons["resultBack"].tap()
+        waitForResult(app)
+        openRestyle(app)
+        XCTAssertEqual(app.buttons["makeSNS"].value as? String, "作ってあります", "作った SNS用が「作ってあります」にならない")
+        app.buttons["makeSNS"].tap()
+        waitForResult(app, title: "SNS用（縦）")
 
         // 完了 → ホーム → このアプリについて(サンプルなので、保存の確認は出ない)
         app.buttons["doneButton"].tap()

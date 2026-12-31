@@ -51,6 +51,8 @@ struct EditResult: Identifiable {
     /// 使わなかった動画・字幕についての知らせ
     var baseNotes: [String]
     var savedToPhotos = false
+    /// 今のコマを写真として保存した時刻(できあがりの動画の中の秒。書き出し直すと消す)
+    var stillSavedAt: Double?
     var fromSample = false
     /// この動画から作った(SNS 用)ときの、元のできあがり
     var parentID: UUID?
@@ -455,18 +457,7 @@ final class EditorModel: ObservableObject {
 
     /// 「保存して終わる」
     func saveAndFinish() {
-        let ids = results.filter { !$0.savedToPhotos && !$0.fromSample }.map { $0.id }
-        Task {
-            for id in ids {
-                if isSaving(id) {                                       // 「写真に保存」で保存の途中なら、終わるのを待つ
-                    while isSaving(id) { try? await Task.sleep(for: .milliseconds(200)) }
-                    if result(id)?.savedToPhotos == true { continue }
-                    return                                              // 保存できなかった(知らせは出ている)
-                }
-                guard await save(id) else { return }                   // 保存できなければ、知らせを出してできあがりの画面に残る
-            }
-            finish()
-        }
+        saveUnsaved { [weak self] in self?.finish() }
     }
 
     private func discardResults() {
@@ -756,6 +747,7 @@ final class EditorModel: ObservableObject {
             r.duration = out.render.duration
             r.context = stored
             r.savedToPhotos = false
+            r.stillSavedAt = nil
             r.thumbnail = nil
             r.subtitleEvents = out.subtitles
             switch change {
@@ -801,41 +793,64 @@ final class EditorModel: ObservableObject {
 
     /// 同じ解析から SNS 用(縦)を作る(解析はやり直さない)。作ったら、そのできあがりを出す。作ってあれば、それを出す
     func makeSNSVersion(of id: UUID) {
-        guard !isBusy, let parent = result(id), let base = parent.context else { return }
-        if let made = results.first(where: { $0.parentID == id && $0.styleID == EditStyle.sns.id }) {
-            path.append(.result(made.id))
+        makeStyleVersion(of: id, style: .sns)
+    }
+
+    /// 同じ解析から、別のスタイル(Vlog・SNS用（縦）・ゆったり)で場面を選び直して書き出す(解析はやり直さない。できあがりの
+    /// 「AIに再編集を依頼 / 別のスタイルで再作成できます」、2026-12-31)。最初のできあがりを親にした、別のできあがりとして出す。
+    /// 同じ組(親と、親から作ったもの)にそのスタイルがもうあれば、作り直さずにそれを出す
+    func makeStyleVersion(of id: UUID, style: EditStyle) {
+        guard !isBusy, let r = result(id), let base = r.context else { return }
+        let rootID = r.parentID ?? id
+        if let made = version(of: rootID, style: style.id) {
+            show(made, root: rootID)
             return
         }
         stopReason = nil
         job += 1
         let jid = job
         resultMessage = nil
-        workTitle = "SNS用（縦）を作っています"
-        workingPreview = parent.thumbnail
+        workTitle = style.id == EditStyle.sns.id ? "SNS用（縦）を作っています" : "\(style.cardName)で作り直しています"
+        workingPreview = r.thumbnail
         phase = .working
         progress = 0
-        status = "縦に合う場面を選んでいます"
+        status = style.id == EditStyle.sns.id ? "縦に合う場面を選んでいます" : "\(style.cardName)に合う場面を選んでいます"
+        let title = titleOn
         task = Task { [weak self] in
-            await self?.runSNS(parent: id, base: base, job: jid)
+            await self?.runStyle(style, parent: rootID, base: base, title: title, job: jid)
         }
     }
 
-    private func runSNS(parent: UUID, base: EditPipeline.RenderContext, job jid: Int) async {
+    /// 組(最初のできあがり rootID と、そこから作ったもの)の中で、そのスタイルのできあがり
+    func version(of rootID: UUID, style: String) -> UUID? {
+        if let root = result(rootID), root.styleID == style { return rootID }
+        return results.first(where: { $0.parentID == rootID && $0.styleID == style })?.id
+    }
+
+    /// 組の中のできあがりを出す(画面の行き先: 最初のできあがりの上に、多くて 1 つ)
+    private func show(_ target: UUID, root rootID: UUID) {
+        while case .result(let last)? = path.last, last != rootID { path.removeLast() }
+        if target != rootID { path.append(.result(target)) }
+    }
+
+    private func runStyle(_ style: EditStyle, parent: UUID, base: EditPipeline.RenderContext, title: Bool, job jid: Int) async {
         defer { endBackgroundTask() }
+        let isSNS = style.id == EditStyle.sns.id
         do {
             let clips = base.clips
-            var plan = await Task.detached { Planner.planWithMusic(clips, style: .sns) }.value
+            var plan = await Task.detached { Planner.planWithMusic(clips, style: style) }.value
             try Task.checkCancellation()
             guard !plan.segments.isEmpty else { throw VAEError.noUsableScenes }
             let spec = RenderPlanner.makeSpec(plan: &plan, clips: clips, short: min(base.spec.width, base.spec.height))
-            let planURL = base.workDir.appendingPathComponent("edit_plan_sns.json")
+            let planURL = base.workDir.appendingPathComponent("edit_plan_\(style.id).json")
             try? plan.jsonData().write(to: planURL)
             var text = base.text
-            text.title = nil                                           // SNS では撮影日を出さない
-            let ctx = EditPipeline.RenderContext(style: .sns, plan: plan, spec: spec, clips: clips, sources: base.sources,
+            // 撮影日のタイトルは、作る前の確認の設定どおり(SNS では出さない。最初の作成と同じ)
+            text.title = (title && !isSNS) ? TitlePlanner.plan(clips: clips, segments: plan.segments, style: style.id) : nil
+            let ctx = EditPipeline.RenderContext(style: style, plan: plan, spec: spec, clips: clips, sources: base.sources,
                                                  workDir: base.workDir, text: text, tweaks: base.tweaks, planURL: planURL,
                                                  music: base.music)
-            let out = try await EditPipeline.rerender(ctx, stage: "縦の1本にまとめています") { [weak self] p, s in
+            let out = try await EditPipeline.rerender(ctx, stage: isSNS ? "縦の1本にまとめています" : "1本にまとめています") { [weak self] p, s in
                 Task { @MainActor in self?.setProgress(p, s, job: jid) }
             }
             guard jid == job, result(parent) != nil else {
@@ -844,22 +859,84 @@ final class EditorModel: ObservableObject {
             }
             var notes: [String] = []
             if let w = out.plan.warning { notes.append(w) }
+            // 組の中から作ったときも、画面の行き先は最初のできあがりの上に 1 つ(戻るで最初のできあがりへ)
+            show(parent, root: parent)
             present(out, rerenderable: true, notes: notes, parent: parent)
         } catch {
             guard jid == job else { return }
+            let what = isSNS ? "SNS用" : style.cardName
             switch stopReason {
             case .background?:
-                resultMessage = "アプリを離れたので、SNS用を作るのを止めました"
+                resultMessage = "アプリを離れたので、\(what)を作るのを止めました"
             case .user?:
-                resultMessage = "SNS用を作るのを中止しました"
+                resultMessage = "\(what)を作るのを中止しました"
             case nil:
-                resultMessage = error is CancellationError ? "SNS用を作るのを中止しました"
-                    : "SNS用を作れませんでした（\(VAEError.from(error).localizedDescription)）"
+                resultMessage = error is CancellationError ? "\(what)を作るのを中止しました"
+                    : "\(what)を作れませんでした（\(VAEError.from(error).localizedDescription)）"
             }
             stopReason = nil
             progress = 1
             status = "できあがりました"
             phase = .done
+        }
+    }
+
+    // MARK: - できあがりから戻る
+
+    /// できあがりの「‹」: 作る前の確認に戻る(同じ動画のまま、スタイル・設定を変えて作り直すため)。
+    /// 作った動画は消す(「完了」と同じ。戻った画面で作ると、どのみち作り直す)。選んだ動画はそのまま
+    func backToPrepare() {
+        guard !isBusy else { return }
+        discardResults()
+        phase = .idle
+        progress = 0
+        status = ""
+        path = [.prepare]
+    }
+
+    /// まだ保存していない自分の動画をすべて写真に保存してから then(「保存して終わる」「保存して戻る」)。
+    /// 保存できなければ知らせを出して、できあがりの画面に残る
+    func saveUnsaved(then action: @escaping @MainActor () -> Void) {
+        let ids = results.filter { !$0.savedToPhotos && !$0.fromSample }.map { $0.id }
+        Task {
+            for id in ids {
+                if isSaving(id) {                                       // 「写真に保存」で保存の途中なら、終わるのを待つ
+                    while isSaving(id) { try? await Task.sleep(for: .milliseconds(200)) }
+                    if result(id)?.savedToPhotos == true { continue }
+                    return                                              // 保存できなかった(知らせは出ている)
+                }
+                guard await save(id) else { return }
+            }
+            action()
+        }
+    }
+
+    // MARK: - 今のコマを写真として保存(できあがりの「この動画は、写真としても保存できます」、2026-12-31)
+
+    @Published private(set) var stillSavingIDs: Set<UUID> = []
+    func isSavingStill(_ id: UUID) -> Bool { stillSavingIDs.contains(id) }
+
+    /// できあがりの動画の t 秒のコマを、写真(JPEG)として写真に足す(追加のみの許可。動画の保存と同じ許可)。
+    /// できたら、そのできあがりの stillSavedAt に時刻を残す(画面のカードに「保存しました」と出す)。できなければ知らせを出す
+    func saveStill(_ id: UUID, at t: Double) {
+        guard !stillSavingIDs.contains(id), let r = result(id) else { return }
+        let url = r.outputURL
+        let time = min(max(0, t), max(0, r.duration - 0.05))
+        stillSavingIDs.insert(id)
+        Task {
+            defer { stillSavingIDs.remove(id) }
+            do {
+                guard let data = await StillFrame.jpegData(url, at: time) else {
+                    throw VAEError.saveFailed("コマを取り出せませんでした")
+                }
+                _ = try await photoLibrary.authorize()
+                try await photoLibrary.add(imageData: data)
+                if let i = index(id), results[i].outputURL == url {
+                    results[i].stillSavedAt = time
+                }
+            } catch {
+                resultMessage = (error as? VAEError)?.localizedDescription ?? VAEError.saveFailed(error.localizedDescription).localizedDescription
+            }
         }
     }
 
@@ -984,6 +1061,24 @@ extension StagedClip {
         info.day = TitlePlanner.captureDay(quickTime: await VideoAnalyzer.quickTimeCreationDate(asset), utc: utc)
         info.thumbnail = await Thumbnailer.image(url, at: min(1.0, d / 2), maxSide: 600)   // iPad の大きな絵でもぼけない大きさ
         return info
+    }
+}
+
+/// できあがりの動画の 1 コマを、元の大きさのまま写真(JPEG)にする(「この動画は、写真としても保存できます」)
+enum StillFrame {
+    /// t 秒のコマ(前後のずれなし。動画の大きさのまま)
+    static func image(_ url: URL, at t: Double) async -> CGImage? {
+        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        gen.appliesPreferredTrackTransform = true
+        gen.requestedTimeToleranceBefore = .zero
+        gen.requestedTimeToleranceAfter = .zero
+        return try? await gen.image(at: CMTime(seconds: max(0, t), preferredTimescale: 600)).image
+    }
+
+    /// t 秒のコマの JPEG(品質 0.92)。取り出せなければ nil
+    static func jpegData(_ url: URL, at t: Double) async -> Data? {
+        guard let cg = await image(url, at: t) else { return nil }
+        return UIImage(cgImage: cg).jpegData(compressionQuality: 0.92)
     }
 }
 

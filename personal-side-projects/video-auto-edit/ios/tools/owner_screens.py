@@ -1,5 +1,6 @@
 """ホーム・作る前の確認・処理中の画面の絵を、オーナーの画面の原画(tools/owner-mocks/*.png)から切り出す。
 
+2026-12-31: できあがり(Result-owner-mock-v2.png、850×1850。「05の画像は1枚目をピクセル単位で再現して」)の板も同じ作り方で足した。
 使い方: python3 tools/owner_screens.py   (ios/ で実行。Pillow・numpy・scipy が必要。CI では使わない)
 2026-12-29: オーナーの指示「ホーム画面はこちらをピクセル単位で再現してください」「02＿prepareの画像は添付の画像をピクセル単位で再現してください」
 「04の画像は…ピクセル単位で再現してください」。原画は 852×1847(ホーム)・852×1846(ほか 2 枚)。iPhone 6.9 インチ(440pt 幅)で
@@ -31,7 +32,11 @@ SHA256 = {
     "Home-owner-mock.png": "9b0c59d91844f1fb7bc1219b0afbef16e2fe25625ed6ba9005ee12c35ff203aa",
     "Prepare-owner-mock.png": "7cd664594ef22796f11386b4d3d7ea0d91f46efcf371dfba8ba8bdb68399f5f2",
     "Working-owner-mock.png": "42a866f875c7ff912389405e5882e6be595c93d69a46f8668577bf7fdd3a65f3",
+    "Result-owner-mock-v2.png": "4522865b714f7815c964d640c4a745f30e683867775b057aefa128c7d421c06f",
 }
+# 原画のファイル名(画面 → ファイル)。できあがりは 2026-12-31 の 1 枚目(850×1850。ほかの 3 枚は 852 幅)
+FILES = {"Home": "Home-owner-mock.png", "Prepare": "Prepare-owner-mock.png", "Working": "Working-owner-mock.png",
+         "Result": "Result-owner-mock-v2.png"}
 
 # アプリが描く部品の下になる四角(原画の画素。(左, 上, 右, 下)、右・下は含まない)
 HOLES = {
@@ -69,6 +74,21 @@ HOLES = {
         (178, 1478, 672, 1580),                          # 「アプリを閉じると止まります」
         (262, 1596, 590, 1710),                          # 「中止」
         (264, 1812, 586, 1840),
+    ],
+    # 2026-12-31「05の画像は1枚目をピクセル単位で再現して」。動画・文字・ボタン・行・ヒントのカードはアプリが描く
+    "Result": [
+        (100, 35, 215, 90), (585, 35, 790, 90),          # 状態の表示(OS が描く)
+        (35, 125, 95, 195),                              # 戻る「‹」
+        (325, 128, 520, 190),                            # 「できあがり」
+        (740, 125, 810, 195),                            # ホームの印
+        (12, 214, 838, 666),                             # 動画のカード(再生の丸・長さの札も)
+        (50, 696, 800, 814),                             # チェックと「動画の作成が完了しました！」・下の文
+        (0, 815, 515, 1012),                             # 「写真に保存」(まわりの柿色の光も)
+        (508, 838, 832, 970),                            # 「編集する」
+        (22, 1020, 300, 1064),                           # 「他の操作もできます」
+        (22, 1070, 828, 1215), (22, 1224, 828, 1369), (22, 1378, 828, 1523),   # 3 つの行
+        (22, 1548, 828, 1662),                           # ヒントのカード
+        (262, 1814, 590, 1842),                          # ホームの印(OS が描く)
     ],
 }
 
@@ -161,12 +181,12 @@ def write_imageset(name, image):
 
 
 def main():
-    for screen in ("Home", "Prepare", "Working"):
-        img = load(f"{screen}-owner-mock.png")
+    for screen in ("Home", "Prepare", "Working", "Result"):
+        img = load(FILES[screen])
         plate, mask = fill_regions(img, HOLES[screen])
         write_imageset(f"Owner{screen}Plate", plate)
         print(f"  埋めた画素 {int(mask.sum())}({mask.mean() * 100:.1f}%)")
-    prep = load("Prepare-owner-mock.png")
+    prep = load(FILES["Prepare"])
     for name, ((x0, y0, x1, y1), circles) in CROPS.items():
         img = prep[y0:y1, x0:x1].copy()
         if circles:

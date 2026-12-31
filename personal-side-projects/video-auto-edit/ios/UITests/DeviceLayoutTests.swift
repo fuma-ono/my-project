@@ -10,7 +10,7 @@ import XCTest
 /// - ホーム: 「動画を選ぶ」「サンプルで試す」がスクロールしないで画面の中にあり、押せて、44pt 以上。上の行・見出し・下の文・ボタン・鍵の行が重ならない
 /// - 作る前の確認: 下に付いた「1本にまとめる」がいつも画面の中(スクロールしても)。戻る・変更・スタイル・詳細設定が 44pt 以上で、重ならない
 /// - 処理中: 「中止」が画面の中・44pt 以上
-/// - できあがり: 「写真に保存」「完了」が押せる(できあがりは縦にスクロールする画面なので、保存はスクロールして届けばよい)
+/// - できあがり: 「写真に保存」「編集する」・ホームの印(doneButton)・‹ が押せる。行・ヒントのカードが 44pt 以上(できあがりは縦にスクロールする画面なので、保存はスクロールして届けばよい)
 /// 大きな文字では、画面がスクロールすることを許し、主ボタンが押せること(スクロールして届く)・44pt 以上を確かめる
 final class DeviceLayoutTests: VAEUITestCase {
     /// CI が選んだ文字の大きさ(無ければ標準)
@@ -215,41 +215,43 @@ final class DeviceLayoutTests: VAEUITestCase {
         let save = app.buttons["saveButton"]
         if !save.isHittable { app.swipeUp(); sleep(1) }
         assertOnScreen(save, app, "写真に保存")
-        assertTapSize(app.buttons["shareButton"], "共有")
+        assertOnScreen(app.buttons["editButton"], app, "編集する")
+        assertOnScreen(app.buttons["resultBack"], app, "戻る", minTap: 44)
         app.swipeUp()
         sleep(1)
         snap("L05_result_vlog_scrolled")
-        for id in ["scenesButton", "musicButton", "editSubtitles", "makeSNS"] { assertTapSize(app.buttons[id], id) }
+        for id in ["restyleRow", "editVideoRow", "shareButton", "saveStill"] { assertTapSize(app.buttons[id], id) }
+        app.swipeDown()
+        sleep(1)
 
-        // シート: AI が選んだ場面・音楽・字幕を直す
-        app.buttons["scenesButton"].tap()
-        XCTAssertTrue(app.navigationBars["AIが選んだ場面"].waitForExistence(timeout: 10), "AI が選んだ場面が出ない")
+        // シート: 編集の道具 → AI が選んだ場面・音楽・字幕を直す
+        openEditTool(app, "scenesButton", bar: "AIが選んだ場面")
         sleep(4)
         snap("L07_scenes")
         let removeScene = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'removeScene-'")).firstMatch
         if removeScene.exists { assertTapSize(removeScene, "外す") }
         closeSheet(app, bar: "AIが選んだ場面", button: "キャンセル")
 
-        if !app.buttons["musicButton"].isHittable { app.swipeUp(); sleep(1) }
-        app.buttons["musicButton"].tap()
-        XCTAssertTrue(app.navigationBars["音楽"].waitForExistence(timeout: 10), "音楽の画面が出ない")
+        openEditTool(app, "musicButton", bar: "音楽")
         sleep(1)
         snap("L08_music")
         closeSheet(app, bar: "音楽", button: "閉じる")
 
-        if !app.buttons["editSubtitles"].isHittable { app.swipeUp(); sleep(1) }
-        app.buttons["editSubtitles"].tap()
-        XCTAssertTrue(app.navigationBars["字幕を直す"].waitForExistence(timeout: 10), "字幕を直す画面が出ない")
+        openEditTool(app, "editSubtitles", bar: "字幕を直す")
         sleep(2)
         snap("L09_subtitle_edit")
         let removeSubtitle = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'removeSubtitle-'")).firstMatch
         if removeSubtitle.exists { assertTapSize(removeSubtitle, "字幕を消す") }
         closeSheet(app, bar: "字幕を直す", button: "キャンセル")
 
-        // SNS 用(縦)
+        // SNS 用(縦): AIに再編集を依頼 → 別のスタイル
+        openRestyle(app)
+        sleep(1)
+        snap("L06_restyle")
         let sns = app.buttons["makeSNS"]
+        XCTAssertTrue(sns.waitForExistence(timeout: 10), "SNS用（縦）が無い")
         if !sns.isHittable { app.swipeUp(); sleep(1) }
-        XCTAssertTrue(sns.waitForExistence(timeout: 10), "SNS用も作るが無い")
+        assertTapSize(sns, "SNS用（縦）")
         sns.tap()
         waitForResult(app, title: "SNS用（縦）")
         snap("L05_result_sns")

@@ -119,20 +119,22 @@ struct PlatePiece: View {
     }
 }
 
-/// 3 つの画面の板
+/// オーナーの原画の画面の板(できあがりは 2026-12-31 から。原画は 850×1850)
 enum OwnerPlate {
-    case home, prepare, working
+    case home, prepare, working, result
 
     var name: String {
         switch self {
         case .home: return "OwnerHomePlate"
         case .prepare: return "OwnerPreparePlate"
         case .working: return "OwnerWorkingPlate"
+        case .result: return "OwnerResultPlate"
         }
     }
 
     var size: CGSize {
-        CGSize(width: OwnerArt.mockWidth, height: self == .home ? OwnerArt.homeHeight : OwnerArt.screenHeight)
+        if self == .result { return CGSize(width: ResultLayout.mockWidth, height: ResultLayout.mockHeight) }
+        return CGSize(width: OwnerArt.mockWidth, height: self == .home ? OwnerArt.homeHeight : OwnerArt.screenHeight)
     }
 
     /// 上の絵と下の絵の分かれ目(原画の画素)。上は内容と一緒に動き(スクロール)、下は画面の下に付ける。
@@ -142,6 +144,7 @@ enum OwnerPlate {
         case .home: return 1010
         case .prepare: return 830
         case .working: return 1140
+        case .result: return 1000
         }
     }
 }

@@ -31,100 +31,107 @@ final class LoopingPlayer: ObservableObject {
 
 /// できあがりの画面のシート
 enum ResultSheet: String, Identifiable {
-    case scenes, music, subtitles
+    /// 編集の道具を選ぶ(「編集する」「動画を編集する」)・別のスタイルで作り直す(「AIに再編集を依頼」)・場面・音楽・字幕
+    case tools, restyle, scenes, music, subtitles
     var id: String { rawValue }
 }
 
-/// D できあがり(仕様 8.4。2026-12-30 からオーナーの原画の 3 画面と同じ見た目): 地の黒 #07080C に動画を大きく、その下に表紙の行(撮影日)・
-/// 柿色のカプセルの「写真に保存」とガラスの「共有」・見出し「さらに編集」と道具のタイル(暗いガラス)。
-/// 原画の板の右下の角の光を、画面の下の余白にだけ置く(動画・文字の後ろには置かない)
+/// D できあがり(オーナーの原画 Result-owner-mock-v2.png、2026-12-31「05の画像は1枚目をピクセル単位で再現して」):
+/// 上の帯(‹・「できあがり」・ホームの印)、角丸のカードに動画(真ん中に再生の丸・右下に長さの札)、柿色のチェックと
+/// 「動画の作成が完了しました！」と下の文、柿色の「写真に保存」とガラスの「編集する」、「他の操作もできます」と 3 つの行
+/// (AIに再編集を依頼・動画を編集する・シェアする)、電球のヒントのカード。背景(上の帯の光・左の光・右下のフィルムと光)は
+/// 原画から切り出した板(OwnerResultPlate、tools/owner_screens.py)。寸法は原画の画素(m)で書き、欄の幅 / 850 倍にする(ResultLayout)
 struct ResultScreen: View {
     @ObservedObject var model: EditorModel
     let id: UUID
     @StateObject private var player = LoopingPlayer()
     @State private var sheet: ResultSheet?
-    /// シートを閉じた後に行う書き出し直し(シートが閉じきってから処理中の画面を出す)
+    /// シートを閉じた後に行うこと(書き出し直し・次のシートを開く。シートが閉じきってから)
     @State private var pending: (() -> Void)?
     @State private var confirmDone = false
-    /// 動画の出方(不透明度 0→1・0.97→1)
+    @State private var confirmBack = false
+    @State private var playing = false
+    /// 動画の出方(不透明度 0→1)
     @State private var appeared = false
-    /// iPad の横で、右の欄の中身の高さ
-    @State private var sideHeight: CGFloat = 0
     /// 保存できた印の bounce の合図
     @State private var savedBounce = 0
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// 主ボタン・2 番目のボタンの高さ(文字の大きさの設定に合わせて伸ばす)
-    @ScaledMetric(relativeTo: .headline) private var buttonHeight: CGFloat = 56
+    @ScaledMetric(relativeTo: .body) private var typeUnit: CGFloat = 100
 
-    private var regular: Bool { sizeClass == .regular }
     private var ax: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
-        stage
-            .environment(\.colorScheme, .dark)
-            .background { backdrop }
-            .onDisappear { player.pause() }
-            .navigationTitle(model.result(id)?.parentID == nil ? "できあがり" : "SNS用（縦）")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationBarBackButtonHidden(model.result(id)?.parentID == nil)
-            // 上の帯は地の黒(帯の面を消すと、スクロールした中身が状態の表示の後ろにぼけて残り、帯のボタンが角の光で柿色のガラスになった。2026-12-30)
-            .toolbarBackground(OwnerArt.ink, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: model.result(id)?.parentID == nil ? .topBarLeading : .topBarTrailing) {
-                    Button("完了") {
-                        if model.hasUnsavedResults { confirmDone = true } else { model.finish() }
+        GeometryReader { geo in
+            let col = OwnerArt.columnWidth(geo.size.width)
+            let sc = ResultScale(k: col / ResultLayout.mockWidth, type: typeUnit / 100)
+            let lift = OwnerArt.topLift(geo.size, k: sc.k)
+            ZStack(alignment: .top) {
+                ResultBackdrop(k: sc.k, column: col, lift: lift)
+                if let r = model.result(id) {
+                    ScrollView {
+                        content(r, sc)
+                            .padding(.top, sc.m(ResultLayout.videoTop) - lift)
+                            .padding(.bottom, max(24, OwnerArt.windowInsets().bottom + sc.m(40)))
+                            .frame(width: col)
+                            .frame(maxWidth: .infinity)
                     }
-                    .fontWeight(.semibold)
-                    .accessibilityIdentifier("doneButton")
+                    .scrollBounceBehavior(.basedOnSize)
+                    .noTopEdgeEffect()
                 }
+                header(sc, lift: lift, narrow: col < geo.size.width - 1)
+                    .frame(width: col)
             }
-            .confirmationDialog("保存していない動画があります", isPresented: $confirmDone, titleVisibility: .visible) {
-                Button("保存して終わる") { model.saveAndFinish() }
-                Button("保存しないで終わる", role: .destructive) { model.finish() }
-                Button("キャンセル", role: .cancel) {}
-            } message: {
-                Text("終わると、作った動画はこの端末から消えます")
-            }
-            .sheet(item: $sheet, onDismiss: runPending) { s in
-                sheetContent(s)
-                    .screenshotAppearance()
-            }
-    }
-
-    /// 地の黒と、原画の板の右下の角の光(画面の下の余白。動画・文字の後ろには来ない)
-    private var backdrop: some View {
-        ZStack {
-            OwnerArt.ink
-            OwnerCornerGlow(topLeading: false, bottomTrailing: true, strength: 0.9)
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
+        .background(OwnerArt.ink.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .onAppear {
+            if let r = model.result(id) { player.load(r.outputURL, autoplay: false) }
+            if !appeared { withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { appeared = true } }
+        }
+        .onChange(of: model.result(id)?.outputURL) { _, url in
+            if let url {
+                player.load(url, autoplay: false)
+                playing = false
+            }
+        }
+        .onChange(of: model.isBusy) { _, busy in
+            if busy { player.pause(); playing = false }
+        }
+        .onDisappear { player.pause(); playing = false }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        // 上の帯は原画どおりにアプリが描く(OS の帯は出さない)。最初のできあがりでは、左から払って戻らない(‹ で確かめてから戻る)
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .confirmationDialog("保存していない動画があります", isPresented: $confirmDone, titleVisibility: .visible) {
+            Button("保存して終わる") { model.saveAndFinish() }
+            Button("保存しないで終わる", role: .destructive) { model.finish() }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("終わると、作った動画はこの端末から消えます")
+        }
+        .confirmationDialog("保存していない動画があります", isPresented: $confirmBack, titleVisibility: .visible) {
+            Button("保存して戻る") { model.saveUnsaved { [weak model] in model?.backToPrepare() } }
+            Button("保存しないで戻る", role: .destructive) { model.backToPrepare() }
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("作る前の確認に戻ると、作った動画はこの端末から消えます（選んだ動画はそのままです）")
+        }
+        .sheet(item: $sheet, onDismiss: runPending) { s in
+            sheetContent(s)
+                .screenshotAppearance()
+        }
     }
 
-    @ViewBuilder
-    private var stage: some View {
-        if let r = model.result(id) {
-            GeometryReader { geo in
-                if regular && geo.size.width > 700 && geo.size.width > geo.size.height {
-                    landscape(r, geo.size)
-                } else {
-                    column(r, geo.size)
-                }
-            }
-            .onAppear {
-                player.load(r.outputURL)
-                if !appeared {
-                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { appeared = true }
-                }
-            }
-            .onChange(of: r.outputURL) { _, url in player.load(url) }
-        } else {
-            Color.clear
-        }
+    /// 上の帯の名前: 最初のできあがりは「できあがり」、そこから作ったものはスタイルの名前(「SNS用（縦）」など)
+    private var title: String {
+        guard let r = model.result(id) else { return "できあがり" }
+        return r.parentID == nil ? "できあがり" : r.style.cardName
     }
 
     private func runPending() {
@@ -133,210 +140,287 @@ struct ResultScreen: View {
         action?()
     }
 
-    // MARK: 並べ方
+    // MARK: 上の帯(原画の板の 0〜214 の行を、スクロールした中身の上に重ねる)
 
-    private func aspect(_ r: EditResult) -> CGFloat {
-        r.outputSize.height > 0 ? r.outputSize.width / r.outputSize.height : 16.0 / 9.0
-    }
-
-    /// iPhone・iPad の縦: 上に動画、下に表紙の行・保存と共有・道具
-    private func column(_ r: EditResult, _ size: CGSize) -> some View {
-        let a = aspect(r)
-        let portraitOut = a < 1
-        let videoSize: CGSize
-        let radius: CGFloat
-        if portraitOut {
-            // 縦の動画: 画面の高さの 58%(知らせがある時 50%)、真ん中、角 20
-            let h = max(200, size.height * (r.notes.isEmpty ? 0.58 : 0.5))
-            videoSize = CGSize(width: h * a, height: h)
-            radius = 20
-        } else if regular {
-            // iPad の縦の横の動画: 左右の余白 32 で幅いっぱい(1100 まで)、下の欄も同じ幅(2026-12-26。前は動画 900・欄 640 で、13 インチの下の 3 割が空いた)
-            let w = min(Self.wideVideoMax, size.width - 64)
-            videoSize = CGSize(width: w, height: w / a)
-            radius = 20
-        } else {
-            // 横の動画: 画面の幅いっぱい(角なし)
-            videoSize = CGSize(width: size.width, height: size.width / a)
-            radius = 0
-        }
-        let wideIPad = regular && !portraitOut
-        // iPad の縦の横の動画: 欄は動画と同じ幅・同じ左右の端で、道具は大きなタイル 4 列(とても大きな文字では今までどおり 1 列)
-        let tileH: CGFloat? = wideIPad && !ax ? ToolGrid.largeTileHeight(width: videoSize.width) : nil
-        return ScrollView {
-            VStack(spacing: 0) {
-                video(videoSize, radius: radius)
-                    .padding(.top, regular ? 24 : (portraitOut ? 12 : 0))
-                details(r, columns: ax ? 1 : (regular ? 4 : 2), topPadding: wideIPad ? 24 : 16, largeTiles: tileH)
-                    .padding(.horizontal, wideIPad ? 0 : 20)
-                    .frame(maxWidth: wideIPad ? videoSize.width : (regular ? 640 : .infinity))
-            }
-            .padding(.bottom, 24)
-            .frame(maxWidth: .infinity)
-            // iPad の縦も仕様 9 どおり上から置く(安全な領域の 24pt 下から。余りは下に)。
-            // 前は上下の真ん中に置いていたが、ナビゲーションバーの下に 170pt ほどの黒い空きができ、動画が浮いて見えた(2026-12-25、QA)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-    }
-
-    /// iPad の横: 左に動画、右に欄(幅 380)。欄は動画の上の端にそろえ、組の全体を上下の真ん中に。欄だけが縦にスクロール
-    private func landscape(_ r: EditResult, _ size: CGSize) -> some View {
-        let a = aspect(r)
-        let side: CGFloat = 380, pad: CGFloat = 32, gap: CGFloat = 28
-        let areaW = size.width - pad * 2 - side - gap
-        var w = areaW
-        var h = w / a
-        let maxH = size.height * 0.78
-        if h > maxH {
-            h = maxH
-            w = h * a
-        }
-        let sideH = sideHeight > 0 ? min(sideHeight, size.height - 48) : nil
-        return HStack(alignment: .top, spacing: gap) {
-            video(CGSize(width: w, height: h), radius: 20)
-                .frame(width: areaW)
-            ScrollView {
-                details(r, columns: ax ? 1 : 2, topPadding: 0)
-                    .readHeight { sideHeight = $0 }
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(width: side, height: sideH)
-        }
-        .padding(.horizontal, pad)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-    }
-
-    // MARK: 動画
-
-    private func video(_ size: CGSize, radius: CGFloat) -> some View {
-        VideoPlayer(player: player.player)
-            .frame(width: size.width, height: size.height)
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .opacity(appeared ? 1 : 0)
-            .scaleEffect(appeared || reduceMotion ? 1 : 0.97)
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("できあがった動画")
-            .accessibilityIdentifier("resultVideo")
-    }
-
-    // MARK: 動画の下
-
-    /// iPad の縦の横の動画の幅の上限
-    static let wideVideoMax: CGFloat = 1100
-
-    private func details(_ r: EditResult, columns: Int, topPadding: CGFloat, largeTiles: CGFloat? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            metaLine(r)
-                .padding(.top, topPadding)
-            if !r.notes.isEmpty || model.resultMessage != nil {
-                VStack(alignment: .leading, spacing: 8) {
-                    if !r.notes.isEmpty { OwnerNotesCard(notes: r.notes) }
-                    if let msg = model.resultMessage {
-                        OwnerNoteLine(text: msg)
-                            .ownerCard(padding: 13, radius: 14)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("resultMessage")
-                    }
-                }
-                .padding(.top, 8)
-            }
-            saveShare(r)
-                .padding(.top, 20)
-            OwnerSectionHeader("さらに編集")
-                .padding(.top, 28)
-            ToolGrid(items: tools(r), columns: columns, showsIcon: !ax, largeHeight: largeTiles)
-                .disabled(model.isBusy)
-                .padding(.top, 12)
-            if r.fromSample && r.parentID == nil {
-                sampleBand
-                    .padding(.top, 24)
-            }
-        }
-    }
-
-    /// 表紙の行のうち、撮影日の後ろ「13秒・Vlog」(スタイルの名前は作る前の確認のカードと同じ。SNS は「SNS用（縦）」。テストから使う)
-    nonisolated static func metaRest(duration: Double, style: EditStyle) -> String {
-        [Format.seconds(duration), style.cardName].joined(separator: "・")
-    }
-
-    /// 表紙の行「12月24日・13秒・Vlog」: 撮影日を大きく(表紙)、長さとスタイルは小さく。折り返すのは「・」の所だけ。
-    /// とても大きな文字では、撮影日と「13秒・Vlog」を 2 行に分ける(1 行に並べると「12月25日 ・」で折り返し、「・」が行の終わりに残った)
-    private func metaLine(_ r: EditResult) -> some View {
-        let day = r.day.map(Format.day)
-        let rest = Self.metaRest(duration: r.duration, style: r.style)
-        let plain = [day, rest].compactMap { $0 }.joined(separator: "・")
-        return Group {
-            if let day {
-                let big = Text(Format.keepTokensTogether(day))
-                    .font(.title2.weight(.heavy))
+    private func header(_ sc: ResultScale, lift: CGFloat, narrow: Bool) -> some View {
+        let s = OwnerPlate.result.size
+        let cy = sc.m(ResultLayout.headerCenterY) - lift
+        let hf = min(sc.type, 1.35)
+        return ZStack(alignment: .topLeading) {
+            PlatePiece(name: OwnerPlate.result.name, plateSize: s,
+                       rect: CGRect(x: 0, y: 0, width: s.width, height: ResultLayout.headerBottom), k: sc.k,
+                       fadeBottom: 6, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
+                .offset(y: -lift)
+            Text(title)
+                .font(.system(size: sc.font(ResultLayout.titleFont) * hf, weight: .bold))
+                .foregroundStyle(OwnerArt.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: sc.m(480))
+                .position(x: sc.m(ResultLayout.titleX), y: cy)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("resultTitle")
+            Button {
+                goBack()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: sc.font(ResultLayout.backFont) * hf, weight: .regular))
                     .foregroundStyle(OwnerArt.text)
-                if ax {
-                    VStack(alignment: .leading, spacing: 2) {
-                        big
-                        Text(Format.keepTokensTogether(rest))
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(OwnerArt.textSoft)
-                    }
-                } else {
-                    let small = Text(Format.keepTokensTogether("・" + rest))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(OwnerArt.textSoft)
-                    Text("\(big)\(small)")
-                }
-            } else {
-                Text(Format.keepTokensTogether(rest))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(OwnerArt.textSoft)
+                    .frame(width: max(44, sc.m(88)), height: max(44, sc.m(88)))
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(PressDimStyle())
+            .position(x: sc.m(ResultLayout.backX), y: cy)
+            .disabled(model.isBusy)
+            .accessibilityLabel(model.result(id)?.parentID == nil ? "作る前の確認に戻る" : "戻る")
+            .accessibilityIdentifier("resultBack")
+            Button {
+                if model.hasUnsavedResults { confirmDone = true } else { model.finish() }
+            } label: {
+                Image(systemName: "house")
+                    .font(.system(size: sc.font(ResultLayout.homeFont) * hf, weight: .medium))
+                    .foregroundStyle(OwnerArt.text)
+                    .frame(width: max(44, sc.m(88)), height: max(44, sc.m(88)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressDimStyle())
+            .position(x: sc.m(ResultLayout.homeX), y: cy + sc.m(1))
+            .disabled(model.isBusy)
+            .accessibilityLabel("ホームに戻る")
+            .accessibilityHint("作った動画を閉じて、最初の画面に戻ります")
+            .accessibilityIdentifier("doneButton")
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(plain)
-        .accessibilityIdentifier("resultMeta")
+        .frame(height: sc.m(ResultLayout.headerBottom) - lift, alignment: .top)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    // MARK: 保存と共有
+    /// ‹: 最初のできあがりでは作る前の確認へ(保存していない自分の動画があれば確かめる)、そこから作ったものでは最初のできあがりへ
+    private func goBack() {
+        guard let r = model.result(id) else { return }
+        if r.parentID != nil {
+            dismiss()
+        } else if model.hasUnsavedResults {
+            confirmBack = true
+        } else {
+            model.backToPrepare()
+        }
+    }
 
-    @ViewBuilder
-    private func saveShare(_ r: EditResult) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            // 幅の比 2:1(写真に保存が主)。入らなければ縦に積む(とても大きな文字・狭い画面)。ボタンは 1 つずつだけ作る(ViewThatFits は並べ方の候補ごとに
-            // ボタンを作り、測り直しで選ぶ候補が変わると、表示中のボタンが作り直される。作り直しの間に押した操作は届かない)
-            SideBySideOrStacked(weights: [2, 1]) {
-                saveButton(r)
-                shareButton(r)
-            }
+    // MARK: 中身(原画の画素の位置。6.9 インチの標準の文字の大きさで原画と同じ所)
+
+    private func content(_ r: EditResult, _ sc: ResultScale) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            videoCard(r, sc)
+            doneLine(sc)
+                .frame(maxWidth: .infinity, minHeight: sc.m(ResultLayout.doneSlot))
+                .padding(.top, sc.m(ResultLayout.doneGap))
+            Text("素敵な動画ができました。保存または編集を選んでください。")
+                .font(.system(size: sc.font(ResultLayout.subFont)))
+                .foregroundStyle(Color.white.opacity(0.80))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, sc.m(40))
+                .frame(maxWidth: .infinity, minHeight: sc.m(ResultLayout.subSlot))
+            notes(r, sc)
+            buttons(r, sc)
+                .padding(.top, sc.m(ResultLayout.buttonsGap))
+                .padding(.leading, sc.m(ResultLayout.buttonsLeft))
+                .padding(.trailing, sc.m(ResultLayout.mockWidth - ResultLayout.buttonsRight))
             if r.savedToPhotos {
                 Button {
                     if let u = URL(string: "photos-redirect://") { openURL(u) }
                 } label: {
                     Label("写真で見る", systemImage: "photo")
+                        .font(.system(size: sc.font(14), weight: .bold))
+                        .foregroundStyle(OwnerArt.orange)
+                        .frame(minHeight: 44)
                 }
-                .buttonStyle(TextButtonStyle(font: .subheadline.weight(.bold)))
+                .buttonStyle(PressDimStyle())
+                .frame(maxWidth: .infinity)
+                .padding(.top, sc.m(8))
                 .accessibilityIdentifier("openPhotos")
             }
+            Text("他の操作もできます")
+                .font(.system(size: sc.font(ResultLayout.sectionFont), weight: .bold))
+                .foregroundStyle(Color.white.opacity(0.76))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: sc.m(ResultLayout.sectionSlot))
+                .padding(.leading, sc.m(ResultLayout.sectionX))
+                .padding(.top, sc.m(ResultLayout.sectionGap))
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: sc.m(ResultLayout.rowGap)) {
+                restyleRow(r, sc)
+                editRow(r, sc)
+                shareRow(r, sc)
+            }
+            .padding(.top, sc.m(ResultLayout.rowsGap))
+            .padding(.leading, sc.m(ResultLayout.rowLeft))
+            .padding(.trailing, sc.m(ResultLayout.mockWidth - ResultLayout.rowRight))
+            .disabled(model.isBusy)
+            stillCard(r, sc)
+                .padding(.top, sc.m(ResultLayout.tipGap))
+                .padding(.leading, sc.m(ResultLayout.rowLeft))
+                .padding(.trailing, sc.m(ResultLayout.mockWidth - ResultLayout.rowRight))
+        }
+    }
+
+    // MARK: 動画のカード
+
+    /// カードの大きさ(pt)。横の動画は原画のカード(801×429 画素、角 32)に、縦の動画(SNS)は高さ 820 画素で真ん中に
+    nonisolated static func videoCardSize(aspect a: CGFloat, k: CGFloat) -> CGSize {
+        if a < 1 {
+            let h = ResultLayout.portraitVideoHeight * k
+            return CGSize(width: h * a, height: h)
+        }
+        return CGSize(width: (ResultLayout.videoRight - ResultLayout.videoLeft) * k, height: ResultLayout.videoHeight * k)
+    }
+
+    private func videoCard(_ r: EditResult, _ sc: ResultScale) -> some View {
+        let a = r.outputSize.height > 0 ? r.outputSize.width / r.outputSize.height : 16.0 / 9.0
+        let size = Self.videoCardSize(aspect: a, k: sc.k)
+        let shape = RoundedRectangle(cornerRadius: sc.m(ResultLayout.videoRadius), style: .continuous)
+        return ZStack {
+            Color.black
+            PlayerLayerView(player: player.player)
+            if !playing {
+                // 再生の丸(原画: 直径 124 画素、黒 60%。三角は少し右へ)
+                Circle()
+                    .fill(Color.black.opacity(0.60))
+                    .frame(width: sc.m(ResultLayout.playDiameter), height: sc.m(ResultLayout.playDiameter))
+                    .overlay {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: sc.m(ResultLayout.playGlyph), weight: .regular))
+                            .foregroundStyle(.white)
+                            .offset(x: sc.m(4.5))
+                    }
+                    .offset(y: a < 1 ? 0 : sc.m(ResultLayout.playDY))
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
+            Text(Format.duration(r.duration))
+                .font(.system(size: sc.font(ResultLayout.badgeFont), weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(width: sc.m(ResultLayout.badgeWidth), height: sc.m(ResultLayout.badgeHeight))
+                .background(RoundedRectangle(cornerRadius: sc.m(ResultLayout.badgeRadius), style: .continuous)
+                    .fill(Color.black.opacity(0.72)))
+                .padding(.trailing, sc.m(ResultLayout.badgeRightInset))
+                .padding(.bottom, sc.m(ResultLayout.badgeBottomInset))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .accessibilityHidden(true)
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(shape)
+        .contentShape(shape)
+        .onTapGesture { togglePlay() }
+        .opacity(appeared ? 1 : 0)
+        .padding(.leading, a < 1 ? 0 : sc.m(ResultLayout.videoLeft))
+        .frame(maxWidth: .infinity, alignment: a < 1 ? .center : .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("できあがった動画、\(Format.seconds(r.duration))")
+        .accessibilityValue(playing ? "再生中" : "停止中")
+        .accessibilityHint(playing ? "ダブルタップで一時停止します" : "ダブルタップで再生します")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { togglePlay() }
+        .accessibilityIdentifier("resultVideo")
+    }
+
+    private func togglePlay() {
+        if playing {
+            player.pause()
+        } else {
+            player.player.play()
+        }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { playing.toggle() }
+    }
+
+    // MARK: チェックと見出し
+
+    private func doneLine(_ sc: ResultScale) -> some View {
+        HStack(spacing: sc.m(ResultLayout.checkGap)) {
+            Image(systemName: "checkmark")
+                .font(.system(size: sc.m(ResultLayout.checkGlyph), weight: .heavy))
+                .foregroundStyle(.white)
+                .frame(width: sc.m(ResultLayout.checkDiameter), height: sc.m(ResultLayout.checkDiameter))
+                .background(Circle().fill(ResultLayout.checkOrange))
+                .accessibilityHidden(true)
+            Text("動画の作成が完了しました！")
+                .font(.system(size: sc.font(ResultLayout.doneFont), weight: .bold))
+                .foregroundStyle(OwnerArt.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, sc.m(30))
+        .offset(x: sc.m(ResultLayout.doneDX))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("resultDone")
+    }
+
+    @ViewBuilder
+    private func notes(_ r: EditResult, _ sc: ResultScale) -> some View {
+        if !r.notes.isEmpty || model.resultMessage != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                if !r.notes.isEmpty { OwnerNotesCard(notes: r.notes) }
+                if let msg = model.resultMessage {
+                    OwnerNoteLine(text: msg)
+                        .ownerCard(padding: 13, radius: 14)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("resultMessage")
+                }
+            }
+            .padding(.horizontal, sc.m(ResultLayout.rowLeft))
+            .padding(.top, sc.m(16))
+        }
+    }
+
+    // MARK: 写真に保存・編集する
+
+    private func buttons(_ r: EditResult, _ sc: ResultScale) -> some View {
+        // 幅の比は原画のとおり(461.5 : 299)。入らなければ縦に積む(とても大きな文字)。ボタンは 1 つずつだけ作る(SideBySideOrStacked)
+        SideBySideOrStacked(hSpacing: sc.m(ResultLayout.buttonsSpacing), vSpacing: sc.m(20),
+                            weights: [ResultLayout.saveWidth, ResultLayout.editWidth]) {
+            saveButton(r, sc)
+            Button {
+                sheet = .tools
+            } label: {
+                HStack(spacing: sc.m(28)) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: sc.font(ResultLayout.pencilFont), weight: .medium))
+                        .accessibilityHidden(true)
+                    Text("編集する")
+                        .font(.system(size: sc.font(ResultLayout.buttonFont), weight: .bold))
+                }
+                .foregroundStyle(OwnerArt.text)
+                .padding(.horizontal, sc.m(20))
+                .frame(maxWidth: .infinity, minHeight: sc.m(ResultLayout.buttonHeight))
+                .background(GlassFill(top: ResultLayout.glassTop, bottom: ResultLayout.glassBottom, edge: .white.opacity(0.16)))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressDimStyle())
+            .disabled(model.isBusy)
+            .accessibilityLabel("編集する")
+            .accessibilityHint("場面・字幕・音楽を直します")
+            .accessibilityIdentifier("editButton")
         }
     }
 
     @ViewBuilder
-    private func saveButton(_ r: EditResult) -> some View {
+    private func saveButton(_ r: EditResult, _ sc: ResultScale) -> some View {
         if r.savedToPhotos {
-            // 主ボタンの場所に、同じ大きさで 2 番目のボタン(ガラス)の見た目に柿色のチェック(押しても何もしない。読み上げではボタンではなく文字)
-            Button {} label: {
-                Label {
-                    Text("保存しました")
-                } icon: {
-                    Image(systemName: "checkmark")
-                        .fontWeight(.heavy)
-                        .foregroundStyle(OwnerArt.orange)
-                        .symbolEffect(.bounce, value: savedBounce)
-                }
+            // 主ボタンの場所に、同じ大きさのガラスの面と柿色のチェック(押しても何もしない。読み上げではボタンではなく文字)
+            HStack(spacing: sc.m(22)) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: sc.font(16), weight: .heavy))
+                    .foregroundStyle(OwnerArt.orange)
+                    .symbolEffect(.bounce, value: savedBounce)
+                Text("保存しました")
+                    .font(.system(size: sc.font(ResultLayout.buttonFont), weight: .bold))
+                    .foregroundStyle(OwnerArt.text)
             }
-            .buttonStyle(OwnerGlassButtonStyle(height: buttonHeight))
-            .allowsHitTesting(false)
+            .padding(.horizontal, sc.m(20))
+            .frame(maxWidth: .infinity, minHeight: sc.m(ResultLayout.buttonHeight))
+            .background(GlassFill(top: ResultLayout.glassTop, bottom: ResultLayout.glassBottom, edge: .white.opacity(0.16)))
             .onAppear { if !reduceMotion { savedBounce += 1 } }
-            .accessibilityRemoveTraits(.isButton)
+            .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isStaticText)
             .accessibilityIdentifier("savedLabel")
             .saveTraceForScreenshots(model)
@@ -346,102 +430,125 @@ struct ResultScreen: View {
             Button {
                 model.saveToPhotos(r.id)
             } label: {
-                Label {
-                    Text(saving ? "保存しています" : "写真に保存")
-                } icon: {
+                HStack(spacing: sc.m(24)) {
                     if saving {
                         ProgressView().tint(.white)
                     } else {
-                        Image(systemName: "square.and.arrow.down")
-                            .fontWeight(.bold)
+                        TrayArrowDown(lineWidth: sc.m(3.4))
+                            .frame(width: sc.m(35), height: sc.m(39))
+                            .accessibilityHidden(true)
                     }
+                    Text(saving ? "保存しています" : "写真に保存")
+                        .font(.system(size: sc.font(ResultLayout.buttonFont), weight: .bold))
                 }
-                .font(.headline.weight(.bold))
-                .labelStyle(SpacedLabelStyle())
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, sc.m(20))
+                .offset(x: sc.m(ResultLayout.saveContentDX))
             }
-            .buttonStyle(OwnerPrimaryButtonStyle(height: buttonHeight, glow: 12, busy: saving))
-            .disabled(saving)
+            .buttonStyle(OwnerPrimaryButtonStyle(height: sc.m(ResultLayout.buttonHeight), glow: sc.m(ResultLayout.saveGlow), busy: saving))
+            .disabled(saving || model.isBusy)
+            .accessibilityLabel(saving ? "保存しています" : "写真に保存")
             .accessibilityIdentifier("saveButton")
             .saveTraceForScreenshots(model)
             .countAppearancesForScreenshots(model)
         }
     }
 
-    @ViewBuilder
-    private func shareButton(_ r: EditResult) -> some View {
+    // MARK: 3 つの行
+
+    /// 「AIに再編集を依頼」: 同じ解析から、別のスタイルで作り直す(スタイルを選ぶシート)
+    private func restyleRow(_ r: EditResult, _ sc: ResultScale) -> some View {
+        Button {
+            sheet = .restyle
+        } label: {
+            ResultRow(sc: sc, title: "AIに再編集を依頼", subtitle: "別のスタイルで再作成できます") { _ in
+                Image(systemName: "film")
+                    .font(.system(size: sc.font(ResultLayout.filmFont), weight: .medium))
+            }
+        }
+        .buttonStyle(PressDimStyle(pressed: 0.8))
+        .disabled(r.context == nil)
+        .accessibilityHint("Vlog・SNS用（縦）・ゆったりから選んで、同じ動画から作り直します")
+        .accessibilityIdentifier("restyleRow")
+    }
+
+    /// 「動画を編集する」: 「編集する」と同じ道具(場面を外す = カット・字幕を直す = 文字・音楽)
+    private func editRow(_ r: EditResult, _ sc: ResultScale) -> some View {
+        Button {
+            sheet = .tools
+        } label: {
+            ResultRow(sc: sc, title: "動画を編集する", subtitle: "カットやテキスト追加など") { _ in
+                Image(systemName: "crop")
+                    .font(.system(size: sc.font(ResultLayout.cropFont), weight: .medium))
+            }
+        }
+        .buttonStyle(PressDimStyle(pressed: 0.8))
+        .accessibilityHint("場面を外す・字幕を直す・音楽を変えるができます")
+        .accessibilityIdentifier("editVideoRow")
+    }
+
+    /// 「シェアする」: 共有のシート(ほかのアプリ・SNS に送る)
+    private func shareRow(_ r: EditResult, _ sc: ResultScale) -> some View {
         let title = "Clipwrap・" + [r.day.map(Format.day), r.style.cardName].compactMap { $0 }.joined(separator: "・")
         // できあがりの絵は少し遅れて読み込まれる。絵の有る・無しで別のボタンにすると、読み込んだときにボタンが作り直されるので、1 つのボタンにする
         let preview = r.thumbnail.map { Image(uiImage: $0) } ?? Image(systemName: "film")
-        ShareLink(item: r.outputURL, preview: SharePreview(title, image: preview)) {
-            Label("共有", systemImage: "square.and.arrow.up")
+        return ShareLink(item: r.outputURL, preview: SharePreview(title, image: preview)) {
+            ResultRow(sc: sc, title: "シェアする", subtitle: "SNSでシェアできます") { side in
+                ShareNodes(lineWidth: sc.m(3.6))
+                    .frame(width: side * 42 / 90, height: side * 46 / 90)
+            }
         }
-        .buttonStyle(OwnerGlassButtonStyle(height: buttonHeight))
+        .buttonStyle(PressDimStyle(pressed: 0.8))
+        .accessibilityLabel("シェアする")
+        .accessibilityHint("SNS やほかのアプリに送ります")
         .accessibilityIdentifier("shareButton")
     }
 
-    /// サンプルの時だけ: 自分の動画で作る帯(面なし・細い縁・ガラスのチップ。主ボタンと競わないように道具の下に)
-    private var sampleBand: some View {
-        let layout = ax ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            Text("サンプルです。自分の動画でも作ってみましょう")
-                .font(.subheadline)
-                .foregroundStyle(OwnerArt.textSoft)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            PhotosPicker(selection: $model.pickerItems, maxSelectionCount: 30, matching: .videos,
-                         preferredItemEncoding: .current) {
-                Text("動画を選ぶ")
+    // MARK: ヒントのカード(今のコマを写真として保存)
+
+    private func stillCard(_ r: EditResult, _ sc: ResultScale) -> some View {
+        let saving = model.isSavingStill(r.id)
+        let done = r.stillSavedAt
+        let text = done.map { "\(Format.duration($0)) のコマを、写真として保存しました" } ?? "この動画は、写真としても保存できます"
+        return Button {
+            model.saveStill(r.id, at: player.player.currentTime().seconds)
+        } label: {
+            HStack(spacing: sc.m(ResultLayout.tipTextGap)) {
+                Group {
+                    if saving {
+                        ProgressView().tint(.white)
+                    } else if done != nil {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: sc.font(16), weight: .heavy))
+                            .foregroundStyle(OwnerArt.orange)
+                    } else {
+                        Image(systemName: "lightbulb")
+                            .font(.system(size: sc.font(ResultLayout.bulbFont), weight: .light))
+                            .foregroundStyle(Color.white.opacity(0.63))
+                    }
+                }
+                .frame(width: sc.m(ResultLayout.bulbWidth))
+                .accessibilityHidden(true)
+                Text(text)
+                    .font(.system(size: sc.font(ResultLayout.tipFont)))
+                    .foregroundStyle(Color.white.opacity(0.77))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .buttonStyle(OwnerChipStyle())
-            .fixedSize()
-            .accessibilityIdentifier("samplePickVideos")
+            .padding(.leading, sc.m(ResultLayout.bulbLeft))
+            .padding(.trailing, sc.m(24))
+            .padding(.vertical, sc.m(10))
+            .frame(maxWidth: .infinity, minHeight: sc.m(ResultLayout.tipHeight))
+            .background(GlassFill(radius: sc.m(ResultLayout.rowRadius), top: ResultLayout.tipTop, bottom: ResultLayout.tipBottom,
+                                  edge: .white.opacity(0.085)))
+            .contentShape(RoundedRectangle(cornerRadius: sc.m(ResultLayout.rowRadius), style: .continuous))
         }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 16)
-        .overlay(RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous).strokeBorder(OwnerArt.cardEdge, lineWidth: 1))
-    }
-
-    // MARK: 道具のタイル(仕様 6.7)
-
-    /// 「SNS用（縦）も作る」のタイルの名前と値(テストから使う)
-    nonisolated static let makeSNSTitle = "SNS用（縦）も作る"
-    nonisolated static let makeSNSValue = "縦の動画を追加"
-    /// 画面に出す名前: 折り返すときは文節の「SNS用（縦）/ も作る」で(「も」だけが 1 行目の終わりに残らないよう、「も作る」の中では折り返さない)
-    nonisolated static var makeSNSDisplayTitle: String { "SNS用（縦）" + Format.keepTokensTogether("も作る") }
-
-    private func tools(_ r: EditResult) -> [ToolItem] {
-        var items: [ToolItem] = []
-        let editable = r.context != nil
-        if editable && r.styleID != EditStyle.sns.id {
-            // 名前は 1 つの言葉「SNS用（縦）も作る」(名前と値に分けると「も作る」だけが値の行に残り、壊れて見えた)
-            items.append(ToolItem(id: "makeSNS", title: Self.makeSNSDisplayTitle, value: Self.makeSNSValue, icon: "rectangle.portrait",
-                                  speech: Self.makeSNSTitle, speechValue: Self.makeSNSValue) {
-                model.makeSNSVersion(of: id)
-            })
-        }
-        if r.canEditSubtitles, let edits = r.subtitleEdits {
-            let count = "\(edits.items.count)件"
-            items.append(ToolItem(id: "editSubtitles", title: "字幕を直す", value: count, icon: "captions.bubble",
-                                  speech: "字幕を直す", speechValue: count) {
-                sheet = .subtitles
-            })
-        }
-        if editable {
-            let value = r.musicOn ? "おまかせ" : "なし"
-            items.append(ToolItem(id: "musicButton", title: "音楽", value: value, icon: "music.note",
-                                  speech: "音楽", speechValue: value) {
-                sheet = .music
-            })
-        }
-        let scenes = "\(r.plan.segments.count)場面"
-        items.append(ToolItem(id: "scenesButton", title: "AIが選んだ場面", value: scenes, icon: "film.stack",
-                              speech: "AIが選んだ場面", speechValue: scenes) {
-            sheet = .scenes
-        })
-        return items
+        .buttonStyle(PressDimStyle(pressed: 0.8))
+        .disabled(saving || model.isBusy)
+        .accessibilityLabel(done == nil ? "今のコマを写真として保存" : text)
+        .accessibilityHint("動画の今表示しているコマを、写真に保存します")
+        .accessibilityIdentifier("saveStill")
     }
 
     // MARK: シート
@@ -450,6 +557,15 @@ struct ResultScreen: View {
     private func sheetContent(_ s: ResultSheet) -> some View {
         if let r = model.result(id) {
             switch s {
+            case .tools:
+                EditToolsSheet(result: r) { next in
+                    pending = { sheet = next }
+                }
+            case .restyle:
+                RestyleSheet(current: r.styleID,
+                             made: Set(EditStyle.all.map(\.id).filter { model.version(of: r.parentID ?? r.id, style: $0) != nil })) { style in
+                    pending = { model.makeStyleVersion(of: id, style: style) }
+                }
             case .scenes:
                 ScenesSheet(result: r, canRemove: r.context != nil) { removed in
                     pending = { model.rerender(id, .removeScenes(removed)) }
@@ -467,6 +583,463 @@ struct ResultScreen: View {
                 }
             }
         }
+    }
+
+    /// 表紙の行のうち、撮影日の後ろ「13秒・Vlog」(スタイルの名前は作る前の確認のカードと同じ。SNS は「SNS用（縦）」)。
+    /// 2026-12-31 から画面には出さない(原画に無い)。編集のシートの見出しの下に出す
+    nonisolated static func metaRest(duration: Double, style: EditStyle) -> String {
+        [Format.seconds(duration), style.cardName].joined(separator: "・")
+    }
+
+    /// 別のスタイルのシートの「SNS用（縦）」の読み上げ(前の道具のタイルの名前と値。テストから使う)
+    nonisolated static let makeSNSTitle = "SNS用（縦）も作る"
+    nonisolated static let makeSNSValue = "縦の動画を追加"
+    /// 画面に出す名前: 折り返すときは文節の「SNS用（縦）/ も作る」で
+    nonisolated static var makeSNSDisplayTitle: String { "SNS用（縦）" + Format.keepTokensTogether("も作る") }
+}
+
+/// できあがりの寸法(オーナーの原画の画素。850 幅。6.9 インチでは 1pt = 1.932 画素)と色
+enum ResultLayout {
+    static let mockWidth: CGFloat = 850
+    static let mockHeight: CGFloat = 1850
+    /// 上の帯の下の端(原画の板のこの行まで。スクロールした中身はこの下に入る)
+    static let headerBottom: CGFloat = 214
+    /// 上の帯の部品の縦の真ん中・横の真ん中(‹ 62.5・名前 423・ホームの印 775.5)
+    static let headerCenterY: CGFloat = 158
+    static let backX: CGFloat = 62.5
+    static let titleX: CGFloat = 423
+    static let homeX: CGFloat = 775.5
+    static let titleFont: CGFloat = 17
+    static let backFont: CGFloat = 22
+    static let homeFont: CGFloat = 21
+    /// 動画のカード(左 23.6・右 825・上 224.8・高さ 428.7、角 32)。縦の動画は高さ 820
+    static let videoTop: CGFloat = 224.8
+    static let videoLeft: CGFloat = 23.6
+    static let videoRight: CGFloat = 825
+    static let videoHeight: CGFloat = 428.7
+    static let videoRadius: CGFloat = 32
+    static let portraitVideoHeight: CGFloat = 820
+    /// 再生の丸(直径 124.5、真ん中はカードの真ん中より 4 上)・三角(高さ 37)
+    static let playDiameter: CGFloat = 124.5
+    static let playGlyph: CGFloat = 44
+    static let playDY: CGFloat = -4.2
+    /// 長さの札(90×48、右 18.5・下 15 の所、角 14、黒 72%)
+    static let badgeWidth: CGFloat = 90
+    static let badgeHeight: CGFloat = 48
+    static let badgeRadius: CGFloat = 14
+    static let badgeRightInset: CGFloat = 18.5
+    static let badgeBottomInset: CGFloat = 15
+    static let badgeFont: CGFloat = 14.7
+    /// チェックと見出し(枠 700〜764。丸の直径 45、丸と文字の間 29)
+    static let doneGap: CGFloat = 700 - 653.5
+    static let doneSlot: CGFloat = 64
+    static let checkDiameter: CGFloat = 45
+    static let checkGlyph: CGFloat = 22
+    static let checkGap: CGFloat = 27
+    static let doneFont: CGFloat = 18
+    static let doneDX: CGFloat = -4
+    static let checkOrange = Color(red: 1, green: 0x7E / 255, blue: 0x10 / 255)
+    /// 下の文(枠 764〜807)
+    static let subSlot: CGFloat = 43
+    static let subFont: CGFloat = 13.3
+    /// 写真に保存(31.5〜493)・編集する(519.5〜818.5)、上 848.5・高さ 110
+    static let buttonsGap: CGFloat = 848.5 - 807
+    static let buttonsLeft: CGFloat = 31.5
+    static let buttonsRight: CGFloat = 818.5
+    static let buttonsSpacing: CGFloat = 26.5
+    static let saveWidth: CGFloat = 461.5
+    static let editWidth: CGFloat = 299
+    static let buttonHeight: CGFloat = 110
+    static let buttonFont: CGFloat = 15.6
+    static let pencilFont: CGFloat = 19
+    static let saveContentDX: CGFloat = 0
+    static let saveGlow: CGFloat = 26
+    static let glassTop = Color(red: 0x23 / 255, green: 0x23 / 255, blue: 0x23 / 255)
+    static let glassBottom = Color(red: 0x20 / 255, green: 0x20 / 255, blue: 0x20 / 255)
+    /// 「他の操作もできます」(枠 1020〜1064、左 31)
+    static let sectionGap: CGFloat = 1020 - 958.5
+    static let sectionSlot: CGFloat = 44
+    static let sectionX: CGFloat = 31
+    static let sectionFont: CGFloat = 14.7
+    /// 3 つの行(左 30.5・右 818.5、上 1077.5、高さ 128.5、間 26、角 32)
+    static let rowsGap: CGFloat = 1077.5 - 1064
+    static let rowLeft: CGFloat = 30.5
+    static let rowRight: CGFloat = 818.5
+    static let rowHeight: CGFloat = 128.5
+    static let rowGap: CGFloat = 26
+    static let rowRadius: CGFloat = 32
+    static let rowTop = Color(red: 0x16 / 255, green: 0x16 / 255, blue: 0x19 / 255)
+    static let rowBottom = Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x17 / 255)
+    /// 行の印の四角(左 24.5、90×90、角 26、柿色 11%)と印・名前・補足・矢印
+    static let tileLeft: CGFloat = 24.5
+    static let tileSize: CGFloat = 90
+    static let tileRadius: CGFloat = 26
+    static let tileOrange = Color(red: 1, green: 0x83 / 255, blue: 0x09 / 255)
+    static let tileTextGap: CGFloat = 32
+    static let rowTitleFont: CGFloat = 14.4
+    static let rowSubFont: CGFloat = 12
+    static let rowLineGap: CGFloat = 8
+    static let chevronFont: CGFloat = 19
+    static let chevronRight: CGFloat = 41.5
+    static let filmFont: CGFloat = 22
+    static let cropFont: CGFloat = 23
+    /// ヒントのカード(上 1556.5、高さ 97.5。電球は左 40.5・幅 35、文字は 141 から)
+    static let tipGap: CGFloat = 1556.5 - 1515
+    static let tipHeight: CGFloat = 97.5
+    static let tipTop = Color(red: 0x10 / 255, green: 0x10 / 255, blue: 0x12 / 255)
+    static let tipBottom = Color(red: 0x0F / 255, green: 0x0F / 255, blue: 0x11 / 255)
+    static let bulbLeft: CGFloat = 40.5
+    static let bulbWidth: CGFloat = 35
+    static let bulbFont: CGFloat = 24
+    static let tipTextGap: CGFloat = 35
+    static let tipFont: CGFloat = 13.2
+}
+
+/// 原画の画素 → pt(k = 欄の幅 / 850)と、文字の大きさ(6.9 インチの標準の文字で design pt。z = 欄の幅 / 440)
+struct ResultScale {
+    let k: CGFloat
+    /// 文字の大きさの設定の倍率(標準 = 1)
+    let type: CGFloat
+    var z: CGFloat { k * ResultLayout.mockWidth / 440 }
+    func m(_ px: CGFloat) -> CGFloat { px * k }
+    func font(_ design: CGFloat) -> CGFloat { design * z * type }
+}
+
+/// できあがりの背景: 地の黒 + 原画の板。6.9 インチ(高さが原画とほぼ同じ)では板をそのまま上から、
+/// ほかの高さでは上の部分(0〜1000 の行)を上に、下の部分(フィルムと光)を画面の下に付ける。広い画面では左右を地の黒へ
+struct ResultBackdrop: View {
+    let k: CGFloat
+    let column: CGFloat
+    var lift: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let plate = OwnerPlate.result
+            let s = plate.size
+            let narrow = column < geo.size.width - 1
+            let fade: CGFloat = narrow ? 160 : 0
+            ZStack {
+                OwnerArt.ink
+                if narrow {
+                    PlatePiece(name: plate.name, plateSize: s,
+                               rect: CGRect(x: s.width - 340, y: s.height - 560, width: 340, height: 560),
+                               k: k, fadeTop: 280, fadeLeading: 200)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                }
+                if abs(geo.size.height + lift - s.height * k) <= 8 {
+                    PlatePiece(name: plate.name, plateSize: s, rect: CGRect(origin: .zero, size: s), k: k,
+                               fadeLeading: fade, fadeTrailing: fade)
+                        .frame(width: column)
+                        .offset(y: -lift)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    PlatePiece(name: plate.name, plateSize: s, rect: CGRect(x: 0, y: 0, width: s.width, height: plate.split),
+                               k: k, fadeBottom: 120, fadeLeading: fade, fadeTrailing: fade)
+                        .frame(width: column)
+                        .offset(y: -lift)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                    PlatePiece(name: plate.name, plateSize: s,
+                               rect: CGRect(x: 0, y: plate.split, width: s.width, height: s.height - plate.split),
+                               k: k, fadeTop: 120, fadeLeading: fade, fadeTrailing: fade)
+                        .frame(width: column)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// 「他の操作もできます」の行: 暗いガラスの面、左に柿色の印の四角、名前と補足、右に矢印
+struct ResultRow<Icon: View>: View {
+    let sc: ResultScale
+    let title: String
+    let subtitle: String
+    /// 印(引数は四角の一辺の pt)
+    @ViewBuilder let icon: (CGFloat) -> Icon
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let tile = sc.m(ResultLayout.tileSize)
+        HStack(spacing: 0) {
+            if !typeSize.isAccessibilitySize {
+                icon(tile)
+                    .foregroundStyle(ResultLayout.tileOrange)
+                    .frame(width: tile, height: tile)
+                    .background(RoundedRectangle(cornerRadius: sc.m(ResultLayout.tileRadius), style: .continuous)
+                        .fill(ResultLayout.tileOrange.opacity(0.11)))
+                    .padding(.leading, sc.m(ResultLayout.tileLeft))
+                    .padding(.trailing, sc.m(ResultLayout.tileTextGap))
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: sc.m(ResultLayout.rowLineGap)) {
+                Text(title)
+                    .font(.system(size: sc.font(ResultLayout.rowTitleFont), weight: .bold))
+                    .foregroundStyle(OwnerArt.text)
+                Text(subtitle)
+                    .font(.system(size: sc.font(ResultLayout.rowSubFont)))
+                    .foregroundStyle(Color.white.opacity(0.785))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+            .padding(.leading, typeSize.isAccessibilitySize ? 20 : 0)
+            .padding(.vertical, sc.m(12))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right")
+                .font(.system(size: sc.font(ResultLayout.chevronFont), weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.76))
+                .padding(.trailing, sc.m(ResultLayout.chevronRight))
+                .padding(.leading, 8)
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: sc.m(ResultLayout.rowHeight))
+        .background(GlassFill(radius: sc.m(ResultLayout.rowRadius), top: ResultLayout.rowTop, bottom: ResultLayout.rowBottom,
+                              edge: .white.opacity(0.13)))
+        .contentShape(RoundedRectangle(cornerRadius: sc.m(ResultLayout.rowRadius), style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// 「写真に保存」の印: 開いた箱(下の角が丸い U の形)に、上から下向きの矢印
+struct TrayArrowDown: View {
+    let lineWidth: CGFloat
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height, lw = lineWidth
+            var tray = Path()
+            let r = w * 0.2
+            tray.move(to: CGPoint(x: lw / 2, y: h * 0.42))
+            tray.addLine(to: CGPoint(x: lw / 2, y: h - lw / 2 - r))
+            tray.addQuadCurve(to: CGPoint(x: lw / 2 + r, y: h - lw / 2), control: CGPoint(x: lw / 2, y: h - lw / 2))
+            tray.addLine(to: CGPoint(x: w - lw / 2 - r, y: h - lw / 2))
+            tray.addQuadCurve(to: CGPoint(x: w - lw / 2, y: h - lw / 2 - r), control: CGPoint(x: w - lw / 2, y: h - lw / 2))
+            tray.addLine(to: CGPoint(x: w - lw / 2, y: h * 0.42))
+            var arrow = Path()
+            arrow.move(to: CGPoint(x: w / 2, y: lw / 2))
+            arrow.addLine(to: CGPoint(x: w / 2, y: h * 0.66))
+            arrow.move(to: CGPoint(x: w / 2 - w * 0.24, y: h * 0.44))
+            arrow.addLine(to: CGPoint(x: w / 2, y: h * 0.67))
+            arrow.addLine(to: CGPoint(x: w / 2 + w * 0.24, y: h * 0.44))
+            let style = StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round)
+            ctx.stroke(tray, with: .foreground, style: style)
+            ctx.stroke(arrow, with: .foreground, style: style)
+        }
+    }
+}
+
+/// 「シェアする」の印: 3 つの輪(左・右上・右下)を 2 本の線でつなぐ
+struct ShareNodes: View {
+    let lineWidth: CGFloat
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height, lw = lineWidth
+            let r = w * 0.17
+            let a = CGPoint(x: r + lw / 2, y: h / 2)
+            let b = CGPoint(x: w - r - lw / 2, y: r + lw / 2)
+            let c = CGPoint(x: w - r - lw / 2, y: h - r - lw / 2)
+            let style = StrokeStyle(lineWidth: lw, lineCap: .round)
+            for p in [a, b, c] {
+                ctx.stroke(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .foreground, style: style)
+            }
+            func edge(_ p: CGPoint, _ q: CGPoint) -> Path {
+                let dx = q.x - p.x, dy = q.y - p.y, d = max(1, hypot(dx, dy))
+                var path = Path()
+                path.move(to: CGPoint(x: p.x + dx / d * r, y: p.y + dy / d * r))
+                path.addLine(to: CGPoint(x: q.x - dx / d * r, y: q.y - dy / d * r))
+                return path
+            }
+            ctx.stroke(edge(a, b), with: .foreground, style: style)
+            ctx.stroke(edge(a, c), with: .foreground, style: style)
+        }
+    }
+}
+
+/// 動画の面(AVPlayerLayer。カードいっぱいに、はみ出す所は切る)。再生の操作の部品は出さない(真ん中の再生の丸で操作する)
+struct PlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class LayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> LayerView {
+        let v = LayerView()
+        v.playerLayer.videoGravity = .resizeAspectFill
+        v.playerLayer.player = player
+        v.backgroundColor = .black
+        v.isUserInteractionEnabled = false
+        return v
+    }
+
+    func updateUIView(_ uiView: LayerView, context: Context) {
+        if uiView.playerLayer.player !== player { uiView.playerLayer.player = player }
+    }
+}
+
+/// 「編集する」「動画を編集する」: 編集の道具を選ぶ(場面を外す = カット・字幕を直す = 文字・音楽)。選ぶと閉じて、その道具のシートを開く
+struct EditToolsSheet: View {
+    let result: EditResult
+    let onPick: (ResultSheet) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(ResultScreen.metaRest(duration: result.duration, style: result.style))
+                        .font(.footnote)
+                        .foregroundStyle(OwnerArt.textSoft)
+                    tool("scenesButton", icon: "film.stack", title: "AIが選んだ場面",
+                         detail: result.context != nil ? "\(result.plan.segments.count)場面・いらない場面を外せます（カット）"
+                                                       : "\(result.plan.segments.count)場面・選んだ理由を見られます",
+                         next: .scenes)
+                    if result.canEditSubtitles, let edits = result.subtitleEdits {
+                        tool("editSubtitles", icon: "captions.bubble", title: "字幕を直す",
+                             detail: "\(edits.items.count)件・字幕の文字を直す・消す", next: .subtitles)
+                    }
+                    if result.context != nil {
+                        tool("musicButton", icon: "music.note", title: "音楽",
+                             detail: result.musicOn ? "おまかせ" : "なし（元の音だけ）", next: .music)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .navigationTitle("編集する")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .ownerSheet()
+    }
+
+    private func tool(_ id: String, icon: String, title: String, detail: String, next: ResultSheet) -> some View {
+        Button {
+            onPick(next)
+            dismiss()
+        } label: {
+            HStack(spacing: 14) {
+                OwnerIconBadge(systemName: icon, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(OwnerArt.text)
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(OwnerArt.textSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(OwnerArt.textDim)
+            }
+            .padding(16)
+            .frame(minHeight: 64)
+            .background(GlassFill(radius: OwnerArt.cardRadius))
+            .contentShape(RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous))
+        }
+        .buttonStyle(PressDimStyle(pressed: 0.8))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+        .accessibilityValue(detail)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// 「AIに再編集を依頼」: 別のスタイルを選んで、同じ動画から AI に場面を選び直してもらう(解析はやり直さない)。
+/// 今のスタイルは選べない。もう作ってあるスタイルは、作り直さずにそれを出す
+struct RestyleSheet: View {
+    let current: String
+    /// もう作ってあるスタイル(今のも含む)
+    let made: Set<String>
+    let onPick: (EditStyle) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("同じ動画から、AIが別のスタイルで場面を選び直して作ります。今の動画もそのまま残ります。")
+                        .font(.footnote)
+                        .foregroundStyle(OwnerArt.textSoft)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(EditStyle.all, id: \.id) { s in option(s) }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .navigationTitle("別のスタイルで作り直す")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("別のスタイルで作り直す")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .ownerSheet()
+    }
+
+    /// 識別子: SNS は前からの「makeSNS」、ほかは「remake-<スタイル>」
+    nonisolated static func identifier(_ id: String) -> String {
+        id == EditStyle.sns.id ? "makeSNS" : "remake-\(id)"
+    }
+
+    private func option(_ s: EditStyle) -> some View {
+        let isCurrent = s.id == current
+        let exists = made.contains(s.id) && !isCurrent
+        let state = isCurrent ? "今の動画" : (exists ? "作ってあります" : nil)
+        return Button {
+            onPick(s)
+            dismiss()
+        } label: {
+            HStack(spacing: 14) {
+                OwnerIconBadge(systemName: s.id == EditStyle.sns.id ? "rectangle.portrait" : "rectangle", size: 40)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(s.cardName)
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(OwnerArt.text)
+                    Text(PrepareView.cardLines(s.id).replacingOccurrences(of: "\n", with: ""))
+                        .font(.subheadline)
+                        .foregroundStyle(OwnerArt.textSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let state {
+                        Text(state)
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(OwnerArt.orange)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                OwnerSelectMark(selected: isCurrent)
+            }
+            .padding(16)
+            .background(OwnerSelectableFill(selected: isCurrent))
+            .contentShape(RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous))
+        }
+        .buttonStyle(PressDimStyle(pressed: 0.85))
+        .disabled(isCurrent)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(s.id == EditStyle.sns.id ? ResultScreen.makeSNSTitle : "\(s.cardName)も作る")
+        .accessibilityValue(state ?? (s.id == EditStyle.sns.id ? ResultScreen.makeSNSValue : "横の動画を追加"))
+        .accessibilityAddTraits(isCurrent ? [.isSelected] : [])
+        .accessibilityIdentifier(Self.identifier(s.id))
     }
 }
 

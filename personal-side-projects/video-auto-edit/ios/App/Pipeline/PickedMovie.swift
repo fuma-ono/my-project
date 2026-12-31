@@ -49,6 +49,12 @@ struct PickedMovie: Transferable {
 protocol PhotoLibrarySaving: Sendable {
     func authorize() async throws -> PHAuthorizationStatus
     func add(videoAt url: URL) async throws
+    /// 写真(JPEG など)を足す(できあがりの今のコマ)
+    func add(imageData: Data) async throws
+}
+
+extension PhotoLibrarySaving {
+    func add(imageData: Data) async throws { try await PhotoSaver.add(imageData: imageData) }
 }
 
 /// 本物の写真ライブラリ
@@ -74,6 +80,17 @@ enum PhotoSaver {
         do {
             try await PHPhotoLibrary.shared().performChanges {
                 _ = PHAssetCreationRequest.creationRequestForAssetFromVideo(atFileURL: url)
+            }
+        } catch {
+            throw VAEError.saveFailed(error.localizedDescription)
+        }
+    }
+
+    /// 写真(JPEG)を写真に足す
+    static func add(imageData data: Data) async throws {
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
             }
         } catch {
             throw VAEError.saveFailed(error.localizedDescription)
