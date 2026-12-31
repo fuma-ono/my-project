@@ -323,6 +323,8 @@ struct EditVideoView: View {
                     Spacer(minLength: 0)
                 }
             }
+            // タブのます全体を押す所に(選んでいないタブも。文字の幅だけだと 21pt ほどだった)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressDimStyle(pressed: 0.8))
