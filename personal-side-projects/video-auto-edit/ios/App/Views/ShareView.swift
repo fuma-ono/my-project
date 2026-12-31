@@ -220,7 +220,7 @@ enum ShareLayout {
     static let split: CGFloat = 800
     static let headerBottom: CGFloat = 128
     static let headerCenterY: CGFloat = 98
-    static let backX: CGFloat = 46
+    static let backX: CGFloat = 48
     static let titleX: CGFloat = 322.5
     static let homeX: CGFloat = 593.5
     static let titleFont: CGFloat = 16
@@ -248,8 +248,11 @@ enum ShareLayout {
     static let checkDiameter: CGFloat = 38
     static let checkGlyph: CGFloat = 18.6
     static let checkGap: CGFloat = 20
-    static let doneFont: CGFloat = 17
+    /// 見出しは太字(heavy ではない。CI の画像と重ねて 1 回目から 1.15 倍に)
+    static let doneFont: CGFloat = 19.6
     static let doneDX: CGFloat = 0
+    /// 原画のチェックの丸の柿色(ほかの画面より落ち着いた色)
+    static let checkOrange = Color(red: 0xEB / 255, green: 0x86 / 255, blue: 0x36 / 255)
     /// 下の文(枠 500〜530)
     static let subSlot: CGFloat = 30
     static let subFont: CGFloat = 13.3
@@ -265,11 +268,14 @@ enum ShareLayout {
     static let saveIconGap: CGFloat = 31
     static let saveGlow: CGFloat = 20
     static let saveGlowOpacity: Double = 0.18
+    /// 原画の「写真に保存」の面(ほかの画面の主ボタンより落ち着いた柿色。上 #EE8636 → 下 #E6642A)
+    static let saveTop = Color(red: 0xEE / 255, green: 0x86 / 255, blue: 0x36 / 255)
+    static let saveBottom = Color(red: 0xE6 / 255, green: 0x64 / 255, blue: 0x2A / 255)
     /// 「他の方法でシェア」(枠 658〜694、左 28)
     static let sectionGap: CGFloat = 658 - 630.5
     static let sectionSlot: CGFloat = 36
     static let sectionX: CGFloat = 28
-    static let sectionFont: CGFloat = 14.9
+    static let sectionFont: CGFloat = 15.45
     /// 4 つの行(左 27.5・右 617.5、上 700、高さ 82.5、間 11、角 24)
     static let rowsGap: CGFloat = 700 - 694
     static let rowLeft: CGFloat = 27.5
@@ -282,20 +288,24 @@ enum ShareLayout {
     /// 印の真ん中(行の左から)・名前の左(行ごと。原画どおり Instagram・TikTok は 146、YouTube・その他は 150)
     static let logoCenterX: CGFloat = 84 - 27.5
     static let textX: [CGFloat] = [146 - 27.5, 146 - 27.5, 150 - 27.5, 150 - 27.5]
-    static let rowTitleFont: CGFloat = 14.2
+    /// 名前の大きさ(行ごと。英字の名前の行は iOS の英字が原画より広いので小さめ)
+    static let rowTitleFonts: [CGFloat] = [13.55, 13.55, 13.65, 14.55]
     static let rowSubFont: CGFloat = 11.6
-    static let rowLineGap: CGFloat = 8
-    static let rowTextDY: CGFloat = 0
+    static let rowLineGap: CGFloat = 6.5
+    /// 行ごとの縦のずれ(原画の画素、下へ。原画は行ごとに印・文字・矢印の高さが少し違う)
+    static let rowTextDY: [CGFloat] = [4.4, 4.4, 2.1, 1.2]
+    static let rowLogoDY: [CGFloat] = [3.9, 1.7, 1.2, -2.0]
+    static let rowChevronDY: [CGFloat] = [2.2, 1.5, 0, -0.5]
     static let chevronFont: CGFloat = 15.3
     /// 矢印の真ん中(行の右から)
     static let chevronRight: CGFloat = 617.5 - 578.5
-    static let shareGlyphFont: CGFloat = 20
+    static let shareGlyphFont: CGFloat = 22
     /// ホームに戻る(81〜562、上 1095.5・高さ 61.5)
     static let homeGap: CGFloat = 1095.5 - 1063
     static let homeLeft: CGFloat = 81
     static let homeRight: CGFloat = 562
     static let homeHeight: CGFloat = 61.5
-    static let homeFont: CGFloat = 14.1
+    static let homeFont: CGFloat = 14.7
 }
 
 /// シェアする(オーナーの原画 EditB-owner-mock.jpeg、2026-12-31「これも再現して」): ‹・「シェアする」・ホームの印、動画のカード、
@@ -478,10 +488,10 @@ struct ShareScreen: View {
                 .font(.system(size: sc.m(L.checkGlyph) * cz, weight: .heavy))
                 .foregroundStyle(.white)
                 .frame(width: sc.m(L.checkDiameter) * cz, height: sc.m(L.checkDiameter) * cz)
-                .background(Circle().fill(ResultLayout.checkOrange))
+                .background(Circle().fill(L.checkOrange).shadow(color: L.checkOrange.opacity(0.45), radius: sc.m(6)))
                 .accessibilityHidden(true)
             Text("動画の準備ができました！")
-                .font(.system(size: sc.font(L.doneFont), weight: .heavy))
+                .font(.system(size: sc.font(L.doneFont), weight: .bold))
                 .foregroundStyle(OwnerArt.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -545,8 +555,7 @@ struct ShareScreen: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, sc.m(20))
             }
-            .buttonStyle(OwnerPrimaryButtonStyle(height: sc.m(L.saveHeight), glow: sc.m(L.saveGlow), busy: saving,
-                                                 glowOpacity: L.saveGlowOpacity))
+            .buttonStyle(ShareSaveButtonStyle(height: sc.m(L.saveHeight), glow: sc.m(L.saveGlow)))
             .disabled(saving || model.isBusy || working != nil)
             .accessibilityLabel(saving ? "保存しています" : "写真に保存")
             .accessibilityIdentifier("shareSaveButton")
@@ -559,7 +568,7 @@ struct ShareScreen: View {
         Button {
             Task { await shareTo(t) }
         } label: {
-            ShareRow(sc: sc, textX: L.textX[index], title: "\(t.name)にシェア", subtitle: t.detail, busy: working == t) {
+            ShareRow(sc: sc, index: index, title: "\(t.name)にシェア", subtitle: t.detail, busy: working == t) {
                 Image(t.logo)
                     .resizable()
                     .interpolation(.high)
@@ -586,7 +595,7 @@ struct ShareScreen: View {
         let title = "Clipwrap・" + [r.day.map(Format.day), r.style.cardName].compactMap { $0 }.joined(separator: "・")
         let preview = r.thumbnail.map { Image(uiImage: $0) } ?? Image(systemName: "film")
         return ShareLink(item: r.outputURL, preview: SharePreview(title, image: preview)) {
-            ShareRow(sc: sc, textX: L.textX[3], title: "その他のアプリで共有", subtitle: "他のアプリに送信できます", busy: false) {
+            ShareRow(sc: sc, index: 3, title: "その他のアプリで共有", subtitle: "他のアプリに送信できます", busy: false) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: sc.font(L.shareGlyphFont), weight: .regular))
                     .foregroundStyle(OwnerArt.text)
@@ -649,7 +658,8 @@ struct ShareScreen: View {
 /// シェアするの行: 暗い面、左に印、名前と補足、右に矢印
 struct ShareRow<Icon: View>: View {
     let sc: MockScale
-    let textX: CGFloat
+    /// 何番目の行か(原画の行ごとの文字の位置・大きさ)
+    let index: Int
     let title: String
     let subtitle: String
     let busy: Bool
@@ -665,13 +675,14 @@ struct ShareRow<Icon: View>: View {
                 ZStack {
                     if busy { ProgressView().tint(.white) } else { icon() }
                 }
+                .offset(y: sc.m(L.rowLogoDY[index]))
                 .frame(width: sc.m(L.logoCenterX) * 2, alignment: .center)
-                .frame(width: sc.m(textX), alignment: .leading)
+                .frame(width: sc.m(L.textX[index]), alignment: .leading)
                 .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: sc.m(L.rowLineGap)) {
                 Text(ResultRow<EmptyView>.tightLatin(title, kern: -sc.font(3.0)))
-                    .font(.system(size: sc.font(L.rowTitleFont), weight: .bold))
+                    .font(.system(size: sc.font(L.rowTitleFonts[index]), weight: .bold))
                     .foregroundStyle(OwnerArt.text)
                 Text(subtitle)
                     .font(.system(size: sc.font(L.rowSubFont)))
@@ -681,20 +692,62 @@ struct ShareRow<Icon: View>: View {
             .multilineTextAlignment(.leading)
             .padding(.leading, ax ? 20 : 0)
             .padding(.vertical, sc.m(10))
-            .offset(y: ax ? 0 : sc.m(L.rowTextDY))
+            .offset(y: ax ? 0 : sc.m(L.rowTextDY[index]))
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(.system(size: sc.font(L.chevronFont), weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.85))
                 .frame(width: sc.m(30))
+                .offset(y: ax ? 0 : sc.m(L.rowChevronDY[index]))
                 .padding(.trailing, sc.m(L.chevronRight - 15))
                 .padding(.leading, 8)
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: max(44, sc.m(L.rowHeight)))
         .background(ResultCardFill(radius: sc.m(L.rowRadius), top: L.rowTop, bottom: L.rowBottom,
-                                   edge: .white.opacity(0.08), lineWidth: sc.m(2)))
+                                   edge: .white.opacity(0.065), lineWidth: sc.m(2.5)))
         .contentShape(RoundedRectangle(cornerRadius: sc.m(L.rowRadius), style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// シェアするの「写真に保存」: 原画の落ち着いた柿色のカプセル(上が明るい縦のグラデーション)と弱い光。
+/// 「コントラストを上げる」では、ほかの主ボタンと同じ濃い柿色(白い文字が 4.5:1 以上)
+struct ShareSaveButtonStyle: ButtonStyle {
+    let height: CGFloat
+    let glow: CGFloat
+    func makeBody(configuration: Configuration) -> some View {
+        ShareSaveButton(configuration: configuration, height: height, glow: glow)
+    }
+}
+
+private struct ShareSaveButton: View {
+    let configuration: ButtonStyleConfiguration
+    let height: CGFloat
+    let glow: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = Capsule(style: .continuous)
+        let high = contrast == .increased
+        configuration.label
+            .foregroundStyle(Color.white)
+            .frame(maxWidth: .infinity, minHeight: height)
+            .background {
+                ZStack {
+                    shape.fill(LinearGradient(colors: high ? [OwnerArt.buttonTopHigh, OwnerArt.buttonBottomHigh]
+                                                           : [ShareLayout.saveTop, ShareLayout.saveBottom],
+                                              startPoint: .top, endPoint: .bottom))
+                    shape.fill(LinearGradient(colors: [.white.opacity(0.06), .clear, .black.opacity(0.03)],
+                                              startPoint: .topLeading, endPoint: .bottomTrailing))
+                    shape.strokeBorder(.white.opacity(0.10), lineWidth: 1)
+                }
+                .shadow(color: OwnerArt.buttonGlow.opacity(ShareLayout.saveGlowOpacity), radius: glow * 0.9, y: glow * 0.15)
+            }
+            .contentShape(shape)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: configuration.isPressed)
     }
 }

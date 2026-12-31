@@ -9,9 +9,9 @@ enum ReeditLayout {
     static let split: CGFloat = 1000
     static let headerBottom: CGFloat = 200
     static let headerCenterY: CGFloat = 150
-    static let backX: CGFloat = 61.5
+    static let backX: CGFloat = 64.4
     static let titleX: CGFloat = 425.5
-    static let titleFont: CGFloat = 18.7
+    static let titleFont: CGFloat = 18.0
     static let backFont: CGFloat = 20.8
     /// 動画のカード(左 21.5・右 829.5・上 209.5・高さ 426.5、角 26)。再生の丸は直径 124、真ん中より 6 下
     static let videoTop: CGFloat = 209.5
@@ -27,16 +27,16 @@ enum ReeditLayout {
     static let infoLeft: CGFloat = 29.5
     static let infoRight: CGFloat = 819.5
     static let infoHeight: CGFloat = 98
-    static let infoRadius: CGFloat = 22
+    static let infoRadius: CGFloat = 26
     static let infoTop = Color(red: 22 / 255, green: 21 / 255, blue: 25 / 255)
     static let infoBottom = Color(red: 20 / 255, green: 19 / 255, blue: 24 / 255)
     /// 印の四角(原画から切り出し 78×76、カードの左から 26.5)・文字の左(133.5)
     static let tileLeft: CGFloat = 26.5
     static let tileSize = CGSize(width: 78, height: 76)
     static let infoTextLeft: CGFloat = 133.5
-    static let infoTitleFont: CGFloat = 14.5
-    static let infoSubFont: CGFloat = 11.85
-    static let infoTextGap: CGFloat = 9
+    static let infoTitleFont: CGFloat = 15.0
+    static let infoSubFont: CGFloat = 12.05
+    static let infoTextGap: CGFloat = 8
     /// 長さの札(81×46、カードの右から 22.5、角 14)
     static let badgeWidth: CGFloat = 81
     static let badgeHeight: CGFloat = 46
@@ -50,12 +50,12 @@ enum ReeditLayout {
     static let barLeft: CGFloat = 31
     static let barSize = CGSize(width: 11, height: 34)
     static let sectionTextLeft: CGFloat = 66
-    static let section1Font: CGFloat = 16.1
-    static let section2Font: CGFloat = 15.2
+    static let section1Font: CGFloat = 16.6
+    static let section2Font: CGFloat = 15.9
     /// スタイルのカード(上 855.5・高さ 277.5、角 22。左右は原画のカードごと)
     static let cardsGap: CGFloat = 855.5 - 840
     static let cardHeight: CGFloat = 277.5
-    static let cardRadius: CGFloat = 22
+    static let cardRadius: CGFloat = 26
     static let cardX: [(CGFloat, CGFloat)] = [(33, 288), (304.5, 545.5), (563.5, 817)]
     /// 写真(カードの左上から。高さ 132、角 14)
     static let photoX: [(CGFloat, CGFloat)] = [(11.5, 230.5), (11, 219), (10.5, 232)]
@@ -65,9 +65,9 @@ enum ReeditLayout {
     /// 名前の枠(カードの上から 155〜203、真ん中 179)・説明の 2 行(真ん中 216・243)
     static let cardTitleTop: CGFloat = 155
     static let cardTitleSlot: CGFloat = 48
-    static let cardTitleFont: CGFloat = 14.3
-    static let cardLineFont: CGFloat = 11.8
-    static let cardLine1Y: CGFloat = 216
+    static let cardTitleFont: CGFloat = 13.9
+    static let cardLineFont: CGFloat = 11.45
+    static let cardLine1Y: CGFloat = 215.5
     static let cardLinePitch: CGFloat = 27
     /// 選んだ印(直径 55、カードの右から 25・上から 22.5 が真ん中)
     static let checkDiameter: CGFloat = 55
@@ -81,24 +81,28 @@ enum ReeditLayout {
     static let boxLeft: CGFloat = 31.5
     static let boxRight: CGFloat = 819.5
     static let boxHeight: CGFloat = 181
-    static let boxRadius: CGFloat = 24
+    static let boxRadius: CGFloat = 26
     static let boxFill = Color(red: 23 / 255, green: 23 / 255, blue: 28 / 255)
     static let boxTextLeft: CGFloat = 35.5
-    static let boxLine1Y: CGFloat = 51
-    static let boxLinePitch: CGFloat = 36.5
-    static let boxFont: CGFloat = 14.4
+    static let boxLine1Y: CGFloat = 53.2
+    static let boxLinePitch: CGFloat = 37.2
+    static let boxFont: CGFloat = 14.55
     /// 「0 / 200」(右の端 814、枠 1430〜1473)
     static let counterGap: CGFloat = 1430 - 1425.5
     static let counterSlot: CGFloat = 43
-    static let counterRight: CGFloat = 851 - 814
+    static let counterRight: CGFloat = 851 - 816.3
     static let counterFont: CGFloat = 14
     /// 再編集を依頼する(31〜820、上 1528.5・高さ 107.5)
     static let buttonGap: CGFloat = 1528.5 - 1473
     static let buttonLeft: CGFloat = 31
     static let buttonRight: CGFloat = 820
     static let buttonHeight: CGFloat = 107.5
-    static let buttonFont: CGFloat = 18.7
+    static let buttonFont: CGFloat = 18.25
     static let sparkleFont: CGFloat = 19
+    /// 印(左右を反転した sparkles = 原画の、左下に大きな星・右上に小さな星)の横のずれ
+    static let sparkleDX: CGFloat = 4.5
+    /// 下の説明の横のずれ(原画は真ん中より少し左)
+    static let infoLineDX: CGFloat = -6.2
     static let sparkleGap: CGFloat = 26
     static let buttonGlow: CGFloat = 22
     static let buttonGlowOpacity: Double = 0.2
@@ -252,6 +256,7 @@ struct ReeditScreen: View {
                 .foregroundStyle(Color.white.opacity(0.71))
                 .frame(maxWidth: .infinity, minHeight: sc.m(L.counterSlot), alignment: .trailing)
                 .padding(.trailing, sc.m(L.counterRight))
+                .offset(y: -sc.m(1.3))
                 .padding(.top, sc.m(L.counterGap))
                 .accessibilityLabel("\(text.count)文字、\(ReeditRequest.maxLength)文字まで")
                 .accessibilityIdentifier("reeditCounter")
@@ -271,6 +276,7 @@ struct ReeditScreen: View {
             .foregroundStyle(Color.white.opacity(0.8))
             .multilineTextAlignment(.center)
             .padding(.horizontal, sc.m(30))
+            .offset(x: ax ? 0 : sc.m(L.infoLineDX))
             .frame(maxWidth: .infinity, minHeight: sc.m(L.infoLineSlot))
             .padding(.top, sc.m(L.infoLineGap))
             .accessibilityElement(children: .combine)
@@ -313,6 +319,7 @@ struct ReeditScreen: View {
                 .foregroundStyle(OwnerArt.text)
                 .lineLimit(1)
                 .fixedSize()
+                .offset(y: sc.m(1.9))
                 .frame(minWidth: sc.m(L.badgeWidth), minHeight: sc.m(L.badgeHeight))
                 .background(RoundedRectangle(cornerRadius: sc.m(L.badgeRadius), style: .continuous).fill(Color.black.opacity(0.5)))
                 .padding(.trailing, sc.m(L.badgeRight))
@@ -320,7 +327,7 @@ struct ReeditScreen: View {
         }
         .frame(maxWidth: .infinity, minHeight: sc.m(L.infoHeight))
         .background(ResultCardFill(radius: sc.m(L.infoRadius), top: L.infoTop, bottom: L.infoBottom,
-                                   edge: .white.opacity(0.10), lineWidth: sc.m(2.5)))
+                                   edge: .white.opacity(0.075), lineWidth: sc.m(3.5)))
         .clipShape(shape)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("選択中の動画、\(sub)、\(Format.seconds(r.duration))")
@@ -405,7 +412,7 @@ struct ReeditScreen: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, sc.m(8))
-                    .padding(.top, max(0, sc.m(L.cardLine1Y - L.cardLinePitch / 2 - L.cardTitleTop - L.cardTitleSlot)))
+                    .padding(.top, sc.m(L.cardLine1Y - L.cardLinePitch / 2 - L.cardTitleTop - L.cardTitleSlot))
                 Spacer(minLength: sc.m(14))
             }
             .frame(maxWidth: .infinity, minHeight: sc.m(L.cardHeight), alignment: .top)
@@ -415,9 +422,9 @@ struct ReeditScreen: View {
                     if isSelected {
                         shape.strokeBorder(LinearGradient(colors: [Color(red: 1, green: 0.50, blue: 0.13), Color(red: 0.95, green: 0.42, blue: 0.08)],
                                                           startPoint: .top, endPoint: .bottom), lineWidth: sc.m(6))
-                            .shadow(color: OwnerArt.buttonGlow.opacity(0.75), radius: sc.m(14))
+                            .shadow(color: OwnerArt.buttonGlow.opacity(0.3), radius: sc.m(10))
                     } else {
-                        shape.strokeBorder(Color.white.opacity(0.20), lineWidth: sc.m(2))
+                        shape.strokeBorder(Color.white.opacity(0.13), lineWidth: sc.m(3.5))
                     }
                 }
             }
@@ -489,7 +496,7 @@ struct ReeditScreen: View {
         }
         .frame(maxWidth: .infinity, minHeight: sc.m(L.boxHeight), alignment: .topLeading)
         .background(shape.fill(L.boxFill))
-        .overlay(shape.strokeBorder(Color.white.opacity(focused ? 0.38 : 0.20), lineWidth: sc.m(2.5)))
+        .overlay(shape.strokeBorder(Color.white.opacity(focused ? 0.34 : 0.15), lineWidth: sc.m(3)))
         .contentShape(shape)
         .onTapGesture { focused = true }
     }
@@ -544,6 +551,7 @@ struct ReeditScreen: View {
             .ownerCard(padding: 14, radius: 16)
             .padding(.horizontal, sc.m(L.boxLeft))
             .padding(.top, sc.m(8))
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("reeditSummary")
         }
     }
@@ -559,6 +567,8 @@ struct ReeditScreen: View {
             HStack(spacing: sc.m(L.sparkleGap)) {
                 Image(systemName: "sparkles")
                     .font(.system(size: sc.font(L.sparkleFont), weight: .semibold))
+                    .scaleEffect(x: -1, y: 1)
+                    .offset(x: sc.m(L.sparkleDX))
                     .accessibilityHidden(true)
                 Text("再編集を依頼する")
                     .font(.system(size: sc.font(L.buttonFont), weight: .heavy))
