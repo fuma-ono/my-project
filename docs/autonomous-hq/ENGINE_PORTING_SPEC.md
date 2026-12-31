@@ -139,6 +139,17 @@ score = q + interest
 BGM: bright 118 BPM、calm 92、emotional 84(`music.MOODS`)。拍 = 60 / BPM。
 テスト: `test_edit_style_changes_length_tempo_and_joins`、`test_music_beat_grid`
 
+### 6.1 アプリだけのスタイル「エネルギッシュ」(`energetic`、2026-12-31、iOS)
+
+オーナーの「AIに再編集を依頼」の原画の 3 つ目のカード(「より鮮やかで印象的に」)のために、**iOS だけ**に足した(Python の `styles.py` には無い。
+エンジンの CLI・評価には出ない)。作る前の確認のスタイル(`EditStyle.all` = vlog・sns・cinema)には入れず、できあがりから作り直すときだけ選べる。
+**Q-38 の突き合わせ(§12)の対象外**(フィクスチャは 3 つのスタイルだけ。パリティのテストは変えていない)。Python に移すときは、この表の値をそのまま使う:
+目標の長さ (8, 0.25, 15, 45)・`sec_per_cut` 2.5・`max_cut` 3.5・`cand_max` 5.0・`fill_min` 0.0・`weak_sec` 2.0・顔 +0.1・BGM bright・
+ディゾルブなし・向きは多い向き・余白はぼかす・タイトルは Vlog と同じ。色の仕上げ(書き出しの彩度・コントラスト)は 1.20・1.08(ほかのスタイルは前からの 1.08・1.03。
+Python の `render.py` の `eq=saturation=1.08:contrast=1.03` に当たる)。
+同じ日に、再編集の依頼の文(「明るく」「短く」など)を端末の中の決まりで読み替える `ReeditRequest`(iOS `VAECore/ReeditRequest.swift`)も足した。
+これもアプリだけで、エンジンの判断(§1〜§10)は変えていない(依頼が無いときは `planWithMusic` と同じ計画になることをテストで確かめた)。
+
 ## 7. 映像の書き出し(`vae/highlight/render.py`)
 
 - 出力: 30 fps、短辺 1080。向きは §6
