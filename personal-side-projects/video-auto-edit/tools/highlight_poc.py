@@ -1,7 +1,7 @@
 """ハイライト PoC: 複数の動画から、AI が最高の1本を自動で作る(品質検証用)
 
   python tools/highlight_poc.py <動画フォルダ または 動画ファイル...> -o <出力フォルダ> [--target 秒] [--mood bright|calm|emotional]
-                                [--no-transcribe] [--model small]
+                                [--no-transcribe] [--model small|medium|reazon]
 
 出力フォルダ:
   highlight.mp4      完成動画
@@ -89,8 +89,8 @@ def main(argv=None):
         from vae import vad
         tr = None
         if not a.no_transcribe:
-            from vae.transcribe import WhisperTranscriber
-            tr = WhisperTranscriber(a.model, deterministic=True)
+            from vae.transcribe import make_transcriber
+            tr = make_transcriber(a.model, deterministic=True)       # reazon も選べる(R-05)
         analyzer = an.Analyzer(transcriber=tr, vad_fn=lambda x: vad.speech_vad(x, 0.5, 0.4))
         t["model_load"] = time.time() - t0
         clips = []

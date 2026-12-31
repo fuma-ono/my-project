@@ -31,8 +31,21 @@
 | UGC-VERT | `VerticalVideo_720P-4730` | Home renovations video blog #9 | Miles Athea | CC BY 4.0 | `f703cf5a92e8e465` |
 | UGC-VERT | `VerticalVideo_720P-6580` | VLOG 2 | MiSSxo STEPH | CC BY 4.0 | `1e91d0d32a4e7b23` |
 | UGC-VERT | `VerticalVideo_720P-7859` | ¡Hola, VideoSelfie! / Vlog, Ophelia Pastrana | Ophelia Pastrana | CC BY 4.0 | `bdfbc8e79646275d` |
+| UGC-DAILY | `VerticalVideo_1080P-1ac1` | Vlog 2 ở Mỹ: Đi chợ Việt Nam " Hong Kong Food Market". - Tân KR | Tan KR | CC BY 4.0 | `df85d6039e360cd5` |
+| UGC-DAILY | `Vlog_1080P-23cb` | Hatcher's Pass! (Alaska Week 1)- Voyager Vlog 4 | Molecular Narwhal | CC BY 4.0 | `aef58f0690549dc7` |
+| UGC-DAILY | `Vlog_1080P-62fc` | Vlog #4: paseo a baños Taira al noreste de Calama | Simon Zlachevsky | CC BY 4.0 | `83d89aea1fa3ba2a` |
+| UGC-DAILY | `Vlog_1080P-3744` | VLOGS - PILIH GO CAR ATAU BLUE BIRD ? ATAU LAINNYA ?? | bobz capulet /  gorilla pro | CC BY 4.0 | `70f373bbb51158c7` |
+| UGC-DAILY | `VerticalVideo_480P-34b9` | Vlog Four- What Is Your Why? | WUNOrillia | CC BY 4.0 | `4382b03a0e967f42` |
+| UGC-DAILY | `Vlog_1080P-7e8c` | Tanzania Safari | PowersToTravel | CC BY 4.0 | `8a713e9f388acdeb` |
 | UGC-SPORT | `Sports_720P-0104` | 10112018    2 gudauri paragliding полет гудаури بالمظلات، جورجيا بالمظلات gudauriparagliding com | Atlantida Paragliding Company | CC BY 4.0 | `536770a9e8c5cc30` |
 | UGC-SPORT | `Sports_720P-4b69` | Sõmerpalu motokross - VID 20150708 184828 | Kuus Arvutiabi | CC BY 4.0 | `569d25df51aab0fe` |
 | UGC-SPORT | `Sports_720P-531c` | 春先ゴルフは◯◯との戦い【太平洋クラブ美野里コース H4-6】 | リンゴルフ | CC BY 4.0 | `f94f4a6f617296ac` |
 | UGC-SPORT | `LiveMusic_720P-289b` | Rammstein 2012 US tour small sample of a must see show | mrtorben | CC BY 4.0 | `f79bb6ebd237f0e8` |
 | UGC-SPORT | `LiveMusic_720P-653e` | Troisième extrait du concert de KICK | Eric ÉGÉ | CC BY 4.0 | `e6b84508cea27035` |
+
+## 追加(2026-12-11): UGC-DAILY
+- Owner から「自分で動画を探してきて」と依頼(実際の日本語の会話入りの動画は、この環境から届く場所に、使用許可がはっきりしたものが見つからなかった。
+  GitHub の検索、Google の公開バケットを確認。Wikimedia・archive.org・Hugging Face などは環境から届かない)。同じデータセットから「外出・買い物・人が話す場面」を足した
+- 下見で外したもの(子どもがはっきり写る、または写る可能性が高い): `Vlog_2160P-255c`、`Vlog_2160P-3019`、`Vlog_360P-1e5b`、`VerticalVideo_360P-0d29`。
+  使わなかったもの: `VerticalVideo_1080P-73b6`(鳥小屋。他と重なる)
+- どれも音声は無い。会話・字幕の評価は、引き続き合成の SYN-1 だけ

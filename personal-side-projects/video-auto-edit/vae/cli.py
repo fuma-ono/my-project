@@ -24,7 +24,7 @@ def main(argv=None):
     r.add_argument("-o", "--output", required=True)
     r.add_argument("--work", help="作業フォルダ(指定しない場合は一時フォルダを使い、終了時に削除する)")
     r.add_argument("--keep-work", action="store_true", help="一時の作業フォルダを残す(文字起こし全文を含むので注意)")
-    r.add_argument("--model", default="medium")
+    r.add_argument("--model", default="medium", help="文字起こし: Whisper のモデル名(medium など)、または reazon(日本語の ReazonSpeech)")
     r.add_argument("--cut-mode", default="vad", choices=["vad", "volume"])
     r.add_argument("--mix", default="duck_vad", choices=["duck_vad", "duck_sc", "legacy"])
     r.add_argument("--no-bgm", action="store_true")
