@@ -116,11 +116,12 @@ final class DesignV4QATests: XCTestCase {
 // 道具のタイル(ToolGrid)はできあがりでは使わなくなったが、部品の大きさの決まりはそのまま確かめる
 
 extension DesignV4QATests {
-    /// iPad の縦: 欄は 560pt、動画のカードは欄の幅の 801.4 / 850(528pt)。道具のタイルの大きさの決まり
+    /// iPad の縦: 欄は中身が画面に入る幅(13 インチで 663pt。前の 560 のままでは下の 3 割が空いた)、
+    /// 動画のカードは欄の幅の 801.4 / 850(625pt)。道具のタイルの大きさの決まり
     func testIPadPortraitResultUsesTheWidth() {
-        let col = OwnerArt.columnWidth(1032)
-        XCTAssertEqual(col, 560, "13 インチの縦の欄")
-        XCTAssertEqual(ResultScreen.videoCardSize(aspect: 16.0 / 9, k: col / 850).width, 528, accuracy: 0.5)
+        let col = ResultScreen.columnWidth(CGSize(width: 1032, height: 1376))
+        XCTAssertEqual(col, 662.6, accuracy: 0.5, "13 インチの縦の欄")
+        XCTAssertEqual(ResultScreen.videoCardSize(aspect: 16.0 / 9, k: col / 850).width, 624.8, accuracy: 0.5)
         XCTAssertEqual(ToolGrid.largeTileHeight(width: 968), 198)       // 13 インチ: タイル 233×198
         XCTAssertEqual(ToolGrid.largeTileHeight(width: 770), 156)       // 11 インチ: タイル 183×156
         XCTAssertEqual(ToolGrid.largeTileHeight(width: 400), 120, "狭いときは 120 より低くしない")

@@ -324,8 +324,10 @@ struct OwnerPrimaryButtonStyle: ButtonStyle {
     var glow: CGFloat = 16
     /// 処理の途中(保存中など)。押せないが、柿色の面のまま(できあがりの「保存しています」)
     var busy = false
+    /// まわりの光の濃さ(できあがりの原画は弱い光)
+    var glowOpacity: Double = 0.55
     func makeBody(configuration: Configuration) -> some View {
-        OwnerPrimaryButton(configuration: configuration, height: height, glow: glow, busy: busy)
+        OwnerPrimaryButton(configuration: configuration, height: height, glow: glow, busy: busy, glowOpacity: glowOpacity)
     }
 }
 
@@ -334,6 +336,7 @@ private struct OwnerPrimaryButton: View {
     let height: CGFloat
     let glow: CGFloat
     let busy: Bool
+    let glowOpacity: Double
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
@@ -357,7 +360,7 @@ private struct OwnerPrimaryButton: View {
                                                   startPoint: .topLeading, endPoint: .bottomTrailing))
                         shape.strokeBorder(.white.opacity(0.16), lineWidth: 1)
                     }
-                    .shadow(color: OwnerArt.buttonGlow.opacity(0.55), radius: glow * 0.9, y: glow * 0.15)
+                    .shadow(color: OwnerArt.buttonGlow.opacity(glowOpacity), radius: glow * 0.9, y: glow * 0.15)
                 } else {
                     shape.fill(Color.white.opacity(0.12))
                 }

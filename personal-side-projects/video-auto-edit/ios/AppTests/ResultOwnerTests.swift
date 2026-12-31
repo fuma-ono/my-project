@@ -46,7 +46,9 @@ final class ResultOwnerTests: XCTestCase {
         let port = ResultScreen.videoCardSize(aspect: 9.0 / 16, k: k)
         XCTAssertEqual(port.height, 820 * k, accuracy: 0.01)
         XCTAssertEqual(port.width, 820 * k * 9 / 16, accuracy: 0.01)
-        XCTAssertEqual(OwnerArt.columnWidth(1032), 560)
+        XCTAssertEqual(ResultScreen.columnWidth(CGSize(width: 440, height: 956)), 440)
+        XCTAssertEqual(ResultScreen.columnWidth(CGSize(width: 1032, height: 1376)), (1376 - 40) * 850 / 1714, accuracy: 0.01, "13 インチの縦: 中身が入る幅")
+        XCTAssertEqual(ResultScreen.columnWidth(CGSize(width: 1376, height: 1032)), 560, "横は 560")
         // 原画の縦の並び: カードの下 653.5 → 見出し 700〜764 → 下の文 〜807 → ボタン 848.5〜958.5 → 見出し 1020〜1064 → 行 1077.5
         XCTAssertEqual(ResultLayout.videoTop + ResultLayout.videoHeight + ResultLayout.doneGap, 700, accuracy: 0.05)
         XCTAssertEqual(700 + ResultLayout.doneSlot + ResultLayout.subSlot + ResultLayout.buttonsGap, 848.5, accuracy: 0.05)

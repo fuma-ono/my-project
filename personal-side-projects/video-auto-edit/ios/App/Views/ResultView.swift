@@ -65,7 +65,7 @@ struct ResultScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            let col = OwnerArt.columnWidth(geo.size.width)
+            let col = Self.columnWidth(geo.size)
             let sc = ResultScale(k: col / ResultLayout.mockWidth, type: typeUnit / 100)
             let lift = OwnerArt.topLift(geo.size, k: sc.k)
             ZStack(alignment: .top) {
@@ -128,6 +128,14 @@ struct ResultScreen: View {
         }
     }
 
+    /// 欄の幅(pt)。iPhone は画面の幅。iPad はほかの原画の画面と同じ 560pt を下限に、縦で中身(原画の 1714 画素の行まで)が
+    /// 画面に入る幅まで広げる(680pt まで。13 インチの縦で 663pt。下の空きを減らす)
+    nonisolated static func columnWidth(_ size: CGSize) -> CGFloat {
+        guard size.width > 560 else { return size.width }
+        let fit = (size.height - 40) * ResultLayout.mockWidth / 1714
+        return min(size.width, max(560, min(680, fit)))
+    }
+
     /// 上の帯の名前: 最初のできあがりは「できあがり」、そこから作ったものはスタイルの名前(「SNS用（縦）」など)
     private var title: String {
         guard let r = model.result(id) else { return "できあがり" }
@@ -145,14 +153,15 @@ struct ResultScreen: View {
     private func header(_ sc: ResultScale, lift: CGFloat, narrow: Bool) -> some View {
         let s = OwnerPlate.result.size
         let cy = sc.m(ResultLayout.headerCenterY) - lift
-        let hf = min(sc.type, 1.35)
+        // 上の帯は文字の大きさの設定で 1.3 倍まで(帯の高さは原画のまま。印は大きくしない)
+        let hf = min(sc.type, 1.3)
         return ZStack(alignment: .topLeading) {
             PlatePiece(name: OwnerPlate.result.name, plateSize: s,
                        rect: CGRect(x: 0, y: 0, width: s.width, height: ResultLayout.headerBottom), k: sc.k,
                        fadeBottom: 6, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
                 .offset(y: -lift)
             Text(title)
-                .font(.system(size: sc.font(ResultLayout.titleFont) * hf, weight: .bold))
+                .font(.system(size: sc.fixedFont(ResultLayout.titleFont) * hf, weight: .bold))
                 .foregroundStyle(OwnerArt.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -164,7 +173,7 @@ struct ResultScreen: View {
                 goBack()
             } label: {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: sc.font(ResultLayout.backFont) * hf, weight: .regular))
+                    .font(.system(size: sc.fixedFont(ResultLayout.backFont), weight: .regular))
                     .foregroundStyle(OwnerArt.text)
                     .frame(width: max(44, sc.m(88)), height: max(44, sc.m(88)))
                     .contentShape(Rectangle())
@@ -177,14 +186,15 @@ struct ResultScreen: View {
             Button {
                 if model.hasUnsavedResults { confirmDone = true } else { model.finish() }
             } label: {
-                Image(systemName: "house")
-                    .font(.system(size: sc.font(ResultLayout.homeFont) * hf, weight: .medium))
+                HouseIcon(lineWidth: sc.m(3.6))
                     .foregroundStyle(OwnerArt.text)
+                    .frame(width: sc.m(39), height: sc.m(40))
                     .frame(width: max(44, sc.m(88)), height: max(44, sc.m(88)))
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressDimStyle())
             .position(x: sc.m(ResultLayout.homeX), y: cy + sc.m(1))
+            // 原画のホームの印: 中心 (775.5, 159)、39×40 画素
             .disabled(model.isBusy)
             .accessibilityLabel("ホームに戻る")
             .accessibilityHint("作った動画を閉じて、最初の画面に戻ります")
@@ -216,6 +226,7 @@ struct ResultScreen: View {
                 .padding(.top, sc.m(ResultLayout.doneGap))
             Text("素敵な動画ができました。保存または編集を選んでください。")
                 .font(.system(size: sc.font(ResultLayout.subFont)))
+                .tracking(sc.font(ResultLayout.subTracking))
                 .foregroundStyle(Color.white.opacity(0.80))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -242,6 +253,7 @@ struct ResultScreen: View {
             }
             Text("他の操作もできます")
                 .font(.system(size: sc.font(ResultLayout.sectionFont), weight: .bold))
+                .tracking(sc.font(ResultLayout.sectionTracking))
                 .foregroundStyle(Color.white.opacity(0.76))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minHeight: sc.m(ResultLayout.sectionSlot))
@@ -279,7 +291,10 @@ struct ResultScreen: View {
         let a = r.outputSize.height > 0 ? r.outputSize.width / r.outputSize.height : 16.0 / 9.0
         let size = Self.videoCardSize(aspect: a, k: sc.k)
         let shape = RoundedRectangle(cornerRadius: sc.m(ResultLayout.videoRadius), style: .continuous)
-        return ZStack {
+        return Button {
+            togglePlay()
+        } label: {
+        ZStack {
             Color.black
             PlayerLayerView(player: player.player)
             if !playing {
@@ -291,18 +306,21 @@ struct ResultScreen: View {
                         Image(systemName: "play.fill")
                             .font(.system(size: sc.m(ResultLayout.playGlyph), weight: .regular))
                             .foregroundStyle(.white)
-                            .offset(x: sc.m(4.5))
+                            .offset(x: sc.m(3.6), y: sc.m(1.7))
                     }
                     .offset(y: a < 1 ? 0 : sc.m(ResultLayout.playDY))
                     .transition(.opacity)
                     .accessibilityHidden(true)
             }
             Text(Format.duration(r.duration))
-                .font(.system(size: sc.font(ResultLayout.badgeFont), weight: .semibold).monospacedDigit())
+                .font(.system(size: sc.font(ResultLayout.badgeFont), weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: sc.m(ResultLayout.badgeWidth), height: sc.m(ResultLayout.badgeHeight))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, sc.m(12))
+                .frame(minWidth: sc.m(ResultLayout.badgeWidth), minHeight: sc.m(ResultLayout.badgeHeight))
                 .background(RoundedRectangle(cornerRadius: sc.m(ResultLayout.badgeRadius), style: .continuous)
-                    .fill(Color.black.opacity(0.72)))
+                    .fill(Color.black.opacity(0.62)))
                 .padding(.trailing, sc.m(ResultLayout.badgeRightInset))
                 .padding(.bottom, sc.m(ResultLayout.badgeBottomInset))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -311,17 +329,15 @@ struct ResultScreen: View {
         .frame(width: size.width, height: size.height)
         .clipShape(shape)
         .contentShape(shape)
-        .onTapGesture { togglePlay() }
-        .opacity(appeared ? 1 : 0)
-        .padding(.leading, a < 1 ? 0 : sc.m(ResultLayout.videoLeft))
-        .frame(maxWidth: .infinity, alignment: a < 1 ? .center : .leading)
-        .accessibilityElement(children: .ignore)
+        }
+        .buttonStyle(PressDimStyle(pressed: 0.92))
         .accessibilityLabel("できあがった動画、\(Format.seconds(r.duration))")
         .accessibilityValue(playing ? "再生中" : "停止中")
         .accessibilityHint(playing ? "ダブルタップで一時停止します" : "ダブルタップで再生します")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { togglePlay() }
         .accessibilityIdentifier("resultVideo")
+        .opacity(appeared ? 1 : 0)
+        .padding(.leading, a < 1 ? 0 : sc.m(ResultLayout.videoLeft))
+        .frame(maxWidth: .infinity, alignment: a < 1 ? .center : .leading)
     }
 
     private func togglePlay() {
@@ -383,8 +399,8 @@ struct ResultScreen: View {
                 sheet = .tools
             } label: {
                 HStack(spacing: sc.m(28)) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: sc.font(ResultLayout.pencilFont), weight: .medium))
+                    PencilIcon(lineWidth: sc.m(3.5))
+                        .frame(width: sc.m(37), height: sc.m(37))
                         .accessibilityHidden(true)
                     Text("編集する")
                         .font(.system(size: sc.font(ResultLayout.buttonFont), weight: .bold))
@@ -392,7 +408,7 @@ struct ResultScreen: View {
                 .foregroundStyle(OwnerArt.text)
                 .padding(.horizontal, sc.m(20))
                 .frame(maxWidth: .infinity, minHeight: sc.m(ResultLayout.buttonHeight))
-                .background(GlassFill(top: ResultLayout.glassTop, bottom: ResultLayout.glassBottom, edge: .white.opacity(0.16)))
+                .background(GlassFill(top: ResultLayout.glassTop, bottom: ResultLayout.glassBottom, edge: .white.opacity(0.11)))
                 .contentShape(Capsule())
             }
             .buttonStyle(PressDimStyle())
@@ -445,7 +461,8 @@ struct ResultScreen: View {
                 .padding(.horizontal, sc.m(20))
                 .offset(x: sc.m(ResultLayout.saveContentDX))
             }
-            .buttonStyle(OwnerPrimaryButtonStyle(height: sc.m(ResultLayout.buttonHeight), glow: sc.m(ResultLayout.saveGlow), busy: saving))
+            .buttonStyle(OwnerPrimaryButtonStyle(height: sc.m(ResultLayout.buttonHeight), glow: sc.m(ResultLayout.saveGlow), busy: saving,
+                                                 glowOpacity: ResultLayout.saveGlowOpacity))
             .disabled(saving || model.isBusy)
             .accessibilityLabel(saving ? "保存しています" : "写真に保存")
             .accessibilityIdentifier("saveButton")
@@ -522,9 +539,9 @@ struct ResultScreen: View {
                             .font(.system(size: sc.font(16), weight: .heavy))
                             .foregroundStyle(OwnerArt.orange)
                     } else {
-                        Image(systemName: "lightbulb")
-                            .font(.system(size: sc.font(ResultLayout.bulbFont), weight: .light))
+                        BulbIcon(lineWidth: sc.m(3.4))
                             .foregroundStyle(Color.white.opacity(0.63))
+                            .frame(width: sc.m(35), height: sc.m(48))
                     }
                 }
                 .frame(width: sc.m(ResultLayout.bulbWidth))
@@ -540,8 +557,8 @@ struct ResultScreen: View {
             .padding(.trailing, sc.m(24))
             .padding(.vertical, sc.m(10))
             .frame(maxWidth: .infinity, minHeight: sc.m(ResultLayout.tipHeight))
-            .background(GlassFill(radius: sc.m(ResultLayout.rowRadius), top: ResultLayout.tipTop, bottom: ResultLayout.tipBottom,
-                                  edge: .white.opacity(0.085)))
+            .background(ResultCardFill(radius: sc.m(ResultLayout.rowRadius), top: ResultLayout.tipTop, bottom: ResultLayout.tipBottom,
+                                       edge: .white.opacity(0.055), lineWidth: sc.m(3)))
             .contentShape(RoundedRectangle(cornerRadius: sc.m(ResultLayout.rowRadius), style: .continuous))
         }
         .buttonStyle(PressDimStyle(pressed: 0.8))
@@ -606,12 +623,11 @@ enum ResultLayout {
     static let headerBottom: CGFloat = 214
     /// 上の帯の部品の縦の真ん中・横の真ん中(‹ 62.5・名前 423・ホームの印 775.5)
     static let headerCenterY: CGFloat = 158
-    static let backX: CGFloat = 62.5
-    static let titleX: CGFloat = 423
+    static let backX: CGFloat = 65.5
+    static let titleX: CGFloat = 425
     static let homeX: CGFloat = 775.5
-    static let titleFont: CGFloat = 17
+    static let titleFont: CGFloat = 18.5
     static let backFont: CGFloat = 22
-    static let homeFont: CGFloat = 21
     /// 動画のカード(左 23.6・右 825・上 224.8・高さ 428.7、角 32)。縦の動画は高さ 820
     static let videoTop: CGFloat = 224.8
     static let videoLeft: CGFloat = 23.6
@@ -621,7 +637,7 @@ enum ResultLayout {
     static let portraitVideoHeight: CGFloat = 820
     /// 再生の丸(直径 124.5、真ん中はカードの真ん中より 4 上)・三角(高さ 37)
     static let playDiameter: CGFloat = 124.5
-    static let playGlyph: CGFloat = 44
+    static let playGlyph: CGFloat = 57
     static let playDY: CGFloat = -4.2
     /// 長さの札(90×48、右 18.5・下 15 の所、角 14、黒 72%)
     static let badgeWidth: CGFloat = 90
@@ -629,19 +645,20 @@ enum ResultLayout {
     static let badgeRadius: CGFloat = 14
     static let badgeRightInset: CGFloat = 18.5
     static let badgeBottomInset: CGFloat = 15
-    static let badgeFont: CGFloat = 14.7
+    static let badgeFont: CGFloat = 13.9
     /// チェックと見出し(枠 700〜764。丸の直径 45、丸と文字の間 29)
     static let doneGap: CGFloat = 700 - 653.5
     static let doneSlot: CGFloat = 64
     static let checkDiameter: CGFloat = 45
     static let checkGlyph: CGFloat = 22
     static let checkGap: CGFloat = 27
-    static let doneFont: CGFloat = 18
-    static let doneDX: CGFloat = -4
+    static let doneFont: CGFloat = 19
+    static let doneDX: CGFloat = 2
     static let checkOrange = Color(red: 1, green: 0x7E / 255, blue: 0x10 / 255)
     /// 下の文(枠 764〜807)
     static let subSlot: CGFloat = 43
-    static let subFont: CGFloat = 13.3
+    static let subFont: CGFloat = 13.5
+    static let subTracking: CGFloat = 0.6
     /// 写真に保存(31.5〜493)・編集する(519.5〜818.5)、上 848.5・高さ 110
     static let buttonsGap: CGFloat = 848.5 - 807
     static let buttonsLeft: CGFloat = 31.5
@@ -650,17 +667,19 @@ enum ResultLayout {
     static let saveWidth: CGFloat = 461.5
     static let editWidth: CGFloat = 299
     static let buttonHeight: CGFloat = 110
-    static let buttonFont: CGFloat = 15.6
-    static let pencilFont: CGFloat = 19
-    static let saveContentDX: CGFloat = 0
+    static let buttonFont: CGFloat = 16.4
+    static let saveContentDX: CGFloat = 3.75
     static let saveGlow: CGFloat = 26
+    /// 原画の光はほかの画面の主ボタンより弱い(ボタンの下 4 画素で地より赤が +14 ほど)
+    static let saveGlowOpacity: Double = 0.14
     static let glassTop = Color(red: 0x23 / 255, green: 0x23 / 255, blue: 0x23 / 255)
     static let glassBottom = Color(red: 0x20 / 255, green: 0x20 / 255, blue: 0x20 / 255)
     /// 「他の操作もできます」(枠 1020〜1064、左 31)
     static let sectionGap: CGFloat = 1020 - 958.5
     static let sectionSlot: CGFloat = 44
     static let sectionX: CGFloat = 31
-    static let sectionFont: CGFloat = 14.7
+    static let sectionFont: CGFloat = 15.2
+    static let sectionTracking: CGFloat = 0.5
     /// 3 つの行(左 30.5・右 818.5、上 1077.5、高さ 128.5、間 26、角 32)
     static let rowsGap: CGFloat = 1077.5 - 1064
     static let rowLeft: CGFloat = 30.5
@@ -676,11 +695,11 @@ enum ResultLayout {
     static let tileRadius: CGFloat = 26
     static let tileOrange = Color(red: 1, green: 0x83 / 255, blue: 0x09 / 255)
     static let tileTextGap: CGFloat = 32
-    static let rowTitleFont: CGFloat = 14.4
-    static let rowSubFont: CGFloat = 12
-    static let rowLineGap: CGFloat = 8
-    static let chevronFont: CGFloat = 19
-    static let chevronRight: CGFloat = 41.5
+    static let rowTitleFont: CGFloat = 15.6
+    static let rowSubFont: CGFloat = 12.8
+    static let rowLineGap: CGFloat = 10
+    static let chevronFont: CGFloat = 19.8
+    static let chevronRight: CGFloat = 39
     static let filmFont: CGFloat = 22
     static let cropFont: CGFloat = 23
     /// ヒントのカード(上 1556.5、高さ 97.5。電球は左 40.5・幅 35、文字は 141 から)
@@ -690,9 +709,8 @@ enum ResultLayout {
     static let tipBottom = Color(red: 0x0F / 255, green: 0x0F / 255, blue: 0x11 / 255)
     static let bulbLeft: CGFloat = 40.5
     static let bulbWidth: CGFloat = 35
-    static let bulbFont: CGFloat = 24
-    static let tipTextGap: CGFloat = 35
-    static let tipFont: CGFloat = 13.2
+    static let tipTextGap: CGFloat = 33.5
+    static let tipFont: CGFloat = 14.25
 }
 
 /// 原画の画素 → pt(k = 欄の幅 / 850)と、文字の大きさ(6.9 インチの標準の文字で design pt。z = 欄の幅 / 440)
@@ -703,6 +721,8 @@ struct ResultScale {
     var z: CGFloat { k * ResultLayout.mockWidth / 440 }
     func m(_ px: CGFloat) -> CGFloat { px * k }
     func font(_ design: CGFloat) -> CGFloat { design * z * type }
+    /// 文字の大きさの設定で変えない大きさ(上の帯の印)
+    func fixedFont(_ design: CGFloat) -> CGFloat { design * z }
 }
 
 /// できあがりの背景: 地の黒 + 原画の板。6.9 インチ(高さが原画とほぼ同じ)では板をそのまま上から、
@@ -776,10 +796,10 @@ struct ResultRow<Icon: View>: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: sc.m(ResultLayout.rowLineGap)) {
-                Text(title)
+                Text(Self.tightLatin(title, kern: -sc.font(2)))
                     .font(.system(size: sc.font(ResultLayout.rowTitleFont), weight: .bold))
                     .foregroundStyle(OwnerArt.text)
-                Text(subtitle)
+                Text(Self.tightLatin(subtitle, kern: -sc.font(1.1)))
                     .font(.system(size: sc.font(ResultLayout.rowSubFont)))
                     .foregroundStyle(Color.white.opacity(0.785))
             }
@@ -796,10 +816,120 @@ struct ResultRow<Icon: View>: View {
                 .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, minHeight: sc.m(ResultLayout.rowHeight))
-        .background(GlassFill(radius: sc.m(ResultLayout.rowRadius), top: ResultLayout.rowTop, bottom: ResultLayout.rowBottom,
-                              edge: .white.opacity(0.13)))
+        .background(ResultCardFill(radius: sc.m(ResultLayout.rowRadius), top: ResultLayout.rowTop, bottom: ResultLayout.rowBottom,
+                                   edge: .white.opacity(0.09), lineWidth: sc.m(3)))
         .contentShape(RoundedRectangle(cornerRadius: sc.m(ResultLayout.rowRadius), style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension ResultRow {
+    /// 英字と日本語の間を原画どおりに詰める(iOS は「AIに」「SNSで」の英字の後ろに少し間を空けるため、最後の英字の後ろを kern だけ詰める)
+    static func tightLatin(_ text: String, kern: CGFloat) -> AttributedString {
+        var a = AttributedString(text)
+        let chars = Array(text)
+        for i in chars.indices.dropLast() where chars[i].isASCII && chars[i].isLetter && !chars[i + 1].isASCII {
+            let start = a.index(a.startIndex, offsetByCharacters: i)
+            let end = a.index(start, offsetByCharacters: 1)
+            a[start..<end].kern = kern
+        }
+        return a
+    }
+}
+
+/// できあがりの行・ヒントのカードの面(原画: 上下でほぼ同じ明るさの細い縁)
+struct ResultCardFill: View {
+    let radius: CGFloat
+    let top: Color
+    let bottom: Color
+    let edge: Color
+    let lineWidth: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        shape.fill(LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom))
+            .overlay(shape.strokeBorder(edge, lineWidth: lineWidth))
+    }
+}
+
+/// 原画のホームの印: 角の丸い五角形の家(屋根は高さの 1/3 まで)と、床につながる戸
+struct HouseIcon: View {
+    let lineWidth: CGFloat
+    var body: some View {
+        Canvas { ctx, size in
+            let lw = lineWidth, w = size.width - lw, h = size.height - lw, o = lw / 2
+            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: o + x * w, y: o + y * h) }
+            var house = Path()
+            house.move(to: p(0, 1))
+            house.addLine(to: p(0, 0.36))
+            house.addLine(to: p(0.5, 0))
+            house.addLine(to: p(1, 0.36))
+            house.addLine(to: p(1, 1))
+            house.closeSubpath()
+            var door = Path()
+            door.move(to: p(0.33, 1))
+            door.addLine(to: p(0.33, 0.6))
+            door.addLine(to: p(0.67, 0.6))
+            door.addLine(to: p(0.67, 1))
+            let style = StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round)
+            ctx.stroke(house, with: .foreground, style: style)
+            ctx.stroke(door, with: .foreground, style: style)
+        }
+    }
+}
+
+/// 原画の「編集する」の印: 左下を向いた輪郭の鉛筆(先は平ら、上の端の近くに口金の線)
+struct PencilIcon: View {
+    let lineWidth: CGFloat
+    var body: some View {
+        Canvas { ctx, size in
+            let s = min(size.width, size.height), lw = lineWidth
+            let d = CGPoint(x: 0.7071, y: -0.7071), n = CGPoint(x: 0.7071, y: 0.7071)
+            func at(_ t: CGFloat, _ u: CGFloat) -> CGPoint {
+                let x = 0.13 + d.x * t + n.x * u, y = 0.87 + d.y * t + n.y * u
+                return CGPoint(x: lw / 2 + x * (s - lw), y: lw / 2 + y * (s - lw))
+            }
+            let hw: CGFloat = 0.155, len: CGFloat = 1.06
+            var body = Path()
+            body.move(to: at(0, -hw * 0.55))
+            body.addLine(to: at(0.2, -hw))
+            body.addLine(to: at(len, -hw))
+            body.addLine(to: at(len, hw))
+            body.addLine(to: at(0.2, hw))
+            body.addLine(to: at(0, hw * 0.55))
+            body.closeSubpath()
+            var band = Path()
+            band.move(to: at(len - 0.26, -hw))
+            band.addLine(to: at(len - 0.26, hw))
+            let style = StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round)
+            ctx.stroke(body, with: .foreground, style: style)
+            ctx.stroke(band, with: .foreground, style: style)
+        }
+    }
+}
+
+/// 原画のヒントの電球: 丸い球・すぼまった首と横の線・下に離れた丸い口金
+struct BulbIcon: View {
+    let lineWidth: CGFloat
+    var body: some View {
+        Canvas { ctx, size in
+            let lw = lineWidth, w = size.width, h = size.height
+            let r = (w - lw) / 2
+            let c = CGPoint(x: w / 2, y: lw / 2 + r)
+            var glass = Path()
+            // 球の左下から上を回って右下へ(首の上の端 = 球の下の 35° ずつ手前)
+            glass.addArc(center: c, radius: r, startAngle: .degrees(130), endAngle: .degrees(50), clockwise: false)
+            let neckY = h * 0.70
+            glass.addLine(to: CGPoint(x: w * 0.68, y: neckY))
+            glass.addLine(to: CGPoint(x: w * 0.32, y: neckY))
+            glass.closeSubpath()
+            var cap = Path()
+            cap.move(to: CGPoint(x: w * 0.30, y: h * 0.83))
+            cap.addQuadCurve(to: CGPoint(x: w * 0.70, y: h * 0.83), control: CGPoint(x: w * 0.5, y: h * 1.07))
+            let style = StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round)
+            ctx.stroke(glass, with: .foreground, style: style)
+            ctx.stroke(cap, with: .foreground, style: style)
+        }
     }
 }
 

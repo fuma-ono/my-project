@@ -215,7 +215,7 @@ final class DeviceLayoutTests: VAEUITestCase {
         let save = app.buttons["saveButton"]
         if !save.isHittable { app.swipeUp(); sleep(1) }
         assertOnScreen(save, app, "写真に保存")
-        assertOnScreen(app.buttons["editButton"], app, "編集する")
+        assertTapSize(app.buttons["editButton"], "編集する")
         assertOnScreen(app.buttons["resultBack"], app, "戻る", minTap: 44)
         app.swipeUp()
         sleep(1)
