@@ -100,7 +100,7 @@ enum ReeditLayout {
     static let buttonFont: CGFloat = 18.25
     static let sparkleFont: CGFloat = 19
     /// 印(左右を反転した sparkles = 原画の、左下に大きな星・右上に小さな星)の横のずれ
-    static let sparkleDX: CGFloat = 4.5
+    static let sparkleDX: CGFloat = 1.3
     /// 下の説明の横のずれ(原画は真ん中より少し左)
     static let infoLineDX: CGFloat = -6.2
     static let sparkleGap: CGFloat = 26
