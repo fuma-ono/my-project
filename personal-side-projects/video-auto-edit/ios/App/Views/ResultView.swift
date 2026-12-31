@@ -160,6 +160,12 @@ struct ResultScreen: View {
                        rect: CGRect(x: 0, y: 0, width: s.width, height: ResultLayout.headerBottom), k: sc.k,
                        fadeBottom: 6, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
                 .offset(y: -lift)
+            // スクロールした中身が帯の下の端で切れて見えないように、帯のすぐ下(原画の 214〜224 の行 = 動画のカードの上の空き)を地の黒へ
+            LinearGradient(colors: [OwnerArt.ink.opacity(0.9), OwnerArt.ink.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: sc.m(10))
+                .offset(y: sc.m(ResultLayout.headerBottom) - lift)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             Text(title)
                 .font(.system(size: sc.fixedFont(ResultLayout.titleFont) * hf, weight: .bold))
                 .foregroundStyle(OwnerArt.text)
@@ -353,11 +359,13 @@ struct ResultScreen: View {
     // MARK: チェックと見出し
 
     private func doneLine(_ sc: ResultScale) -> some View {
-        HStack(spacing: sc.m(ResultLayout.checkGap)) {
+        // チェックの丸は文字の大きさの設定で 1.8 倍まで(大きな文字で、見出しに比べて小さくなりすぎないように)
+        let cz = min(sc.type, 1.8)
+        return HStack(spacing: sc.m(ResultLayout.checkGap)) {
             Image(systemName: "checkmark")
-                .font(.system(size: sc.m(ResultLayout.checkGlyph), weight: .heavy))
+                .font(.system(size: sc.m(ResultLayout.checkGlyph) * cz, weight: .heavy))
                 .foregroundStyle(.white)
-                .frame(width: sc.m(ResultLayout.checkDiameter), height: sc.m(ResultLayout.checkDiameter))
+                .frame(width: sc.m(ResultLayout.checkDiameter) * cz, height: sc.m(ResultLayout.checkDiameter) * cz)
                 .background(Circle().fill(ResultLayout.checkOrange))
                 .accessibilityHidden(true)
             Text("動画の作成が完了しました！")
