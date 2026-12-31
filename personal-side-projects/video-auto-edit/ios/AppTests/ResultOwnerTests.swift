@@ -28,7 +28,7 @@ final class ResultOwnerTests: XCTestCase {
     }
 
     @MainActor
-    func waitFor(timeout: Double, _ what: String, _ ok: @MainActor () -> Bool) async throws {
+    func waitFor(timeout: Double, _ what: String, _ ok: @escaping @MainActor () -> Bool) async throws {
         let t0 = Date()
         while !ok() {
             if Date().timeIntervalSince(t0) > timeout { XCTFail("\(what) にならない"); return }

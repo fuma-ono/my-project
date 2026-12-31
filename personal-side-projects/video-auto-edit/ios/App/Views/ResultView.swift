@@ -227,6 +227,7 @@ struct ResultScreen: View {
             Text("素敵な動画ができました。保存または編集を選んでください。")
                 .font(.system(size: sc.font(ResultLayout.subFont)))
                 .tracking(sc.font(ResultLayout.subTracking))
+                .offset(x: sc.m(ResultLayout.subDX))
                 .foregroundStyle(Color.white.opacity(0.80))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -360,7 +361,7 @@ struct ResultScreen: View {
                 .background(Circle().fill(ResultLayout.checkOrange))
                 .accessibilityHidden(true)
             Text("動画の作成が完了しました！")
-                .font(.system(size: sc.font(ResultLayout.doneFont), weight: .bold))
+                .font(.system(size: sc.font(ResultLayout.doneFont), weight: .heavy))
                 .foregroundStyle(OwnerArt.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -399,11 +400,14 @@ struct ResultScreen: View {
                 sheet = .tools
             } label: {
                 HStack(spacing: sc.m(28)) {
-                    PencilIcon(lineWidth: sc.m(3.5))
+                    PencilIcon(lineWidth: sc.m(3.2))
                         .frame(width: sc.m(37), height: sc.m(37))
+                        .scaleEffect(1.1)
+                        .offset(x: sc.m(4.2), y: sc.m(2.7))
                         .accessibilityHidden(true)
                     Text("編集する")
-                        .font(.system(size: sc.font(ResultLayout.buttonFont), weight: .bold))
+                        .font(.system(size: sc.font(ResultLayout.buttonFont), weight: .heavy))
+                        .offset(x: sc.m(2.7))
                 }
                 .foregroundStyle(OwnerArt.text)
                 .padding(.horizontal, sc.m(20))
@@ -455,7 +459,7 @@ struct ResultScreen: View {
                             .accessibilityHidden(true)
                     }
                     Text(saving ? "保存しています" : "写真に保存")
-                        .font(.system(size: sc.font(ResultLayout.buttonFont), weight: .bold))
+                        .font(.system(size: sc.font(ResultLayout.buttonFont), weight: .heavy))
                 }
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, sc.m(20))
@@ -653,12 +657,14 @@ enum ResultLayout {
     static let checkGlyph: CGFloat = 22
     static let checkGap: CGFloat = 27
     static let doneFont: CGFloat = 19
-    static let doneDX: CGFloat = 2
+    static let doneDX: CGFloat = 3
     static let checkOrange = Color(red: 1, green: 0x7E / 255, blue: 0x10 / 255)
     /// 下の文(枠 764〜807)
     static let subSlot: CGFloat = 43
     static let subFont: CGFloat = 13.5
-    static let subTracking: CGFloat = 0.6
+    static let subTracking: CGFloat = 0.69
+    /// 下の文の横のずれ(「。」の後ろの空きで、真ん中が右に寄るのを戻す)
+    static let subDX: CGFloat = -7
     /// 写真に保存(31.5〜493)・編集する(519.5〜818.5)、上 848.5・高さ 110
     static let buttonsGap: CGFloat = 848.5 - 807
     static let buttonsLeft: CGFloat = 31.5
@@ -694,10 +700,12 @@ enum ResultLayout {
     static let tileSize: CGFloat = 90
     static let tileRadius: CGFloat = 26
     static let tileOrange = Color(red: 1, green: 0x83 / 255, blue: 0x09 / 255)
-    static let tileTextGap: CGFloat = 32
+    static let tileTextGap: CGFloat = 34
     static let rowTitleFont: CGFloat = 15.6
     static let rowSubFont: CGFloat = 12.8
-    static let rowLineGap: CGFloat = 10
+    static let rowLineGap: CGFloat = 8.8
+    /// 名前と補足の組の縦のずれ(下へ)
+    static let rowTextDY: CGFloat = 2.1
     static let chevronFont: CGFloat = 19.8
     static let chevronRight: CGFloat = 39
     static let filmFont: CGFloat = 22
@@ -709,7 +717,7 @@ enum ResultLayout {
     static let tipBottom = Color(red: 0x0F / 255, green: 0x0F / 255, blue: 0x11 / 255)
     static let bulbLeft: CGFloat = 40.5
     static let bulbWidth: CGFloat = 35
-    static let tipTextGap: CGFloat = 33.5
+    static let tipTextGap: CGFloat = 30
     static let tipFont: CGFloat = 14.25
 }
 
@@ -796,10 +804,10 @@ struct ResultRow<Icon: View>: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: sc.m(ResultLayout.rowLineGap)) {
-                Text(Self.tightLatin(title, kern: -sc.font(2)))
+                Text(Self.tightLatin(title, kern: -sc.font(4.2)))
                     .font(.system(size: sc.font(ResultLayout.rowTitleFont), weight: .bold))
                     .foregroundStyle(OwnerArt.text)
-                Text(Self.tightLatin(subtitle, kern: -sc.font(1.1)))
+                Text(Self.tightLatin(subtitle, kern: -sc.font(2)))
                     .font(.system(size: sc.font(ResultLayout.rowSubFont)))
                     .foregroundStyle(Color.white.opacity(0.785))
             }
@@ -807,6 +815,7 @@ struct ResultRow<Icon: View>: View {
             .multilineTextAlignment(.leading)
             .padding(.leading, typeSize.isAccessibilitySize ? 20 : 0)
             .padding(.vertical, sc.m(12))
+            .offset(y: typeSize.isAccessibilitySize ? 0 : sc.m(ResultLayout.rowTextDY))
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(.system(size: sc.font(ResultLayout.chevronFont), weight: .medium))
