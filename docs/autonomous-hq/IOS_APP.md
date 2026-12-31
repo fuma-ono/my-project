@@ -91,7 +91,10 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
   (f59d9c5 では iPad の test06 が「サンプルで試す」を押した後に作る前の確認が出ずに 1 回失敗。できあがりより前の所で、次の run では成功)
 - layout ジョブ(f474df1): 16e・Plus・17 Pro Max は成功。SE で ‹・ホームの印の押す所が状態の表示(20pt)にかかった、SE・mini でヒントのカードの高さが 43pt → 次のコミットで直した(下)。
   前からの未回答の「詳細設定の切り替えの押す所」の確かめは、この run では失敗しなかった
-- (次のコミットの結果は下に足す)
+- **5893566(最後。push の run https://github.com/fuma-ono/my-project/actions/runs/52992524117 、CI のログで確認)**: VAECore 115 件(1 件スキップ、失敗 0)、
+  App の build + test **126 件(2 件スキップ = 前からの端末だけの 2 件、失敗 0。`ResultOwnerTests` 4 件成功)**・速さ(Release)・実機向けビルド・Release の仕掛けなし・Release のアプリの確認・strict concurrency 成功、
+  スクリーンショット 成功(6.9 インチのできあがりは f474df1 と 1 画素も違わない。原画との差は上の数字のまま)、
+  **layout ジョブ 成功**(SE 標準・xxxLarge・AX3、13 mini、16e、16 Plus、17 Pro Max の 7 通り、失敗 0)。画像は claude/video-autoedit-ios-screens と claude/video-autoedit-ios-screens-devices
 
 ### 残り
 - 実機では見ていない(再生の見た目・押した時の動き・写真に保存したコマ)
