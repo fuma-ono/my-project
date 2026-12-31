@@ -224,18 +224,36 @@ final class DeviceLayoutTests: VAEUITestCase {
         app.swipeDown()
         sleep(1)
 
-        // シート: 編集の道具 → AI が選んだ場面・音楽・字幕を直す
+        // 動画を編集する(2026-12-31、オーナーの原画): 押す所 44pt・「編集を完了する」が画面の中・タブ・取っ手
+        openEditScreen(app)
+        sleep(2)
+        snap("L06_edit_video")
+        for id in ["editBack", "editReset", "editTab-cut", "editTab-subtitles", "musicButton", "editTab-other",
+                   "editPlay", "editFullscreen", "editPreview"] { assertTapSize(app.buttons[id], id) }
+        assertTapSize(app.descendants(matching: .any)["trimStart"], "開始の取っ手")
+        assertTapSize(app.descendants(matching: .any)["trimEnd"], "終了の取っ手")
+        assertOnScreen(app.buttons["finishEdit"], app, "編集を完了する")
+        assertNoOverlap([("戻る", app.buttons["editBack"]), ("名前", app.staticTexts["editVideoTitle"]), ("リセット", app.buttons["editReset"])])
+        assertNoOverlap([("カット", app.buttons["editTab-cut"]), ("字幕", app.buttons["editTab-subtitles"]),
+                         ("音楽", app.buttons["musicButton"]), ("その他", app.buttons["editTab-other"])])
+        let bgm = app.buttons["bgmRow"]
+        if !bgm.isHittable { app.swipeUp(); sleep(1); snap("L06_edit_video_scrolled") }
+        assertTapSize(bgm, "BGMを追加する")
+        app.swipeDown()
+        sleep(1)
+
         openEditTool(app, "scenesButton", bar: "AIが選んだ場面")
         sleep(4)
         snap("L07_scenes")
         let removeScene = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'removeScene-'")).firstMatch
         if removeScene.exists { assertTapSize(removeScene, "外す") }
         closeSheet(app, bar: "AIが選んだ場面", button: "キャンセル")
+        snap("L06_edit_other")
 
         openEditTool(app, "musicButton", bar: "音楽")
         sleep(1)
         snap("L08_music")
-        closeSheet(app, bar: "音楽", button: "閉じる")
+        for id in ["musicAuto", "musicOff", "music-bright", "music-calm", "music-emotional"] { assertTapSize(app.buttons[id], id) }
 
         openEditTool(app, "editSubtitles", bar: "字幕を直す")
         sleep(2)
@@ -243,6 +261,7 @@ final class DeviceLayoutTests: VAEUITestCase {
         let removeSubtitle = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'removeSubtitle-'")).firstMatch
         if removeSubtitle.exists { assertTapSize(removeSubtitle, "字幕を消す") }
         closeSheet(app, bar: "字幕を直す", button: "キャンセル")
+        closeEditScreen(app)
 
         // SNS 用(縦): AIに再編集を依頼 → 別のスタイル
         openRestyle(app)

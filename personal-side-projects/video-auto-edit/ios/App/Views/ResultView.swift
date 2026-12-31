@@ -55,6 +55,8 @@ struct ResultScreen: View {
     @State private var appeared = false
     /// 保存できた印の bounce の合図
     @State private var savedBounce = 0
+    /// 「動画を編集する」の画面(「編集する」「動画を編集する」から。EditVideoView)
+    @State private var editing = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -125,6 +127,15 @@ struct ResultScreen: View {
         .sheet(item: $sheet, onDismiss: runPending) { s in
             sheetContent(s)
                 .screenshotAppearance()
+        }
+        .navigationDestination(isPresented: $editing) {
+            EditVideoView(model: model, id: id) { app in
+                // 直しがあれば書き出し直す(処理中の画面が上に出る)。その下で、できあがりに戻る
+                if let app { model.rerender(id, .edits(app)) }
+                editing = false
+            } onCancel: {
+                editing = false
+            }
         }
     }
 
@@ -406,7 +417,7 @@ struct ResultScreen: View {
                             weights: [ResultLayout.saveWidth, ResultLayout.editWidth]) {
             saveButton(r, sc)
             Button {
-                sheet = .tools
+                editing = true
             } label: {
                 HStack(spacing: sc.m(28)) {
                     PencilIcon(lineWidth: sc.m(3.2))
@@ -427,7 +438,7 @@ struct ResultScreen: View {
             .buttonStyle(PressDimStyle())
             .disabled(model.isBusy)
             .accessibilityLabel("編集する")
-            .accessibilityHint("場面・字幕・音楽を直します")
+            .accessibilityHint("カット・字幕・音楽などを直します")
             .accessibilityIdentifier("editButton")
         }
     }
@@ -502,10 +513,10 @@ struct ResultScreen: View {
         .accessibilityIdentifier("restyleRow")
     }
 
-    /// 「動画を編集する」: 「編集する」と同じ道具(場面を外す = カット・字幕を直す = 文字・音楽)
+    /// 「動画を編集する」: 「編集する」と同じ「動画を編集する」の画面(カット・字幕・音楽・その他)
     private func editRow(_ r: EditResult, _ sc: ResultScale) -> some View {
         Button {
-            sheet = .tools
+            editing = true
         } label: {
             ResultRow(sc: sc, title: "動画を編集する", subtitle: "カットやテキスト追加など") { _ in
                 Image(systemName: "crop")
@@ -513,7 +524,7 @@ struct ResultScreen: View {
             }
         }
         .buttonStyle(PressDimStyle(pressed: 0.8))
-        .accessibilityHint("場面を外す・字幕を直す・音楽を変えるができます")
+        .accessibilityHint("前後を切る・場面を外す・字幕を直す・音楽を変えるができます")
         .accessibilityIdentifier("editVideoRow")
     }
 
@@ -1199,8 +1210,18 @@ struct ScenesSheet: View {
     let result: EditResult
     let canRemove: Bool
     let onApply: ([Int]) -> Void
-    @State private var removed: Set<Int> = []
+    /// 開いたときに外してあった場面(「動画を編集する」の画面の直し)。これと同じなら「反映する」は押せない
+    private let initial: Set<Int>
+    @State private var removed: Set<Int>
     @State private var thumbs: [Int: UIImage] = [:]
+
+    init(result: EditResult, canRemove: Bool, removed: Set<Int> = [], onApply: @escaping ([Int]) -> Void) {
+        self.result = result
+        self.canRemove = canRemove
+        self.onApply = onApply
+        initial = removed
+        _removed = State(initialValue: removed)
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -1253,7 +1274,7 @@ struct ScenesSheet: View {
                             dismiss()
                         }
                         .fontWeight(.semibold)
-                        .disabled(removed.isEmpty)
+                        .disabled(removed == initial)
                         .accessibilityIdentifier("applySceneRemoval")
                     }
                 }

@@ -228,20 +228,62 @@ class VAEUITestCase: XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "identifier == 'resultTitle' AND label == %@", title)).firstMatch
     }
 
-    /// できあがりの「編集する」→ 編集の道具のシート → 道具(scenesButton・editSubtitles・musicButton)を押す。
-    /// 道具のシートが閉じて、その道具のシート(名前 bar)が出るまで待つ
+    /// できあがりの「編集する」→「動画を編集する」の画面(2026-12-31 から。前は編集の道具のシート)。もう開いていれば何もしない
     @MainActor
-    func openEditTool(_ app: XCUIApplication, _ id: String, bar: String) {
+    func openEditScreen(_ app: XCUIApplication) {
+        let title = app.staticTexts["editVideoTitle"]
+        if peek(title) != nil { return }
         let edit = app.buttons["editButton"]
         require(edit, timeout: 10, "編集するが無い")
         if !edit.isHittable { app.swipeDown(); sleep(1) }
         edit.tap()
-        let tools = app.navigationBars["編集する"]
-        require(tools, timeout: 10, "編集の道具のシートが出ない")
+        require(title, timeout: 10, "動画を編集するの画面が出ない")
+        sleep(1)
+    }
+
+    /// 「動画を編集する」の画面のタブ(editTab-cut・editTab-subtitles・musicButton・editTab-other)を押す
+    @MainActor
+    func openEditTab(_ app: XCUIApplication, _ id: String) {
+        openEditScreen(app)
+        let tab = app.buttons[id]
+        require(tab, timeout: 5, "タブ \(id) が無い")
+        tab.tap()
+        sleep(1)
+    }
+
+    /// 「動画を編集する」の画面の道具: 場面(その他のタブの scenesButton)・字幕を直す(字幕のタブの editSubtitles)を押し、
+    /// そのシート(名前 bar)が出るまで待つ。音楽(musicButton)は画面の中のタブ(シートは無い)なので、タブを開くだけ
+    @MainActor
+    func openEditTool(_ app: XCUIApplication, _ id: String, bar: String) {
+        switch id {
+        case "musicButton":
+            openEditTab(app, "musicButton")
+            require(app.buttons["musicAuto"], timeout: 5, "音楽の選び方が無い")
+            return
+        case "scenesButton":
+            openEditTab(app, "editTab-other")
+        case "editSubtitles":
+            openEditTab(app, "editTab-subtitles")
+        default:
+            openEditScreen(app)
+        }
         let tool = app.buttons[id]
         require(tool, timeout: 5, "\(id) が無い")
+        if !tool.isHittable { app.swipeUp(); sleep(1) }
         tool.tap()
         XCTAssertTrue(app.navigationBars[bar].waitForExistence(timeout: 15), "\(bar) が出ない")
+    }
+
+    /// 「動画を編集する」の画面を ‹ で閉じる(直しがあれば「破棄して戻る」)。できあがりに戻るまで待つ
+    @MainActor
+    func closeEditScreen(_ app: XCUIApplication) {
+        let back = app.buttons["editBack"]
+        guard peek(back) != nil else { return }
+        back.tap()
+        let discard = app.buttons["破棄して戻る"]
+        if discard.waitForExistence(timeout: 3) { discard.tap() }
+        XCTAssertTrue(app.staticTexts["editVideoTitle"].waitForNonExistence(timeout: 10), "動画を編集するの画面が閉じない")
+        sleep(1)
     }
 
     /// できあがりの「AIに再編集を依頼」→ 別のスタイルのシートを開く(押すのは呼んだ側)

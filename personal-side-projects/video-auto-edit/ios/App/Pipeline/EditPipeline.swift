@@ -43,6 +43,9 @@ final class EditPipeline {
         var planURL: URL
         /// BGM を入れる(「音楽」の おまかせ)。false = 音楽なし(元の音だけ)
         var music = true
+        /// BGM の雰囲気を選んだとき(「動画を編集する」の音楽の 明るい・おだやか・エモーショナル = MusicSynth の bright・calm・emotional)。
+        /// nil = おまかせ(計画の mood = AI が動画に合わせて選んだもの)。計画の mood は変えない(おまかせに戻すときの元)
+        var moodOverride: String? = nil
 
         /// 字幕の行分けの設定(字幕を直す画面で、2 行に収まるかを確かめる)
         var subtitleLayout: SubtitleLayout { VideoRenderer.subtitleLayout(width: spec.width, height: spec.height) }
@@ -171,8 +174,11 @@ final class EditPipeline {
         let renderer = VideoRenderer()
         renderer.tweaks = ctx.tweaks
         let result: VideoRenderer.Result
+        // BGM の雰囲気を選んだときは、書き出しに渡す計画の mood だけを変える(区間・拍はそのまま)
+        var renderPlan = ctx.plan
+        if let mood = ctx.moodOverride { renderPlan.mood = mood }
         do {
-            result = try await renderer.render(spec: ctx.spec, plan: ctx.plan, clips: ctx.clips, sources: ctx.sources,
+            result = try await renderer.render(spec: ctx.spec, plan: renderPlan, clips: ctx.clips, sources: ctx.sources,
                                                output: output, workDir: ctx.workDir, text: ctx.text, music: ctx.music,
                                                progress: progress)
         } catch {
@@ -180,8 +186,9 @@ final class EditPipeline {
             throw error
         }
         var plan = ctx.plan
-        if let adjusted = result.plan, adjusted != plan {
-            // 元の動画が思ったより短かった区間を、書き出しで縮めた・外した: 計画を書き直す
+        if var adjusted = result.plan, adjusted != renderPlan {
+            // 元の動画が思ったより短かった区間を、書き出しで縮めた・外した: 計画を書き直す(mood は AI が選んだまま)
+            adjusted.mood = ctx.plan.mood
             plan = adjusted
             try? plan.jsonData().write(to: ctx.planURL)
         }
