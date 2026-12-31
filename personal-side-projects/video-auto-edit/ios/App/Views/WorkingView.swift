@@ -11,24 +11,30 @@ struct WorkingView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var typeUnit: CGFloat = 100
 
+    /// 見出しから進み具合まで・カプセルから下の端までの高さ(原画の画素 = pt / k。縦の短い iPhone で絵を出せるかを決めるために測る)
+    @State private var upperPx: CGFloat = 0
+    @State private var lowerPx: CGFloat = 0
+
     var body: some View {
         GeometryReader { geo in
-            let col = OwnerArt.columnWidth(geo.size.width)
-            let k = max(0.40, min(col / OwnerArt.mockWidth, geo.size.height / OwnerArt.screenHeight))
+            let fit = Self.fit(width: geo.size.width, height: geo.size.height, ax: typeSize.isAccessibilitySize,
+                               upper: upperPx, lower: lowerPx)
+            let k = fit.k
             let width = OwnerArt.mockWidth * k
             let sc = OwnerScale(k: k, type: typeUnit / 100)
-            // 絵(写真の札)を出すのは、縦に原画の高さがほぼ入り、とても大きな文字でないとき
-            let showArt = !typeSize.isAccessibilitySize && geo.size.height >= OwnerArt.screenHeight * k * 0.95
             ZStack(alignment: .top) {
                 PlateBackdrop(plate: .working, k: k, column: width)
-                if showArt {
-                    PlateTop(plate: .working, k: k, narrow: width < geo.size.width - 1)
-                    if !model.stagedSamples {
-                        WorkingHeroCards(model: model, k: k)
-                            .frame(width: width, height: sc.m(OwnerPlate.working.split), alignment: .topLeading)
+                if fit.showArt {
+                    Group {
+                        PlateTop(plate: .working, k: k, narrow: width < geo.size.width - 1)
+                        if !model.stagedSamples {
+                            WorkingHeroCards(model: model, k: k)
+                                .frame(width: width, height: sc.m(OwnerPlate.working.split), alignment: .topLeading)
+                        }
                     }
+                    .offset(y: -fit.shift)
                 }
-                content(sc, showArt: showArt)
+                content(sc, showArt: fit.showArt, shift: fit.shift)
                     .frame(width: width, height: geo.size.height)
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -44,13 +50,42 @@ struct WorkingView: View {
         }
     }
 
-    private func content(_ sc: OwnerScale, showArt: Bool) -> some View {
+    /// 倍率と絵の出し方。縦に原画の高さがほぼ入り、とても大きな文字でないときは前と同じ(絵を出す。k は幅と高さの小さい方)。
+    /// 縦の短い iPhone(SE の 375×667): 幅の倍率のまま、進み具合とカプセルの間の空きを詰めて絵を出す。それでも入らなければ、
+    /// 絵(写真の札と光の輪)を上へずらす(shift、pt。上の光とフィルムが画面の上に隠れる。札が状態の表示にかかるほどなら絵は出さない)
+    nonisolated static func fit(width: CGFloat, height: CGFloat, ax: Bool, upper: CGFloat, lower: CGFloat)
+        -> (k: CGFloat, showArt: Bool, shift: CGFloat) {
+        let col = OwnerArt.columnWidth(width)
+        let k = max(0.40, min(col / OwnerArt.mockWidth, height / OwnerArt.screenHeight))
+        if ax { return (k, false, 0) }
+        if height >= OwnerArt.screenHeight * k * 0.95 { return (k, true, 0) }
+        // iPhone の縦だけ(iPad・横向きは前のまま)。まだ測っていなければ前のまま
+        guard col <= 440, upper > 0, lower > 0 else { return (k, false, 0) }
+        let kw = col / OwnerArt.mockWidth
+        let room = height / kw - upper - lower - WorkingLayout.minGap      // 見出しの上に使える高さ(原画の画素)
+        let shift = max(0, WorkingLayout.titleTop - room)
+        guard shift <= WorkingLayout.maxArtShift else { return (k, false, 0) }
+        return (kw, true, (shift * kw).rounded(.up))
+    }
+
+    private func content(_ sc: OwnerScale, showArt: Bool, shift: CGFloat) -> some View {
         VStack(spacing: 0) {
             if showArt {
-                Color.clear.frame(height: sc.m(WorkingLayout.titleTop))
+                Color.clear.frame(height: sc.m(WorkingLayout.titleTop) - shift)
             } else {
                 Spacer(minLength: 24)
             }
+            upper(sc)
+                .readHeight { upperPx = $0 / sc.k }
+            Spacer(minLength: sc.m(WorkingLayout.minGap))
+            lower(sc)
+                .readHeight { lowerPx = $0 / sc.k }
+        }
+    }
+
+    /// 見出し・段階の文・進み具合
+    private func upper(_ sc: OwnerScale) -> some View {
+        VStack(spacing: 0) {
             Text(highlighted(model.workTitle, "1本"))
                 .font(.system(size: sc.font(33.3), weight: .heavy))
                 .multilineTextAlignment(.center)
@@ -76,7 +111,12 @@ struct WorkingView: View {
                 .accessibilityLabel("進み具合")
                 .accessibilityValue("\(Int(model.progress * 100))パーセント、\(model.status)")
                 .accessibilityIdentifier("progress")
-            Spacer(minLength: sc.m(40))
+        }
+    }
+
+    /// 「アプリを閉じると止まります」・「中止」・下の余白
+    private func lower(_ sc: OwnerScale) -> some View {
+        VStack(spacing: 0) {
             HStack(spacing: sc.m(29)) {
                 Image(systemName: "iphone")
                     .font(.system(size: sc.font(16), weight: .medium))
@@ -214,4 +254,8 @@ enum WorkingLayout {
     static let cancelGap: CGFloat = 36
     /// 「中止」の下(1699)→ 画面の下
     static let bottom: CGFloat = 152
+    /// 進み具合とカプセルの間の空きの最小(原画では約 390)
+    static let minGap: CGFloat = 40
+    /// 縦の短い画面で、絵を上へずらしてよい量(写真の札の上 430 が、SE の状態の表示 20pt = 45 画素より下に残る)
+    static let maxArtShift: CGFloat = 380
 }

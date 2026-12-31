@@ -58,4 +58,32 @@ final class SmallScreenLayoutTests: XCTestCase {
         XCTAssertEqual(fit.cut, 0)
         XCTAssertFalse(fit.sticky)
     }
+
+    // MARK: 処理中
+
+    /// 縦横比が原画と同じ iPhone では前と同じ(幅と高さの小さい方の倍率で、絵を出す)
+    func testWorkingStandardPhonesUnchanged() {
+        for (w, h) in [(440.0, 956.0), (430.0, 932.0), (393.0, 852.0), (390.0, 844.0), (375.0, 812.0)] {
+            let fit = WorkingView.fit(width: w, height: h, ax: false, upper: 216, lower: 364)
+            XCTAssertEqual(fit.k, max(0.40, min(OwnerArt.columnWidth(w) / OwnerArt.mockWidth, h / OwnerArt.screenHeight)), accuracy: 1e-9)
+            XCTAssertTrue(fit.showArt, "\(w)×\(h) で絵が出ない")
+            XCTAssertEqual(fit.shift, 0)
+        }
+    }
+
+    /// iPhone SE: 前は絵を出さなかった。幅の倍率で、空きを詰めて絵を出す(ずらすのは少しだけ)。とても大きな文字では出さない
+    func testWorkingSEShowsArt() {
+        let fit = WorkingView.fit(width: 375, height: 667, ax: false, upper: 216, lower: 364)
+        XCTAssertTrue(fit.showArt)
+        XCTAssertEqual(fit.k, 375 / OwnerArt.mockWidth, accuracy: 1e-9)
+        XCTAssertLessThanOrEqual(fit.shift, WorkingLayout.maxArtShift * fit.k)
+        // 見出しの上 + 見出しから下 + 最小の空きが画面に入る
+        let top = WorkingLayout.titleTop * fit.k - fit.shift
+        XCTAssertLessThanOrEqual(top + (216 + 364 + WorkingLayout.minGap) * fit.k, 667 + 0.5)
+        XCTAssertFalse(WorkingView.fit(width: 375, height: 667, ax: true, upper: 216, lower: 364).showArt)
+        // まだ測っていない最初の 1 回は前のまま(絵を出さない)
+        XCTAssertFalse(WorkingView.fit(width: 375, height: 667, ax: false, upper: 0, lower: 0).showArt)
+        // 文字が大きくて札が状態の表示にかかるほどずらすなら、絵は出さない
+        XCTAssertFalse(WorkingView.fit(width: 375, height: 667, ax: false, upper: 700, lower: 600).showArt)
+    }
 }
