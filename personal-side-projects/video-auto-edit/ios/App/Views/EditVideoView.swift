@@ -756,7 +756,7 @@ struct EditVideoView: View {
                 .tracking(sc.font(EditLayout.doneTracking))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, sc.m(20))
-                .offset(x: sc.m(EditLayout.doneTextDX))
+                .offset(x: sc.m(EditLayout.doneTextDX), y: sc.m(EditLayout.doneTextDY))
         }
         .buttonStyle(EditDoneButtonStyle(height: sc.m(EditLayout.doneHeight)))
         .disabled(model.isBusy || len < EditTrim.minPiece)
@@ -849,15 +849,15 @@ enum EditLayout {
     // 上の帯(‹ 中心 50.5・名前 325.5・リセット 510〜621、縦の真ん中 113)
     static let headerBottom: CGFloat = 150
     static let headerCenterY: CGFloat = 113
-    static let backX: CGFloat = 50.5
-    static let backFont: CGFloat = 21
+    static let backX: CGFloat = 52.5
+    static let backFont: CGFloat = 22.5
     static let titleX: CGFloat = 325.5
-    static let titleFont: CGFloat = 17
+    static let titleFont: CGFloat = 18.2
     static let titleTracking: CGFloat = 0.3
     static let resetLeft: CGFloat = 510
     static let resetRight: CGFloat = 621
     static let resetHeight: CGFloat = 46
-    static let resetFont: CGFloat = 12.4
+    static let resetFont: CGFloat = 13.2
     static let resetTracking: CGFloat = 1.0
     static let resetTop = Color(red: 0x1E / 255, green: 0x1E / 255, blue: 0x20 / 255)
     static let resetBottom = Color(red: 0x19 / 255, green: 0x19 / 255, blue: 0x1B / 255)
@@ -871,8 +871,8 @@ enum EditLayout {
     /// 再生の丸(直径 100、真ん中は (326, 316.5))・三角
     static let playDiameter: CGFloat = 100
     static let playOpacity: Double = 0.55
-    static let playGlyph: CGFloat = 40
-    static let playGlyphDX: CGFloat = 3
+    static let playGlyph: CGFloat = 46
+    static let playGlyphDX: CGFloat = 1
     static let playGlyphDY: CGFloat = 1
     static let playDX: CGFloat = 1.5
     static let playDY: CGFloat = -1
@@ -882,7 +882,7 @@ enum EditLayout {
     static let badgeRadius: CGFloat = 9
     static let badgeRightInset: CGFloat = 14
     static let badgeBottomInset: CGFloat = 15
-    static let badgeFont: CGFloat = 13
+    static let badgeFont: CGFloat = 14
     static let badgeOpacity: Double = 0.55
     // タブ(24〜625、503〜612、角 20)。選んだタブの面(上の角 12)・下の線(5 画素)
     static let tabsTop: CGFloat = 503
@@ -906,11 +906,11 @@ enum EditLayout {
     static let iconOrange = Color(red: 238 / 255, green: 138 / 255, blue: 66 / 255)
     static let iconCenterY: CGFloat = 544.5
     static let iconBox: CGFloat = 36
-    static let labelGap: CGFloat = 9
-    static let tabLabelFont: CGFloat = 12.7
+    static let labelGap: CGFloat = 8
+    static let tabLabelFont: CGFloat = 14.1
     static let tabLabelTracking: CGFloat = 0.3
     static let tGlyph: CGFloat = 43
-    static let slidersGlyph: CGFloat = 30
+    static let slidersGlyph: CGFloat = 34
     // カットのタブ(612〜815)
     static let tabContentHeight: CGFloat = 815 - 612
     /// 吹き出し(上 637、高さ 42、文字の左右 18、先は取っ手の線から 28.5 の所が吹き出しの端)
@@ -918,7 +918,7 @@ enum EditLayout {
     static let bubbleHeight: CGFloat = 42
     static let bubblePadding: CGFloat = 18
     static let bubbleTailInset: CGFloat = 28.5
-    static let bubbleFont: CGFloat = 12.4
+    static let bubbleFont: CGFloat = 12.9
     static let bubbleTracking: CGFloat = 0.2
     static let bubbleFill = Color(red: 0x1B / 255, green: 0x1B / 255, blue: 0x1D / 255)
     static let bubbleEdge = Color.white.opacity(0.14)
@@ -957,13 +957,13 @@ enum EditLayout {
     static let ctrlDiscX: CGFloat = 79.5
     static let ctrlCenterY: CGFloat = 858.5
     static let ctrlDisc: CGFloat = 71
-    static let ctrlGlyph: CGFloat = 25
-    static let ctrlGlyphDX: CGFloat = 2
+    static let ctrlGlyph: CGFloat = 32
+    static let ctrlGlyphDX: CGFloat = 0.5
     static let ctrlGlyphDY: CGFloat = 1
     static let ctrlFill = Color(red: 0x1B / 255, green: 0x1B / 255, blue: 0x1D / 255)
     static let timeX: CGFloat = 324.5
     static let timeCenterY: CGFloat = 860.5
-    static let timeFont: CGFloat = 14
+    static let timeFont: CGFloat = 13.7
     static let timeTracking: CGFloat = 0.2
     static let timeGray = Color.white.opacity(0.78)
     static let fullX: CGFloat = 589.5
@@ -983,9 +983,9 @@ enum EditLayout {
     static let discFill = Color(red: 1, green: 0x84 / 255, blue: 0x2E / 255).opacity(0.13)
     static let discOrange = Color(red: 214 / 255, green: 128 / 255, blue: 62 / 255)
     static let rowTextLeft: CGFloat = 144 - 33
-    static let rowTitleFont: CGFloat = 14.3
-    static let rowSubFont: CGFloat = 11.5
-    static let rowLineGap: CGFloat = 9
+    static let rowTitleFont: CGFloat = 14.9
+    static let rowSubFont: CGFloat = 12.4
+    static let rowLineGap: CGFloat = 6.5
     static let rowTextDY: CGFloat = 1.5
     static let subText = Color.white.opacity(0.76)
     static let chevronFont: CGFloat = 17
@@ -996,9 +996,10 @@ enum EditLayout {
     static let doneHeight: CGFloat = 77
     static let doneTopGap: CGFloat = 18
     static let doneBottomGap: CGFloat = 64
-    static let doneFont: CGFloat = 16.2
+    static let doneFont: CGFloat = 17
     static let doneTracking: CGFloat = 0.6
     static let doneTextDX: CGFloat = 0.5
+    static let doneTextDY: CGFloat = 1.5
     static let doneTop = Color(red: 237 / 255, green: 138 / 255, blue: 53 / 255)
     static let doneBottom = Color(red: 235 / 255, green: 118 / 255, blue: 48 / 255)
     /// 下の板(原画の 1022〜1199 の行。画面の下に付ける)
