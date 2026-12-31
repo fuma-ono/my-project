@@ -29,11 +29,6 @@ final class LoopingPlayer: ObservableObject {
     }
 }
 
-/// できあがりの画面のシート
-enum ResultSheet: String, Identifiable {
-    /// 編集の道具を選ぶ(「編集する」「動画を編集する」)・場面・音楽・字幕
-    case tools, scenes, music, subtitles
-    var id: String { rawValue }
 }
 
 /// できあがりから進む画面(2026-12-31: オーナーの原画の「シェアする」「AIに再編集を依頼」)
@@ -52,8 +47,7 @@ struct ResultScreen: View {
     @ObservedObject var model: EditorModel
     let id: UUID
     @StateObject private var player = LoopingPlayer()
-    @State private var sheet: ResultSheet?
-    /// シェアする・AIに再編集を依頼(画面を重ねる。閉じてから pending を行う)
+    /// シェアする・AIに再編集を依頼・動画を編集する(画面を重ねる。閉じてから pending を行う)
     @State private var push: ResultPush?
     /// シートを閉じた後に行うこと(書き出し直し・次のシートを開く。シートが閉じきってから)
     @State private var pending: (() -> Void)?
@@ -130,10 +124,6 @@ struct ResultScreen: View {
             Button("キャンセル", role: .cancel) {}
         } message: {
             Text("作る前の確認に戻ると、作った動画はこの端末から消えます（選んだ動画はそのままです）")
-        }
-        .sheet(item: $sheet, onDismiss: runPending) { s in
-            sheetContent(s)
-                .screenshotAppearance()
         }
         .navigationDestination(item: $push) { p in
             Group {
@@ -613,37 +603,8 @@ struct ResultScreen: View {
         .accessibilityIdentifier("saveStill")
     }
 
-    // MARK: シート
-
-    @ViewBuilder
-    private func sheetContent(_ s: ResultSheet) -> some View {
-        if let r = model.result(id) {
-            switch s {
-            case .tools:
-                EditToolsSheet(result: r) { next in
-                    pending = { sheet = next }
-                }
-            case .scenes:
-                ScenesSheet(result: r, canRemove: r.context != nil) { removed in
-                    pending = { model.rerender(id, .removeScenes(removed)) }
-                }
-            case .music:
-                MusicSheet(musicOn: r.musicOn) { on in
-                    pending = { model.rerender(id, .music(on)) }
-                }
-            case .subtitles:
-                if let edits = r.subtitleEdits, let ctx = r.context {
-                    SubtitleEditView(videoURL: r.outputURL, videoSize: r.outputSize, edits: edits,
-                                     layout: ctx.subtitleLayout) { newEdits in
-                        pending = { model.rerender(id, .subtitles(newEdits)) }
-                    }
-                }
-            }
-        }
-    }
-
     /// 表紙の行のうち、撮影日の後ろ「13秒・Vlog」(スタイルの名前は作る前の確認のカードと同じ。SNS は「SNS用（縦）」)。
-    /// 2026-12-31 から画面には出さない(原画に無い)。編集のシートの見出しの下に出す
+    /// 2026-12-31 から画面には出さない(原画に無い。前は編集の道具のシートの見出しの下に出していた。テストが形を確かめる)
     nonisolated static func metaRest(duration: Double, style: EditStyle) -> String {
         [Format.seconds(duration), style.cardName].joined(separator: "・")
     }
@@ -1055,83 +1016,6 @@ struct PlayerLayerView: UIViewRepresentable {
     }
 }
 
-/// 「編集する」「動画を編集する」: 編集の道具を選ぶ(場面を外す = カット・字幕を直す = 文字・音楽)。選ぶと閉じて、その道具のシートを開く
-struct EditToolsSheet: View {
-    let result: EditResult
-    let onPick: (ResultSheet) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(ResultScreen.metaRest(duration: result.duration, style: result.style))
-                        .font(.footnote)
-                        .foregroundStyle(OwnerArt.textSoft)
-                    tool("scenesButton", icon: "film.stack", title: "AIが選んだ場面",
-                         detail: result.context != nil ? "\(result.plan.segments.count)場面・いらない場面を外せます（カット）"
-                                                       : "\(result.plan.segments.count)場面・選んだ理由を見られます",
-                         next: .scenes)
-                    if result.canEditSubtitles, let edits = result.subtitleEdits {
-                        tool("editSubtitles", icon: "captions.bubble", title: "字幕を直す",
-                             detail: "\(edits.items.count)件・字幕の文字を直す・消す", next: .subtitles)
-                    }
-                    if result.context != nil {
-                        tool("musicButton", icon: "music.note", title: "音楽",
-                             detail: result.musicOn ? "おまかせ" : "なし（元の音だけ）", next: .music)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-            }
-            .navigationTitle("編集する")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("閉じる") { dismiss() }
-                }
-            }
-        }
-        // とても大きな文字では、はじめから全部の高さで開く(半分の高さでは道具が 1 つしか見えない)
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-        .ownerSheet()
-    }
-
-    private func tool(_ id: String, icon: String, title: String, detail: String, next: ResultSheet) -> some View {
-        Button {
-            onPick(next)
-            dismiss()
-        } label: {
-            HStack(spacing: 14) {
-                OwnerIconBadge(systemName: icon, size: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(OwnerArt.text)
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(OwnerArt.textSoft)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(OwnerArt.textDim)
-            }
-            .padding(16)
-            .frame(minHeight: 64)
-            .background(GlassFill(radius: OwnerArt.cardRadius))
-            .contentShape(RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous))
-        }
-        .buttonStyle(PressDimStyle(pressed: 0.8))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title)
-        .accessibilityValue(detail)
-        .accessibilityIdentifier(id)
-    }
-}
-
 /// AI が選んだ場面(場面の絵・わかる言葉の理由)。場面を外して作り直せる(解析はやり直さない)
 struct ScenesSheet: View {
     let result: EditResult
@@ -1308,68 +1192,6 @@ enum SceneReason {
             text += "。人が写っています"
         }
         return text
-    }
-}
-
-/// 音楽: おまかせ / 音楽なし(元の音だけ)。2 つのカードから選ぶ(作る前の確認のスタイルのカードと同じ選び方: 柿色の縁と光・柿色のチェックの丸)
-struct MusicSheet: View {
-    let musicOn: Bool
-    let onPick: (Bool) -> Void
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    option(true, title: "おまかせ", icon: "music.note",
-                           detail: "動画の雰囲気に合わせて、アプリが作った音楽を入れます。会話の間は音楽を小さくします")
-                    option(false, title: "音楽なし（元の音だけ）", icon: "speaker.wave.2", detail: "撮ったときの音だけにします")
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 14)
-            }
-            .navigationTitle("音楽")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("閉じる") { dismiss() }
-                }
-            }
-        }
-        // とても大きな文字では、引き上げて全部を見られるように .large も
-        .presentationDetents([.medium, .large])
-        .ownerSheet()
-    }
-
-    private func option(_ on: Bool, title: String, icon: String, detail: String) -> some View {
-        let selected = on == musicOn
-        return Button {
-            if on != musicOn { onPick(on) }
-            dismiss()
-        } label: {
-            HStack(spacing: 14) {
-                OwnerIconBadge(systemName: icon, size: 40)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(OwnerArt.text)
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(OwnerArt.textSoft)
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                OwnerSelectMark(selected: selected)
-            }
-            .padding(16)
-            .background(OwnerSelectableFill(selected: selected))
-            .contentShape(RoundedRectangle(cornerRadius: OwnerArt.cardRadius, style: .continuous))
-        }
-        .buttonStyle(PressDimStyle(pressed: 0.85))
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-        .accessibilityIdentifier(on ? "musicAuto" : "musicOff")
     }
 }
 
