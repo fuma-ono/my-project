@@ -29,8 +29,6 @@ final class LoopingPlayer: ObservableObject {
     }
 }
 
-}
-
 /// できあがりから進む画面(2026-12-31: オーナーの原画の「シェアする」「AIに再編集を依頼」)
 enum ResultPush: String, Hashable, Identifiable {
     /// edit = 「動画を編集する」(EditVideoView。「編集する」「動画を編集する」から)
