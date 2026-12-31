@@ -241,7 +241,8 @@ enum EditTrim {
         ctx.music = d.music.isOn
         ctx.moodOverride = d.music.mood
         var stored = ctx
-        stored.text.fixedSubtitles = base.text.fixedSubtitles
+        // できあがりに残す設定には直しを入れない。元から決まった字幕(画面の確かめの見本の字幕)だけは、新しい時刻のものにする
+        stored.text.fixedSubtitles = base.text.fixedSubtitles == nil ? nil : subsBase
         if !subsBase.isEmpty {
             // 今の動画で見えている字幕(直しを入れたもの)を、新しい時刻で焼き込む(行の幅は新しい大きさで確かめ直す)
             let edits = subsEdits ?? SubtitleEditList(events: subsBase)

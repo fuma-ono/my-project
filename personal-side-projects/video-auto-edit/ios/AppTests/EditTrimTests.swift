@@ -172,7 +172,9 @@ final class EditTrimTests: XCTestCase {
         d.subtitleEdits = edits
         let app = try XCTUnwrap(EditTrim.application(for: r, draft: d, baseShortSide: model.renderShortSide))
         XCTAssertEqual(app.stage, "カットしています")
-        XCTAssertNil(app.stored.text.fixedSubtitles, "できあがりに残す設定には、直した字幕を入れない")
+        // できあがりに残す設定には、直した字幕を入れない(この動画の字幕は元から決まった字幕なので、新しい時刻の直す前のもの)
+        XCTAssertEqual(app.stored.text.fixedSubtitles, app.subtitleBase)
+        XCTAssertNotEqual(app.render.text.fixedSubtitles?.map(\.lines), app.subtitleBase.map(\.lines), "書き出しには直した字幕")
 
         // 前の動画の、残す所の映像の色・音の高さ(書き出し直すと前の動画のファイルは消える)。
         // 切った後の区間の真ん中(カットの重ね・最後のフェードアウトから離れた所)で比べる
@@ -199,7 +201,7 @@ final class EditTrimTests: XCTestCase {
         XCTAssertEqual(t.duration, d.end - d.start, accuracy: 0.05, "長さ = 終了 − 開始")
         XCTAssertEqual(t.plan.segments[0].start, r.plan.segments[0].start + d.start, accuracy: 0.002, "最初の区間の始まりが開始の分だけ後ろ")
         XCTAssertEqual(t.context?.music, false)
-        XCTAssertNil(t.context?.text.fixedSubtitles)
+        XCTAssertEqual(t.context?.text.fixedSubtitles, t.subtitleBase)
         XCTAssertFalse(t.savedToPhotos)
 
         // 映像と音: 新しい x 秒 = 前の x + 開始 秒
@@ -211,7 +213,8 @@ final class EditTrimTests: XCTestCase {
             XCTAssertLessThan(diff, 14, "映像が \(x) 秒でずれている")
             XCTAssertEqual(tone, oldTone[i], accuracy: oldTone[i] * 0.12, "音が \(x) 秒でずれている")
         }
-        print("VAE-TEST trim tones (a = 440Hz, b = 330Hz): \(oldTone)")
+        print("VAE-TEST trim tones (a = 440Hz, b = 330Hz の合成の音を 0 を横切る回数で測った値): \(oldTone)")
+        if oldTone.count >= 2 { XCTAssertNotEqual(oldTone.first ?? 0, oldTone.last ?? 0, accuracy: 40, "2 つの動画の音が見分けられない") }
 
         // 字幕: 開始の分だけ前へ。最初の字幕(0.5〜2.0 秒)は 0〜1 秒に縮み、2 つ目は直した文字。焼き込んだ字幕の時刻も同じ
         XCTAssertEqual(t.subtitleBase.count, expectedSubs.count)
