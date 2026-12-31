@@ -15,7 +15,7 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
 - ブランチ: `claude/video-autoedit-ios-app`(`claude/video-autoedit-q06-sports` から分岐)
 - CI: `.github/workflows/video-auto-edit-ios.yml`(GitHub Actions の macOS ランナー。Mac が手元になくてもビルドとテストができる)
 
-## 「動画を編集する」をオーナーの原画に(2026-12-31、iOS 担当 A、a5ce4ac・d00ee83・6293f43)
+## 「動画を編集する」をオーナーの原画に(2026-12-31〜2027-01-01、iOS 担当 A、a5ce4ac・d00ee83・6293f43・bb1c91d・ff91101・58774ef・fd9449e)
 
 オーナーの指示「これも再現して」(「動画を編集する」の画面)。原画: /mnt/project-files/vae-eval/icon-owner/EditA-owner-mock.jpeg
 (644×1199 の JPEG、sha256 3e70cbc2…208b。動かしていない・変えていない。同じものを `ios/tools/owner-mocks/` に置き、`tools/owner_screens.py` で確かめる)。
@@ -77,6 +77,20 @@ iPhone / iPad 向けのネイティブアプリ(SwiftUI、iOS 17 以上、日本
   `ScreenshotTests.test01` で取っ手を動かして「編集を完了する」→ 短くなったできあがり(CI: 0:03.3〜0:11.8、14 秒 → 8 秒)。test05(大きな文字)・test06(iPad)でこの画面を撮る。
   `DeviceLayoutTests` でこの画面の押す所 44pt・タブ・取っ手・「編集を完了する」が画面の中・重ならないこと
 - 新しい画像: 06_edit_video・06_edit_subtitles・06_edit_other・06_edit_trimmed・05_result_trimmed・08_music(音楽のタブ)・06_edit_ax(_scrolled)・06_edit_portrait(iPad)
+
+### 原画との重ね(CI の 6.9 インチ 1320×2868。原画を 1320 幅に Lanczos で広げ、0〜1022 の行は上から・1022〜1199 の行は下に付けて重ねる。状態の表示・ホームの印は除く。`icon-owner/compare_edit.py`)
+- 測った run: 63ecd75(1 回目の合わせを入れた後)のスクリーンショットのジョブ https://github.com/fuma-ono/my-project/actions/runs/53036739312
+- 画素の差の平均(0〜255、動画・コマの帯の中を除く): **画面全体 4.55**。絵の所(左下の光・右下のフィルム)**0.33**、再生の行 4.6、完了のボタン 5.2、タブ 7.1、吹き出し 9.4、BGM の行 9.6、上の帯 11.0
+  (文字の縁の線の違い。書体の描き方)。動画の中 31.2・コマの帯 31.9(コマが原画の写真と違う)
+- 部品の位置(明るい・柿色の画素の外の四角、画面の画素): ‹・名前・リセット・再生の三角・長さの札・タブの印と名前・下の線・時刻・全画面・BGM の印・完了の文字は **±4 画素以内**(6.9 インチで 1.4pt)。
+  BGM の行の文字 +5 画素・矢印 −4 画素・その他の印の高さは 2 回目(fd9449e)で直した(まだ撮っていない)。終了の吹き出しは文字が「0:14.3」(サンプルの本当の長さ。原画は 0:14.0)で幅が違う
+- 1 回目(a5ce4ac〜bb1c91d)は文字が 5〜11% 小さかった → 58774ef で合わせた
+- 画像: /mnt/project-files/vae-eval/icon-owner/ の `edit_overlay.png`・`edit_diff.png`・`compare_edit.png`・`shot_06_edit_*`・`shot_05_result_trimmed_iphone.png`
+
+### CI の結果(63ecd75 = この画面の 1 回目の合わせまでとシェアする・再編集の B の分、push の run https://github.com/fuma-ono/my-project/actions/runs/53036739312 、CI のログで確認)
+- VAECore `swift test` 127 件(1 件スキップ、失敗 0)、App の build + test **141 件**(2 件スキップ = 前からの端末だけの 2 件、失敗 0。`EditTrimTests` 7 件成功)・速さ(Release)・実機向けビルド・Release の確認・strict concurrency(新しいファイルの警告なし)成功
+- スクリーンショット 成功(test01 で取っ手を 0:03.3〜0:11.8 に動かし、完了で 14 秒 → 8 秒)。layout ジョブ 成功(7 通りすべて。タブの押す所は 86×56pt。前の run で選んでいないタブが 21〜41pt 幅だったのを ff91101 で直した)
+- 途中: a5ce4ac〜6293f43 の run は、消したシートの余分な } でビルドが通らなかった(bb1c91d で直した)。重複の pull_request の run は取り消した
 
 ## シェアする・AIに再編集を依頼をオーナーの原画に(2026-12-31〜2027-01-01、iOS 担当 B、ad3c7c1・e84b8a9・63ecd75)
 
