@@ -243,7 +243,7 @@ final class DeviceLayoutTests: VAEUITestCase {
                          ("音楽", app.buttons["musicButton"]), ("その他", app.buttons["editTab-other"])])
         let bgm = app.buttons["bgmRow"]
         if !bgm.isHittable { app.swipeUp(); sleep(1); snap("L06_edit_video_scrolled") }
-        assertTapSize(bgm, "BGMを追加する")
+        assertTapSize(bgm, "BGMを選ぶ")
         app.swipeDown()
         sleep(1)
 
@@ -364,7 +364,7 @@ final class DeviceLayoutTests: VAEUITestCase {
         snap("L16_reedit")
         assertOnScreen(app.buttons["reeditBack"], app, "AIに再編集を依頼の ‹")
         for id in ["remake-cinema", "remake-vlog", "remake-energetic"] { assertTapSize(app.buttons[id], id) }
-        assertNoOverlap([("シネマ風", app.buttons["remake-cinema"]), ("ナチュラル", app.buttons["remake-vlog"]),
+        assertNoOverlap([("ゆったり", app.buttons["remake-cinema"]), ("ナチュラル", app.buttons["remake-vlog"]),
                          ("エネルギッシュ", app.buttons["remake-energetic"])])
         assertTapSize(app.descendants(matching: .any)["reeditText"], "文の欄")
         let submit = app.buttons["reeditSubmit"]

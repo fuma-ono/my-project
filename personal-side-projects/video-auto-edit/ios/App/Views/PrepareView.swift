@@ -25,7 +25,7 @@ struct PrepareView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let col = OwnerArt.columnWidth(geo.size.width)
+            let col = Self.columnWidth(geo.size, largeText: ax)
             let k = col / OwnerArt.mockWidth
             let narrow = col < geo.size.width - 1
             let sc = OwnerScale(k: k, type: typeUnit / 100)
@@ -93,6 +93,17 @@ struct PrepareView: View {
         // (OS の戻るボタンはアプリの柿色のガラスになり、原画と違うため)
         .toolbar(.hidden, for: .navigationBar)
         .sensoryFeedback(.selection, trigger: model.styleID)
+    }
+
+    /// 欄の幅(pt)。iPhone の縦は画面の幅(6.9 インチの並びはそのまま)。欄より広い画面(iPad・横向き)では、ほかの原画の画面と同じ
+    /// 560pt を上限に、原画の高さ(1851 画素)が画面の高さに入る幅まで縮める(L12、2027-01-01: iPad の横では原画が画面に入らず、
+    /// スタイルのカードの下半分が下の「1本にまとめる」の後ろに隠れていた)。縦横の比は変えない(小さな iPhone と同じ縮め方)。
+    /// いちばん小さな iPhone の幅 375pt より狭くはしない(それでも入らない低い画面はスクロール)。とても大きな文字では縮めない(スクロール)
+    nonisolated static func columnWidth(_ size: CGSize, largeText: Bool) -> CGFloat {
+        let col = OwnerArt.columnWidth(size.width)
+        guard !largeText, col < size.width - 1 else { return col }
+        let fit = (size.height * OwnerArt.mockWidth / PrepareLayout.screenHeight).rounded(.down)
+        return min(col, max(375, fit))
     }
 
     /// 戻るボタン(原画: 中心 (81, 165)・直径 88 画素の暗い丸、白い矢印)。スクロールしても同じ所

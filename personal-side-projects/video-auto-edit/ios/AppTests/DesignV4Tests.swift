@@ -106,6 +106,26 @@ final class DesignV4Tests: XCTestCase {
         XCTAssertFalse(EditStyle.all.map(\.cardName).contains("シネマ"))
     }
 
+    /// L12(2027-01-01): 作る前の確認の欄の幅。iPhone の縦は画面の幅のまま。iPad の横では原画の高さ(1851 画素)が画面に入る幅まで縮める
+    /// (前は 560pt のままで、スタイルのカードの下半分が「1本にまとめる」の後ろに隠れた)。375pt より狭くしない。とても大きな文字では縮めない
+    func testPrepareColumnFitsTheScreenHeight() {
+        // iPhone の縦(6.9 インチ・SE)は画面の幅
+        XCTAssertEqual(PrepareView.columnWidth(CGSize(width: 440, height: 956), largeText: false), 440)
+        XCTAssertEqual(PrepareView.columnWidth(CGSize(width: 375, height: 667), largeText: false), 375)
+        // iPad 13 インチの縦は前と同じ 560
+        XCTAssertEqual(PrepareView.columnWidth(CGSize(width: 1032, height: 1376), largeText: false), 560)
+        // iPad 13 インチ・11 インチの横: 原画の全体が画面の高さに入る
+        for size in [CGSize(width: 1376, height: 1032), CGSize(width: 1194, height: 834)] {
+            let col = PrepareView.columnWidth(size, largeText: false)
+            XCTAssertLessThan(col, 560, "\(size)")
+            XCTAssertLessThanOrEqual(col * PrepareLayout.screenHeight / OwnerArt.mockWidth, size.height, "\(size)")
+            XCTAssertGreaterThan(col * PrepareLayout.screenHeight / OwnerArt.mockWidth, size.height - 2, "\(size)")
+        }
+        // 低すぎる画面(iPhone の横)は 375 まで(その先はスクロール)。とても大きな文字では縮めない
+        XCTAssertEqual(PrepareView.columnWidth(CGSize(width: 956, height: 440), largeText: false), 375)
+        XCTAssertEqual(PrepareView.columnWidth(CGSize(width: 1376, height: 1032), largeText: true), 560)
+    }
+
     /// 細かい設定の要約(SNS のときは撮影日を入れない。どちらも切なら「なし」)
     func testDetailsSummary() {
         XCTAssertEqual(PrepareView.detailsSummary(subtitles: true, title: true, styleID: "vlog"), "字幕・撮影日")

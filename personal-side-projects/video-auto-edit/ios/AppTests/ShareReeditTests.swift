@@ -114,14 +114,14 @@ final class ShareReeditTests: XCTestCase {
         XCTAssertEqual(1185 + L.sectionSlot + L.boxGap, 1244.5, accuracy: 0.05)
         XCTAssertEqual(1244.5 + L.boxHeight + L.counterGap + L.counterSlot + L.buttonGap, 1528.5, accuracy: 0.05)
         XCTAssertEqual(UIImage(named: "OwnerReeditPlate")?.size, CGSize(width: 851, height: 1847))
-        // 原画のカード: シネマ風(= ゆったり cinema)・ナチュラル(= vlog)・エネルギッシュ(= energetic)
-        XCTAssertEqual(ReeditOption.all.map(\.name), ["シネマ風", "ナチュラル", "エネルギッシュ"])
+        // カード: ゆったり(= cinema。原画は「シネマ風」、2027-01-01 に直した)・ナチュラル(= vlog)・エネルギッシュ(= energetic)
+        XCTAssertEqual(ReeditOption.all.map(\.name), ["ゆったり", "ナチュラル", "エネルギッシュ"])
         XCTAssertEqual(ReeditOption.all.map(\.style.id), ["cinema", "vlog", "energetic"])
         for o in ReeditOption.all { XCTAssertNotNil(UIImage(named: o.art), "\(o.art) が無い") }
-        // Vlog の動画では、原画どおりシネマ風を選んでおく。ゆったりの動画ではナチュラル
-        XCTAssertEqual(ReeditOption.initial(current: "vlog").name, "シネマ風")
+        // Vlog の動画では、原画どおり左のゆったりを選んでおく。ゆったりの動画ではナチュラル
+        XCTAssertEqual(ReeditOption.initial(current: "vlog").name, "ゆったり")
         XCTAssertEqual(ReeditOption.initial(current: "cinema").name, "ナチュラル")
-        XCTAssertEqual(ReeditOption.initial(current: "sns").name, "シネマ風")
+        XCTAssertEqual(ReeditOption.initial(current: "sns").name, "ゆったり")
         XCTAssertEqual(ReeditScreen.placeholder, "例：もう少し明るくしてください\nテロップを追加してください　など")
         XCTAssertEqual(EditStyle.energetic.cardName, "エネルギッシュ")
     }

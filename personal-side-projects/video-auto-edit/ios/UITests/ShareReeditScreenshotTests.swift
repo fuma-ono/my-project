@@ -27,7 +27,7 @@ final class ShareReeditScreenshotTests: VAEUITestCase {
         sleep(1)
     }
 
-    /// iPhone: シェアする(保存の前・保存した後・TikTok → 共有の画面)、AIに再編集を依頼(何も書いていない・文を書いた後)→ 依頼 → シネマ風のできあがり
+    /// iPhone: シェアする(保存の前・保存した後・TikTok → 共有の画面)、AIに再編集を依頼(何も書いていない・文を書いた後)→ 依頼 → ゆったりのできあがり
     @MainActor
     func test01_ShareAndReedit() throws {
         try XCTSkipIf(isPad, "iPad は testIPad")
@@ -49,13 +49,13 @@ final class ShareReeditScreenshotTests: VAEUITestCase {
         snap("14_share_saved")
         backToResult(app, from: "shareBack")
 
-        // AIに再編集を依頼(Vlog の動画では原画どおりシネマ風が選んである)
+        // AIに再編集を依頼(Vlog の動画では原画どおり左のゆったりが選んである)
         openRestyle(app)
         sleep(2)
         snap("15_reedit")
         let cinema = app.buttons["remake-cinema"]
-        XCTAssertTrue(cinema.exists, "シネマ風のカードが無い")
-        XCTAssertTrue(cinema.isSelected, "シネマ風が選ばれていない")
+        XCTAssertTrue(cinema.exists, "ゆったりのカードが無い")
+        XCTAssertTrue(cinema.isSelected, "ゆったりが選ばれていない")
         XCTAssertTrue(app.buttons["remake-vlog"].exists && app.buttons["remake-energetic"].exists)
         XCTAssertTrue(app.buttons["reeditSubmit"].isEnabled)
         // 文の欄を押すと、見本の依頼が入る(-VAEReeditDemoText)。読み替えた内容と、反映できない所が出る
@@ -75,7 +75,7 @@ final class ShareReeditScreenshotTests: VAEUITestCase {
         if !submit.isHittable { app.swipeUp(); sleep(1) }
         snap("15_reedit_typed_scrolled")
         submit.tap()
-        waitForResult(app, title: "シネマ風")
+        waitForResult(app, title: "ゆったり")
         snap("15_reedit_result")
 
         // できあがり → シェアする → TikTok(写真に保存して、共有の画面)

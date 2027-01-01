@@ -597,7 +597,7 @@ struct ShareScreen: View {
 
     /// 「その他のアプリで共有」: iOS の共有の画面(ShareLink 1 つ)
     private func otherAppsRow(_ r: EditResult, _ sc: MockScale) -> some View {
-        // 再編集で作った動画は、帯と同じカードの名前(「シネマ風」。前は中の名前の「ゆったり」と出て、画面の名前と違った)
+        // 再編集で作った動画は、帯と同じカードの名前(「ゆったり」「ナチュラル」「エネルギッシュ」。前は中の名前で出て、画面の名前と違うことがあった)
         let title = "Clipwrap・" + [r.day.map(Format.day), r.reeditName ?? r.style.cardName].compactMap { $0 }.joined(separator: "・")
         let preview = r.thumbnail.map { Image(uiImage: $0) } ?? Image(systemName: "film")
         return ShareLink(item: r.outputURL, preview: SharePreview(title, image: preview)) {

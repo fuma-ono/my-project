@@ -59,7 +59,7 @@ struct EditResult: Identifiable {
     var thumbnail: UIImage?
     /// 写真に保存した動画の目印(PHAsset の localIdentifier。「Instagramにシェア」で使う)。書き出し直すと消す
     var photosLocalID: String?
-    /// 「AIに再編集を依頼」で作ったときのスタイルの名前(原画のカードの名前「シネマ風」「ナチュラル」「エネルギッシュ」)と、反映した内容
+    /// 「AIに再編集を依頼」で作ったときのスタイルの名前(カードの名前「ゆったり」「ナチュラル」「エネルギッシュ」)と、反映した内容
     var reeditName: String?
     var reeditApplied: [String] = []
 
@@ -78,7 +78,7 @@ struct EditResult: Identifiable {
     /// SNS 用が 15 秒より短くなったときの知らせ
     static func lengthNotes(styleID: String, duration: Double) -> [String] {
         guard styleID == EditStyle.sns.id, duration > 0, duration < 15 else { return [] }
-        return ["素材が少ないため\(Int(duration.rounded()))秒になりました。動画を増やすと長くなります"]
+        return ["素材が少ないため\(Format.wholeSeconds(duration))秒になりました。動画を増やすと長くなります"]
     }
 }
 
@@ -820,7 +820,7 @@ final class EditorModel: ObservableObject {
         makeReeditVersion(of: id, style: style, request: ReeditRequest())
     }
 
-    /// 「AIに再編集を依頼」(2026-12-31): 選んだスタイル(シネマ風 = cinema・ナチュラル = vlog・エネルギッシュ = energetic)と、
+    /// 「AIに再編集を依頼」(2026-12-31): 選んだスタイル(ゆったり = cinema・ナチュラル = vlog・エネルギッシュ = energetic)と、
     /// 文の依頼を読み替えた設定(ReeditRequest)で、同じ解析から別の動画を作る(元のできあがりは残す)。
     /// 依頼が空で、そのスタイルの動画がもうあれば、作り直さずにそれを出す。name: 画面に出すスタイルの名前(できあがりの帯)
     func makeReeditVersion(of id: UUID, style chosen: EditStyle, request asked: ReeditRequest, name: String? = nil) {
@@ -1181,15 +1181,24 @@ enum Thumbnailer {
 
 /// 画面の文字の形(数字・英字と日本語の間に空白を入れない)
 enum Format {
+    /// 秒を画面に出す整数の秒にする、アプリでただ 1 つの決まり(L11、2027-01-01): 0.5 秒からは上へ(四捨五入)。
+    /// 長さの札・再生の行の時刻・「14秒」・知らせの秒は、みなこれを通す(前は再生の行だけ切り捨てで、8.5 秒が 0:09 と 00:08 に分かれた)。
+    /// 足し算の誤差(8.4999999)で分かれないよう、先に 1/1000 秒に丸める
+    static func wholeSeconds(_ s: Double) -> Int {
+        guard s.isFinite, s > 0 else { return 0 }
+        let ms = Int((s * 1000).rounded())
+        return (ms + 500) / 1000
+    }
+
     /// 21 → "0:21"
     static func duration(_ s: Double) -> String {
-        let n = max(0, Int(s.rounded()))
+        let n = wholeSeconds(s)
         return String(format: "%d:%02d", n / 60, n % 60)
     }
 
     /// 完成動画の長さ(「14秒」「1分5秒」)
     static func seconds(_ s: Double) -> String {
-        let n = max(0, Int(s.rounded()))
+        let n = wholeSeconds(s)
         if n < 60 { return "\(n)秒" }
         return n % 60 == 0 ? "\(n / 60)分" : "\(n / 60)分\(n % 60)秒"
     }

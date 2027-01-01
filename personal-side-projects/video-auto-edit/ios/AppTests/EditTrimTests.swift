@@ -123,10 +123,31 @@ final class EditTrimTests: XCTestCase {
         XCTAssertEqual(EditTrim.bubbleTime(0), "0:00.0")
         XCTAssertEqual(EditTrim.bubbleTime(14), "0:14.0")
         XCTAssertEqual(EditTrim.bubbleTime(65.26), "1:05.3")
-        XCTAssertEqual(EditTrim.clockTime(14.9), "00:14")
+        // 秒の決まりは長さの札と同じ(L11、2027-01-01 から四捨五入。前は切り捨てで 14.9 秒が 00:14 だった)
+        XCTAssertEqual(EditTrim.clockTime(14.9), "00:15")
+        XCTAssertEqual(EditTrim.clockTime(14.4), "00:14")
         XCTAssertEqual(EditTrim.clockTime(0), "00:00")
         XCTAssertEqual(EditTrim.badge(14.0), "0:14")
         XCTAssertEqual(MusicMood.allCases.map(\.label), ["明るい", "おだやか", "エモーショナル"])
+    }
+
+    /// L11(2027-01-01): 切った動画の長さ 8.5 秒が、長さの札では 0:09、再生の行では 00:08 と出ていた。
+    /// 長さを出す所(札・再生の行・まとめの「計」・「9秒」・知らせ)は、みな同じ決まり(0.5 秒からは上へ)で同じ秒になる
+    func testEveryDurationDisplayUsesOneRoundingRule() {
+        for (t, n) in [(0.0, 0), (0.49, 0), (0.5, 1), (8.4, 8), (8.5, 9), (8.4999999, 9), (8.51, 9), (14.9667, 15), (59.5, 60), (65.26, 65),
+                       (-1, 0), (.nan, 0), (.infinity, 0)] {
+            XCTAssertEqual(Format.wholeSeconds(t), n, "\(t)")
+            let mm = String(format: "%02d:%02d", n / 60, n % 60)
+            let m = String(format: "%d:%02d", n / 60, n % 60)
+            XCTAssertEqual(EditTrim.clockTime(t), mm, "再生の行 \(t)")
+            XCTAssertEqual(EditTrim.badge(t), m, "長さの札 \(t)")
+            XCTAssertEqual(Format.duration(t), m, "長さ \(t)")
+            XCTAssertEqual(Format.seconds(t), n < 60 ? "\(n)秒" : (n % 60 == 0 ? "\(n / 60)分" : "\(n / 60)分\(n % 60)秒"), "秒 \(t)")
+        }
+        // 札と再生の行の「/ 長さ」が同じ秒(8.5 秒)
+        XCTAssertEqual(EditTrim.badge(8.5), "0:09")
+        XCTAssertEqual(EditTrim.clockTime(8.5), "00:09")
+        XCTAssertEqual(EditResult.lengthNotes(styleID: "sns", duration: 8.5), ["素材が少ないため9秒になりました。動画を増やすと長くなります"])
     }
 
     // MARK: - 実際に切って書き出し直す

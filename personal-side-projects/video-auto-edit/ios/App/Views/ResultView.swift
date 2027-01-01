@@ -525,7 +525,7 @@ struct ResultScreen: View {
         }
         .buttonStyle(PressDimStyle(pressed: 0.8))
         .disabled(r.context == nil)
-        .accessibilityHint("シネマ風・ナチュラル・エネルギッシュから選び、直したい所を書いて、同じ動画から別の動画を作ります")
+        .accessibilityHint("ゆったり・ナチュラル・エネルギッシュから選び、直したい所を書いて、同じ動画から別の動画を作ります")
         .accessibilityIdentifier("restyleRow")
     }
 

@@ -274,6 +274,13 @@ final class ScreenshotTests: VAEUITestCase {
         snap("01_home_landscape")
         openSamples(app)
         snap("02_prepare_landscape")
+        // L12(2027-01-01): 横の iPad で、スタイルのカードが下の「1本にまとめる」の後ろに隠れない(前は下半分が隠れた)
+        let start = app.buttons["startEdit"]
+        for id in ["style-vlog", "style-sns", "style-cinema"] {
+            let card = app.buttons[id]
+            XCTAssertTrue(card.exists, "\(id) が無い")
+            XCTAssertLessThanOrEqual(card.frame.maxY, start.frame.minY, "\(id) が「1本にまとめる」に重なる: \(card.frame) / \(start.frame)")
+        }
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
         snapHomeScreenIcon("13_homescreen_icon")

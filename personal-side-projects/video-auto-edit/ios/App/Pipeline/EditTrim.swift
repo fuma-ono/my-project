@@ -284,13 +284,13 @@ enum EditTrim {
         return String(format: "%d:%02d.%d", d / 600, (d / 10) % 60, d % 10)
     }
 
-    /// 00:00(再生の行の時刻)
+    /// 00:00(再生の行の時刻)。秒の決まりは長さの札と同じ Format.wholeSeconds(L11: 前は切り捨てで、8.5 秒が 00:08、札は 0:09 だった)
     static func clockTime(_ t: Double) -> String {
-        let n = max(0, Int(t.rounded(.down)))
+        let n = Format.wholeSeconds(t)
         return String(format: "%02d:%02d", n / 60, n % 60)
     }
 
-    /// 長さの札(0:14。0.5 秒より短い端数は切り捨てず四捨五入。Format.duration と同じ)
+    /// 長さの札(0:14。Format.duration と同じ決まり Format.wholeSeconds)
     static func badge(_ t: Double) -> String { Format.duration(t) }
 }
 

@@ -6,7 +6,7 @@ import VAECore
 /// 「動画を編集する」(オーナーの原画 EditA-owner-mock.jpeg、644×1199、2026-12-31「これも再現して」)。
 /// できあがりの「編集する」「動画を編集する」から開く。上の帯(‹・「動画を編集する」・ガラスの「リセット」)、動画のカード(再生の丸・長さの札)、
 /// ガラスのタブ(カット・字幕・音楽・その他)、カットのタブは切り取り(開始・終了の吹き出しと柿色の取っ手、できあがりのコマの帯)、
-/// 再生の行(再生・時刻・全画面)、「BGMを追加する」の行、柿色の「編集を完了する」。
+/// 再生の行(再生・時刻・全画面)、「BGMを選ぶ」の行(原画は「BGMを追加する」。2027-01-01「文言を直して」)、柿色の「編集を完了する」。
 /// 背景は原画から切り出した上の帯(左上のフィルム)と下の板(左下の光・右下のフィルム)、間は原画の地の色の無地(EditLayout.bg)。
 /// 原画は 6.9 インチより縦が短い(644×1199 = 440×819pt)ので、上から並べ、「編集を完了する」と下の板は画面の下に付ける。
 /// 直しは画面の中だけに持ち(EditDraft)、「編集を完了する」でまとめて 1 回書き出し直す(EditTrim.application → EditorModel.rerender(.edits))
@@ -730,7 +730,7 @@ struct EditVideoView: View {
         Button {
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { tab = .music }
         } label: {
-            EditRowLabel(sc: sc, title: "BGMを追加する", subtitle: "おすすめの音楽から選べます") { side in
+            EditRowLabel(sc: sc, title: "BGMを選ぶ", subtitle: "音楽の雰囲気を選べます") { side in
                 BeamedNotes(lineWidth: sc.m(3.2))
                     .frame(width: side * 31 / 57, height: side * 36 / 57)
                     .offset(x: sc.m(-1), y: sc.m(0.5))
@@ -738,9 +738,9 @@ struct EditVideoView: View {
         }
         .buttonStyle(PressDimStyle(pressed: 0.8))
         .disabled(r.context == nil)
-        .accessibilityLabel("BGMを追加する")
+        .accessibilityLabel("BGMを選ぶ")
         .accessibilityValue(musicName(d.music, r))
-        .accessibilityHint("おすすめの音楽から選べます")
+        .accessibilityHint("音楽の雰囲気を選べます")
         .accessibilityIdentifier("bgmRow")
         .padding(.leading, sc.m(EditLayout.bgmLeft))
         .padding(.trailing, sc.m(EditLayout.mockWidth - EditLayout.bgmRight))

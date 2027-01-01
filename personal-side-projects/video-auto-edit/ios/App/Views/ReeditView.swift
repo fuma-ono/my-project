@@ -113,7 +113,8 @@ enum ReeditLayout {
     static let infoLineFont: CGFloat = 12.8
 }
 
-/// 3 つの仕上がりスタイル(原画のカード)。シネマ風 = cinema(作る前の確認の「ゆったり」)、ナチュラル = vlog、エネルギッシュ = energetic
+/// 3 つの仕上がりスタイル(原画のカード)。ゆったり = cinema(作る前の確認の「ゆったり」と同じ名前。原画は「シネマ風」で、オーナーの「文言を直して」で
+/// 2027-01-01 に直した)、ナチュラル = vlog、エネルギッシュ = energetic
 struct ReeditOption: Identifiable, Equatable, Sendable {
     let style: EditStyle
     let name: String
@@ -122,12 +123,12 @@ struct ReeditOption: Identifiable, Equatable, Sendable {
     var id: String { style.id }
 
     static let all: [ReeditOption] = [
-        ReeditOption(style: .cinema, name: "シネマ風", lines: "映画のような\n美しい仕上がり", art: "OwnerReeditCinema"),
+        ReeditOption(style: .cinema, name: "ゆったり", lines: "ゆっくり流れる\n落ち着いた仕上がり", art: "OwnerReeditCinema"),
         ReeditOption(style: .vlog, name: "ナチュラル", lines: "自然でやさしい\n雰囲気", art: "OwnerReeditNatural"),
         ReeditOption(style: .energetic, name: "エネルギッシュ", lines: "より鮮やかで\n印象的に", art: "OwnerReeditEnergetic"),
     ]
 
-    /// 最初に選んでおくカード: 今の動画と違うスタイルのうち最初のもの(Vlog の動画では原画どおりシネマ風)
+    /// 最初に選んでおくカード: 今の動画と違うスタイルのうち最初のもの(Vlog の動画では原画どおり左のゆったり)
     static func initial(current: String) -> ReeditOption {
         all.first { $0.style.id != current } ?? all[0]
     }
