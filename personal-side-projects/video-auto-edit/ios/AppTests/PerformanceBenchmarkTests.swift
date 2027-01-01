@@ -57,10 +57,7 @@ final class PerformanceBenchmarkTests: XCTestCase {
         if let s = await Self.store.get() { return s }
         let dir = Self.root.appendingPathComponent("clips", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        // 撮影日のタイトルの字が実行した日で変わると、legacy と fast の見た目の差も変わる(2027-01-01 に 0.51 → 1.66)。
-        // 比べるのは合成のしかたの違いだけなので、撮影日は決めた日(2026-12-31 12:00 UTC)にする
-        let made = try await SampleVideoMaker.make(in: dir.appendingPathComponent("samples"), width: 640, height: 360, seconds: 5,
-                                                   now: Date(timeIntervalSince1970: 1_798_718_400))
+        let made = try await SampleVideoMaker.make(in: dir.appendingPathComponent("samples"), width: 640, height: 360, seconds: 5)
         let port = dir.appendingPathComponent("portrait.mov")
         try await SyntheticVideo.write(to: port, width: 480, height: 270, seconds: 4, pattern: .scene(seed: 2),
                                        transform: SyntheticVideo.portraitTransform(bufferHeight: 270), toneHz: 440)
@@ -87,6 +84,10 @@ final class PerformanceBenchmarkTests: XCTestCase {
             sources[i] = u
         }
         let analyzeWall = Date().timeIntervalSince(t0)
+        // 撮影日は作った時刻(サンプルは今 −1.5 時間〜、縦の動画は書いた時刻)なので、日付をまたぐ時刻に走ると
+        // タイトルが「2026.12.31 – 2027.01.01」のように長くなり、legacy と fast の差が 0.51 → 1.66 に変わる(2027-01-01 に落ちた)。
+        // 比べたいのは合成のしかたの違いだけなので、撮影日を決めた日にそろえる
+        for i in clips.indices { clips[i].captureDate = "2026-12-31" }
         // 字幕(決まった語。CI のシミュレーターでは端末内の日本語の音声認識が使えないため)
         var words: [TranscriptWord] = []
         for (i, ch) in Array("今日は海に来ました。風が気持ちいいです。").enumerated() {
