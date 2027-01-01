@@ -66,11 +66,17 @@ AIに再編集を依頼のカード・文の欄・再編集を依頼するが 44
 - VAECore `ReeditRequestTests` に 5 件: `testNegationsAreNotReadBackwards`・`testTwoTopicsInOneClause`・`testLengthWordings`・`testEmojiAndScreenCount`・`testApplicableDropsWhatThisVideoCannotDo`(前からの 12 件はそのまま通る)
 - App `NewScreensQATests`(5 件): シェアの知らせ・完了に要る長さ・縦の動画の出し方・依頼の長さの知らせ、**実際に再編集を 2 回書き出す**(反映できる所だけの記録・選んだ音楽の雰囲気・長さの知らせ・依頼なしの版を 1 本だけ作って次は出す・反映できない依頼だけなら作らない)
 - UI `DeviceLayoutTests.testE_ShareReeditAndLandscapeEdit`(layout ジョブの SE・mini・16e・Plus)
-- UI テストの押す操作のやり直し(確かめることは変えていない): `ScreenshotTests.test01` の字幕を消すボタンと、`DeviceLayoutTests.testA` のこのアプリについてのボタンは、
-  押しても画面が変わらないことが 5479b2d の CI で 1 回ずつあった(画面は押す前のまま。ほかの端末・前の run では通る)。変わらなければ、もう一度だけ押す
+- UI テストの押す操作のやり直し(確かめることは変えていない): `ScreenshotTests.test01` の字幕を消すボタン、`DeviceLayoutTests.testA` のこのアプリについてのボタン、`ShareReeditScreenshotTests` の「シェアする」の行は、
+  押しても画面が変わらないことが 5479b2d・0702065 の CI で 1 回ずつあった(画面は押す前のまま。ほかの端末・前の run では通る)。変わらなければ、もう一度だけ押す
 
 ### CI の結果
-(下の run を待っている。結果はこの後のコミットで書く)
+- 5479b2d(push の run https://github.com/fuma-ono/my-project/actions/runs/53110276594 、CI のログで確認): VAECore `swift test` **132 件**(1 件スキップ、失敗 0。`ReeditRequestTests` 17 件)、
+  App の build + test **146 件**(2 件スキップ = 前からの端末だけの 2 件、失敗 0。`NewScreensQATests` 5 件)・速さ(Release)・実機向けビルド・Release の確かめ(問題 0 件)・strict concurrency 成功。
+  スクリーンショットは `ScreenshotTests.test01` の字幕を消すボタンの押す操作が届かずに 1 回失敗、layout は新しい testE が mini・16e・Plus の上の帯の押す所(上の #18)で失敗、16e の testA はこのアプリについての押す操作が届かずに 1 回失敗 → 0702065 で直した
+- 0702065(run https://github.com/fuma-ono/my-project/actions/runs/53126181986 ): VAECore 132 件(1 スキップ・失敗 0)、App 146 件(2 スキップ・失敗 0)ほか成功、**layout ジョブ 成功**(SE 標準・xxxLarge・AX3、13 mini、16e、16 Plus、17 Pro Max の 7 通り、失敗 0。
+  シェアするの ‹ の押す所の上は mini 50・16e 47・Plus 59pt = 状態の表示の下、SE は前と同じ 20pt)。スクリーンショットは iPhone 9 件(1 件は iPad だけ)すべて成功、iPad の `ShareReeditScreenshotTests.testIPad` だけ、できあがりが出た直後の「シェアする」の押す操作が届かずに失敗(画面は押す前のまま)→ 次のコミットで、出なければもう一度だけ押すようにした
+- 6.9 インチの画面の画素: 0702065 のスクリーンショットの 05_result_vlog・14_share・15_reedit は前の画像(`icon-owner/shot_*`)と 1 画素も違わない。06_edit_video は帯のコマの中の撮影日のタイトル(動かした日の日付)だけが違う。原画との重ねの数字は前の節のまま
+- 最後の形の run は、このメモの後のコミット(下の「残り」の 1 行目)
 
 ## 「動画を編集する」をオーナーの原画に(2026-12-31〜2027-01-01、iOS 担当 A、a5ce4ac・d00ee83・6293f43・bb1c91d・ff91101・58774ef・fd9449e)
 
@@ -204,6 +210,7 @@ Vlog を元に、短いカット(1 カット 2.5 秒・会話の無い区間は�
 | 向き | 縦に・縦長・縦向き / 横に・横長・横向き | SNS用（縦）/(縦のときだけ)Vlog |
 「明るい曲」「落ち着いた曲」は先に音楽として読み、明るさ・色には読まない。読めた言葉の残りに別の頼み(「文字を大きく」など)があれば、その区切りも「反映できません」に出す。
 依頼が空なら、前の `planWithMusic` と同じ計画になる(テストで確認)。
+2027-01-01 の QA で、打ち消し・1 つの区切りの 2 つの項目・長さの言い方・反映できる所だけを出す、を直した(上の「4 つの新しい画面の実機の前の QA」)。
 
 ### 決めたこと
 - 下の「できあがりをオーナーの原画(1 枚目)に」の「合わない所」の 2(文章で頼む機能が無い)・3(共有のシートだけ)と、2 枚目の原画を作っていないことは、この節で作ったので当てはまらない

@@ -11,6 +11,11 @@ final class ShareReeditScreenshotTests: VAEUITestCase {
         require(row, timeout: 10, "シェアするの行が無い")
         if !row.isHittable { app.swipeUp(); sleep(1) }
         row.tap()
+        // 押した操作が届かないことがある(0702065 の CI の iPad で 1 回。できあがりが出た直後、画面は押す前のまま)。出なければ、もう一度だけ押す
+        if !app.staticTexts["shareTitle"].waitForExistence(timeout: 15), row.exists {
+            print("VAE-HOOK shareButton tap did not land, tapping again")
+            row.tap()
+        }
         require(app.staticTexts["shareTitle"], timeout: 15, "シェアするの画面が出ない")
         sleep(2)
     }
