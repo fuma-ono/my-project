@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "note": "評価用素材の台帳。動画ファイルは含まない(Git に入れない)。パスは環境変数 VAE_TESTDATA(既定 /root/vae-testdata)と VAE_UPLOADS(既定 /root/.claude/uploads/*)で解決する。",
+  "sets": {
+    "SYN-1": {
+      "kind": "synthetic",
+      "purpose": "動作確認(回帰)。編集の品質評価ではない。ツールで生成し、期待される振る舞いをアサーションで確かめる",
+      "generator": "tools/quality_eval.py make-synthetic",
+      "rights": "自作(生成)。制約なし",
+      "external_send": true,
+      "expectations": {
+        "must_exclude": ["syn_black.mp4"],
+        "must_use": ["syn_talk.mp4", "syn_cut.mp4", "syn_portrait.mp4"],
+        "not_both": [["syn_scene.mp4", "syn_dup.mp4"]],
+        "max_cer": 0.25
+      }
+    },
+    "REAL-1": {
+      "kind": "real",
+      "purpose": "品質評価: 1 本の中での場面選択・カット・字幕(複数素材の評価にはならない)",
+      "rights": "Owner の撮影素材(結婚式の受付)。第三者(列席者)の顔・声が写る。ローカル評価のみ。外部サービス・API への送信禁止、Git・公開・再配布禁止",
+      "external_send": false,
+      "clips": [{"name": "clip01.mp4", "path": "${VAE_TESTDATA}/owner_v1/clip01.mp4"}]
+    },
+    "REAL-2": {
+      "kind": "real-proxy",
+      "purpose": "REAL-1 を元の切り替わり(12.3 秒・25.1 秒)で 3 場面に分けた代用。同じ撮影から分けたもので、本物の複数素材の評価の代わりにはならない。撮影順は分けた順の擬似(更新日時)",
+      "rights": "REAL-1 と同じ",
+      "external_send": false,
+      "clips": [
+        {"name": "scene1.mp4", "path": "${VAE_TESTDATA}/owner_v1_split/scene1.mp4"},
+        {"name": "scene2.mp4", "path": "${VAE_TESTDATA}/owner_v1_split/scene2.mp4"},
+        {"name": "scene3.mp4", "path": "${VAE_TESTDATA}/owner_v1_split/scene3.mp4"}
+      ]
+    },
+    "REAL-3": {
+      "kind": "real",
+      "purpose": "品質評価: 質の混ざった複数素材(良好 1 本 + 映像として使えない 3 本)。不要素材の除外・縦横の混在・複数動画の扱いを見る。良好な素材が 1 本しかないため、ベストシーン・ストーリーの評価には素材が足りない",
+      "rights": "Owner の撮影素材(アップロード)。clip01 は第三者の顔・声が写る。ローカル評価のみ。外部サービス・API への送信禁止、Git・公開・再配布禁止",
+      "external_send": false,
+      "labels": "eval/labels/REAL-3.json",
+      "clips": [
+        {"name": "IMG_4215.MOV", "glob": "${VAE_UPLOADS}/*-IMG_4215.MOV"},
+        {"name": "IMG_4216_chidimeru.mp4", "glob": "${VAE_UPLOADS}/*-IMG_4216_chidimeru.mp4"},
+        {"name": "IMG_4217.MOV", "glob": "${VAE_UPLOADS}/*-IMG_4217.MOV"},
+        {"name": "clip01.mp4", "path": "${VAE_TESTDATA}/owner_v1/clip01.mp4"}
+      ]
+    },
+    "UGC-VLOG": {
+      "kind": "real",
+      "rights": "YouTube UGC Dataset(Google、gs://ugc-dataset)の音声なし 20 秒抜粋。各クリップ CC BY 4.0(出典と作者は eval/ugc_ledger.md、データセットの ATTRIBUTION)。評価のためにローカルで加工・解析してよい。動画は Git・製品に入れない。出力を外に出すときは作者表示が必要。写っている人は投稿者本人など。子どもがはっきり写るクリップは選んでいない",
+      "external_send": false,
+      "limits": "音声が取り除かれている(会話・字幕・BGM の会話よけは測れない)。日本語の会話は無い。海外の投稿動画で、Owner の利用場面の代表ではない",
+      "purpose": "品質評価(映像): 旅行・日常・ペットの横撮り 5 本(群衆の暗い映像・湖・犬の散歩・森の道・海辺)",
+      "clips": [
+        {"name": "Vlog_1080P-1e70.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_1080P-1e70.mp4"},
+        {"name": "Vlog_720P-11c5.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_720P-11c5.mp4"},
+        {"name": "Vlog_720P-372d.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_720P-372d.mp4"},
+        {"name": "Vlog_720P-4e3d.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_720P-4e3d.mp4"},
+        {"name": "Vlog_720P-60f8.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_720P-60f8.mp4"}
+      ]
+    },
+    "UGC-VERT": {
+      "kind": "real",
+      "rights": "YouTube UGC Dataset(Google、gs://ugc-dataset)の音声なし 20 秒抜粋。各クリップ CC BY 4.0(出典と作者は eval/ugc_ledger.md、データセットの ATTRIBUTION)。評価のためにローカルで加工・解析してよい。動画は Git・製品に入れない。出力を外に出すときは作者表示が必要。写っている人は投稿者本人など。子どもがはっきり写るクリップは選んでいない",
+      "external_send": false,
+      "limits": "音声が取り除かれている(会話・字幕・BGM の会話よけは測れない)。日本語の会話は無い。海外の投稿動画で、Owner の利用場面の代表ではない",
+      "purpose": "品質評価(映像): スマホの縦撮り 5 本(雨の散歩・手ぶれのひどい室内・庭の作業・自撮り 2 本)。使えない映像の除外と縦の扱いを見る",
+      "clips": [
+        {"name": "VerticalVideo_1080P-3d96.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_1080P-3d96.mp4"},
+        {"name": "VerticalVideo_720P-42f2.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_720P-42f2.mp4"},
+        {"name": "VerticalVideo_720P-4730.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_720P-4730.mp4"},
+        {"name": "VerticalVideo_720P-6580.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_720P-6580.mp4"},
+        {"name": "VerticalVideo_720P-7859.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_720P-7859.mp4"}
+      ]
+    },
+    "UGC-SPORT": {
+      "kind": "real",
+      "rights": "YouTube UGC Dataset(Google、gs://ugc-dataset)の音声なし 20 秒抜粋。各クリップ CC BY 4.0(出典と作者は eval/ugc_ledger.md、データセットの ATTRIBUTION)。評価のためにローカルで加工・解析してよい。動画は Git・製品に入れない。出力を外に出すときは作者表示が必要。写っている人は投稿者本人など。子どもがはっきり写るクリップは選んでいない",
+      "external_send": false,
+      "limits": "音声が取り除かれている(会話・字幕・BGM の会話よけは測れない)。日本語の会話は無い。海外の投稿動画で、Owner の利用場面の代表ではない",
+      "purpose": "品質評価(映像): スポーツ・イベント 5 本(パラグライダー・モトクロス・ゴルフ・夜のライブ(ほぼ真っ暗)・ライブ映像)。動きの多い場面の選び方と暗い映像の除外を見る",
+      "clips": [
+        {"name": "Sports_720P-0104.mp4", "path": "${VAE_TESTDATA}/ugc/Sports_720P-0104.mp4"},
+        {"name": "Sports_720P-4b69.mp4", "path": "${VAE_TESTDATA}/ugc/Sports_720P-4b69.mp4"},
+        {"name": "Sports_720P-531c.mp4", "path": "${VAE_TESTDATA}/ugc/Sports_720P-531c.mp4"},
+        {"name": "LiveMusic_720P-289b.mp4", "path": "${VAE_TESTDATA}/ugc/LiveMusic_720P-289b.mp4"},
+        {"name": "LiveMusic_720P-653e.mp4", "path": "${VAE_TESTDATA}/ugc/LiveMusic_720P-653e.mp4"}
+      ]
+    },
+    "UGC-DAILY": {
+      "kind": "real",
+      "rights": "YouTube UGC Dataset(Google、gs://ugc-dataset)の音声なし 20 秒抜粋。各クリップ CC BY 4.0(出典と作者は eval/ugc_ledger.md、データセットの ATTRIBUTION)。評価のためにローカルで加工・解析してよい。動画は Git・製品に入れない。出力を外に出すときは作者表示が必要。写っている人は投稿者本人など。子どもがはっきり写るクリップは選んでいない",
+      "external_send": false,
+      "limits": "音声が取り除かれている(会話・字幕は測れない)。日本語の会話は無い。食事の場面は無い(料理の映像は UGC-VLOG の 372d だけ)。海外の投稿動画で、Owner の利用場面の代表ではない",
+      "purpose": "品質評価(映像): 外出・買い物・人が話す場面 6 本(スーパーの店内を歩く縦撮り・山道と犬・地面ばかり映る散歩・車内で話す人と字幕画面・カメラに向かって話す人・サファリ)。地面ばかりの映像を選ばないか(Q-16)と、話す人の場面の選び方を見る",
+      "clips": [
+        {"name": "VerticalVideo_1080P-1ac1.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_1080P-1ac1.mp4"},
+        {"name": "Vlog_1080P-23cb.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_1080P-23cb.mp4"},
+        {"name": "Vlog_1080P-62fc.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_1080P-62fc.mp4"},
+        {"name": "Vlog_1080P-3744.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_1080P-3744.mp4"},
+        {"name": "VerticalVideo_480P-34b9.mp4", "path": "${VAE_TESTDATA}/ugc/VerticalVideo_480P-34b9.mp4"},
+        {"name": "Vlog_1080P-7e8c.mp4", "path": "${VAE_TESTDATA}/ugc/Vlog_1080P-7e8c.mp4"}
+      ]
+    },
+    "REAL-4": {
+      "kind": "real",
+      "purpose": "REAL-3 の Owner 素材 3 本の原本(iPhone 13、4K60 HEVC、2026-12-10 に Owner が非公開の置き場に上げ直したもの)。真っ黒 2 本と、暗くぶれた床だけを映した会話入り 1 本。不要素材の除外(Q-03・Q-16)を見る。良い素材が無いため、ベストシーン・ストーリーの評価には使えない",
+      "rights": "Owner の撮影素材。ローカル評価のみ。外部サービス・API への送信禁止、Git・公開・再配布禁止",
+      "external_send": false,
+      "labels": "eval/labels/REAL-4.json",
+      "clips": [
+        {"name": "IMG_4215.MOV", "path": "${VAE_TESTDATA}/owner_v3/IMG_4215.MOV"},
+        {"name": "IMG_4216.MOV", "path": "${VAE_TESTDATA}/owner_v3/IMG_4216.MOV"},
+        {"name": "IMG_4217.MOV", "path": "${VAE_TESTDATA}/owner_v3/IMG_4217.MOV"}
+      ]
+    }
+  }
+}

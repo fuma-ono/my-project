@@ -1,0 +1,9 @@
+{
+  "labeled_by": "HQ(AI)が、各動画の 5 秒ごとの静止画と明るさの測定で付けた",
+  "labeled_on": "2026-12-11",
+  "clips": {
+    "IMG_4215.MOV": {"expected_video": "unusable", "note": "全編が真っ黒(10bit の黒 64 のまま、31.8 秒)"},
+    "IMG_4216.MOV": {"expected_video": "unusable", "note": "全編が真っ黒(39.4 秒)"},
+    "IMG_4217.MOV": {"expected_video": "unusable", "note": "会話は入っているが、映像は暗くぶれた床・キッチンの下部だけ(31.1 秒)。人の編集者なら映像として使わない"}
+  }
+}
