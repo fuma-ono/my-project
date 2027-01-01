@@ -1,8 +1,8 @@
 # HANDOVER — 次のセッションはここから
 
-最終更新: 2026-12-27(リリース/プロジェクト担当)
+最終更新: 2027-01-02(PM)。2026-12-27 より後のことは `ROADMAP.md` の「最新」の節
 
-**いまの状態(1 行)**: iOS アプリ「Clipwrap - 撮った動画をAIで1本に」はコードとして完成し、GitHub の macOS の CI ですべて成功(デザイン v4)。**Owner の Apple Developer の登録と秘密情報 4 つの登録を待っている**。登録されたら TestFlight に送って実機で確かめる。全体の計画は `ROADMAP.md`、iOS の詳細は `IOS_APP.md`(iOS の正)。
+**いまの状態(1 行)**: iOS アプリ「Clipwrap - 撮った動画をAIで1本に」はコードとして完成し、GitHub の macOS の CI ですべて成功(見た目は Owner が描いた原画。デザイン v4 は置き換え済み)。**Owner の Apple Developer の登録と秘密情報 4 つの登録を待っている**。登録されたら TestFlight に送って実機で確かめる。全体の計画は `ROADMAP.md`、iOS の詳細は `IOS_APP.md`(iOS の正)。
 
 ## 1. 最初にやること
 1. このファイル → `ROADMAP.md` → `IOS_APP.md` の最初の 20 行と「実機でしか確かめられないこと」「オーナーにしかできないこと」を読む
@@ -13,11 +13,11 @@
 ## 2. ブランチ・PR・作業の場所
 | PR | ブランチ | 中身 | base | head |
 |---|---|---|---|---|
-| #23 | `claude/video-autoedit-ios-app` | **iOS アプリ**(`personal-side-projects/video-auto-edit/ios/`)と CI。HQ の文書の最新はここ | main | f5f6e8e |
+| #23 | `claude/video-autoedit-ios-app` | **iOS アプリ**(`personal-side-projects/video-auto-edit/ios/`)と CI。HQ の文書の最新はここ | main | 3f175b3 |
 | #21 | `claude/video-autoedit-q06-sports` | エンジン(Python)の最新(Q-25〜Q-37)。`TASKS.md`・`ENGINE_PORTING_SPEC.md`・`QUALITY_REPORT_*` の最新はここ | #20 | 4f36c92 |
 | #20 | `claude/video-autoedit-q04-sentence-cuts` | Q-03〜Q-05 | #17 | — |
 | #17 | `claude/video-autoedit-pricing-v1` | サーバー側の料金・利用枠(v1 は無料なので製品では使わない) | main | — |
-| #22 | `claude/video-autoedit-release-prep` | 公開の準備の文書 `docs/autonomous-hq/release/`(掲載情報・審査・プライバシー・規約・`OWNER_ACTIONS.md`・ページの本文 `pages/`) | main | 98e4b56 |
+| #22 | `claude/video-autoedit-release-prep` | 公開の準備の文書 `docs/autonomous-hq/release/`(掲載情報・審査・プライバシー・規約・`OWNER_ACTIONS.md`・ページの本文 `pages/`) | main | a01a666 |
 | #24 | `claude/video-autoedit-ios-testflight-dispatch` | 不要(TestFlight は push で動くようにした)。閉じるかは Owner | main | — |
 
 - すべて下書き・未マージ。**main へのマージはしない**(Owner の判断)

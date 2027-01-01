@@ -1,7 +1,15 @@
 # ROADMAP — 「Clipwrap - 撮った動画をAIで1本に」(iPhone/iPad)正式リリースまで
 
-最終更新: 2026-12-27(リリース/プロジェクト担当)/ 基準: Owner「開発統括エージェント基本指示書」(2026-12-06)
+最終更新: 2027-01-02(PM)。下の 0〜7 章は 2026-12-27 の内容で、それより新しいことは「最新」に書く/ 基準: Owner「開発統括エージェント基本指示書」(2026-12-06)
 状態の詳細: iOS は `IOS_APP.md`(iOS の正)、エンジンは PR #21 のブランチの `TASKS.md`・`ENGINE_PORTING_SPEC.md`・`QUALITY_REPORT_*`、公開の準備は PR #22 のブランチの `release/`。再開の手順は `HANDOVER.md`。
+
+## 最新(2027-01-02、PM)
+- 見た目は **Owner が描いた画面**(12/29〜1/1 に受け取った原画。デザイン v4 は置き換え済み)。アイコン・ホーム・作る前の確認・処理中・できあがり・動画を編集する・シェアする・AIに再編集を依頼の 8 つを原画どおりに作り、全部のボタンを本物の働きにつないだ(`IOS_APP.md` の上の節。重ねの比べは `/mnt/project-files/vae-eval/icon-owner/compare_*.png`)
+- 文言は Owner の「文言を直して」(12/30・1/1)で 3 か所を直した(作る前の確認のサンプルの文、「シネマ風」→「ゆったり」、「BGMを追加する」→「BGMを選ぶ」)
+- 4 つの新しい画面の実機の前の QA で 18 件を直した。ストアの画像 v2(15 枚、`/mnt/project-files/vae-eval/store-shots-v2/`)と審査・プライバシーの文書を新しい働きに合わせた(PR #22 3d3352a・a01a666)
+- iOS の最新: PR #23 head 3f175b3(コード 856f863、CI 全部成功: VAECore 132 件・App 148 件・スクリーンショット・小さな iPhone の layout)
+- **Owner の返事待ち**: 詳細設定の切り替えの押す所が 28〜38pt(44pt 未満)の件(12/31 に質問)。**Owner にまとめて聞くこと**(次の Owner へのお願いの時): シェアするの他社の印(`release/OWNER_ACTIONS.md` ②-5。Meta の規約への同意・TikTok の書面の許可・YouTube の決まり → TikTok・YouTube は文字だけの行にする案)、「カットやテキスト追加など」(文字を足す機能は無い)
+- 変わらない一番の待ち: Owner の Apple Developer の登録と秘密情報 4 つ → TestFlight → 実機のチェックリスト(`IOS_APP.md`、44 項目)
 
 ## 0. 結論
 - **現在地: Phase 3(iOS の MVP)はコードとしては完了。Phase 4(実機での検証)の手前で、Owner の Apple Developer の登録待ち**
