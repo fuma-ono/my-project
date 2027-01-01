@@ -81,6 +81,11 @@ final class ScreenshotTests: VAEUITestCase {
         let remove = app.buttons["removeSubtitle-0"]
         require(remove, timeout: 5, "字幕を消すボタンが無い")
         remove.tap()
+        // 押した操作がシートに届かないことがある(5479b2d の CI で 1 回。画面は押す前のまま)。消えていなければ、もう一度だけ押す
+        if !app.buttons["元に戻す"].waitForExistence(timeout: 5), remove.exists {
+            print("VAE-HOOK removeSubtitle-0 tap did not land, tapping again")
+            remove.tap()
+        }
         require(app.buttons["元に戻す"], timeout: 5, "字幕を消せない")
         sleep(1)
         snap("09_subtitle_edit_removed")

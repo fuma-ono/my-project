@@ -86,6 +86,9 @@ struct MockHeader: View {
     var body: some View {
         let cy = max(sc.m(centerY) - lift, 42)
         let hf = min(sc.type, 1.3)
+        // ‹・ホームの印の押す所(44pt 以上)。状態の表示にかけない(印の位置は原画のまま)
+        let side = max(44, sc.column * 0.1)
+        let hit = OwnerArt.headerHit(cy: cy, side: side)
         ZStack(alignment: .topLeading) {
             PlatePiece(name: plate, plateSize: plateSize, rect: CGRect(x: 0, y: 0, width: plateSize.width, height: bottom), k: sc.k,
                        fadeBottom: 6, fadeLeading: narrow ? 160 : 0, fadeTrailing: narrow ? 160 : 0)
@@ -108,11 +111,12 @@ struct MockHeader: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: sc.fixedFont(backFont), weight: .regular))
                     .foregroundStyle(OwnerArt.text)
-                    .frame(width: max(44, sc.column * 0.1), height: max(44, sc.column * 0.1))
+                    .offset(y: hit.dy)
+                    .frame(width: side, height: side)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressDimStyle())
-            .position(x: sc.m(backX), y: cy)
+            .position(x: sc.m(backX), y: hit.center)
             .disabled(disabled)
             .accessibilityLabel(backLabel)
             .accessibilityIdentifier(backID)
@@ -121,11 +125,12 @@ struct MockHeader: View {
                     HouseIcon(lineWidth: sc.fixedFont(1.86))
                         .foregroundStyle(OwnerArt.text)
                         .frame(width: sc.fixedFont(20.2), height: sc.fixedFont(20.7))
-                        .frame(width: max(44, sc.column * 0.1), height: max(44, sc.column * 0.1))
+                        .offset(y: hit.dy)
+                        .frame(width: side, height: side)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressDimStyle())
-                .position(x: sc.m(homeX), y: cy)
+                .position(x: sc.m(homeX), y: hit.center)
                 .disabled(disabled)
                 .accessibilityLabel("ホームに戻る")
                 .accessibilityHint("作った動画を閉じて、最初の画面に戻ります")
@@ -592,7 +597,8 @@ struct ShareScreen: View {
 
     /// 「その他のアプリで共有」: iOS の共有の画面(ShareLink 1 つ)
     private func otherAppsRow(_ r: EditResult, _ sc: MockScale) -> some View {
-        let title = "Clipwrap・" + [r.day.map(Format.day), r.style.cardName].compactMap { $0 }.joined(separator: "・")
+        // 再編集で作った動画は、帯と同じカードの名前(「シネマ風」。前は中の名前の「ゆったり」と出て、画面の名前と違った)
+        let title = "Clipwrap・" + [r.day.map(Format.day), r.reeditName ?? r.style.cardName].compactMap { $0 }.joined(separator: "・")
         let preview = r.thumbnail.map { Image(uiImage: $0) } ?? Image(systemName: "film")
         return ShareLink(item: r.outputURL, preview: SharePreview(title, image: preview)) {
             ShareRow(sc: sc, index: 3, title: "その他のアプリで共有", subtitle: "他のアプリに送信できます", busy: false) {

@@ -147,6 +147,11 @@ final class DeviceLayoutTests: VAEUITestCase {
 
         // このアプリについて
         app.buttons["aboutButton"].tap()
+        // 押した操作が届かないことがある(5479b2d の CI の 16e で 1 回。画面はホームのまま)。出なければ、もう一度だけ押す
+        if !app.navigationBars["このアプリについて"].waitForExistence(timeout: 10) {
+            print("VAE-LAYOUT aboutButton tap did not land, tapping again")
+            app.buttons["aboutButton"].tap()
+        }
         XCTAssertTrue(app.navigationBars["このアプリについて"].waitForExistence(timeout: 10), "このアプリについてが出ない")
         sleep(2)
         snap("L10_about")

@@ -177,6 +177,10 @@ struct ResultScreen: View {
         let cy = max(sc.m(ResultLayout.headerCenterY) - lift, 42)
         // 上の帯は文字の大きさの設定で 1.3 倍まで(帯の高さは原画のまま。印は大きくしない)
         let hf = min(sc.type, 1.3)
+        // ‹・ホームの印の押す所。状態の表示にかけない(印の位置は原画のまま。OwnerArt.headerHit)
+        let side = max(44, sc.m(88))
+        let backHit = OwnerArt.headerHit(cy: cy, side: side)
+        let homeHit = OwnerArt.headerHit(cy: cy + sc.m(1), side: side)
         return ZStack(alignment: .topLeading) {
             PlatePiece(name: OwnerPlate.result.name, plateSize: s,
                        rect: CGRect(x: 0, y: 0, width: s.width, height: ResultLayout.headerBottom), k: sc.k,
@@ -203,11 +207,12 @@ struct ResultScreen: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: sc.fixedFont(ResultLayout.backFont), weight: .regular))
                     .foregroundStyle(OwnerArt.text)
-                    .frame(width: max(44, sc.m(88)), height: max(44, sc.m(88)))
+                    .offset(y: backHit.dy)
+                    .frame(width: side, height: side)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressDimStyle())
-            .position(x: sc.m(ResultLayout.backX), y: cy)
+            .position(x: sc.m(ResultLayout.backX), y: backHit.center)
             .disabled(model.isBusy)
             .accessibilityLabel(model.result(id)?.parentID == nil ? "作る前の確認に戻る" : "戻る")
             .accessibilityIdentifier("resultBack")
@@ -217,11 +222,12 @@ struct ResultScreen: View {
                 HouseIcon(lineWidth: sc.m(3.6))
                     .foregroundStyle(OwnerArt.text)
                     .frame(width: sc.m(39), height: sc.m(40))
-                    .frame(width: max(44, sc.m(88)), height: max(44, sc.m(88)))
+                    .offset(y: homeHit.dy)
+                    .frame(width: side, height: side)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressDimStyle())
-            .position(x: sc.m(ResultLayout.homeX), y: cy + sc.m(1))
+            .position(x: sc.m(ResultLayout.homeX), y: homeHit.center)
             // 原画のホームの印: 中心 (775.5, 159)、39×40 画素
             .disabled(model.isBusy)
             .accessibilityLabel("ホームに戻る")

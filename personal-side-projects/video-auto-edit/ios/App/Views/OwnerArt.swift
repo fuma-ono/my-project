@@ -28,6 +28,18 @@ enum OwnerArt {
         return window?.safeAreaInsets ?? .zero
     }
 
+    /// 上の帯のボタン(‹・ホームの印・リセット)の押す所を、状態の表示にかけない(2027-01-01 QA: 13 mini・16e・Plus の「シェアする」で、
+    /// 44pt の押す所の上の 9〜24pt が状態の表示の中にあった)。印の見た目の位置(真ん中 cy)は変えず、押す所だけを下へずらす。
+    /// 戻り値: 押す所の真ん中(position の y)と、その中で印を動かす量(offset の y。0 か負)
+    @MainActor
+    static func headerHit(cy: CGFloat, side: CGFloat) -> (center: CGFloat, dy: CGFloat) {
+        let safeTop = windowInsets().top
+        // 印の真ん中が状態の表示の中にあるとき(無いはず)は前のまま
+        let top = cy >= safeTop ? max(cy - side / 2, safeTop) : cy - side / 2
+        let center = top + side / 2
+        return (center, cy - center)
+    }
+
     /// 縦の短い iPhone(ホームボタンのある 16:9 の iPhone SE など。状態の表示が 20pt と低く、下にホームのバーが無い)
     static func isShortPhone(_ size: CGSize) -> Bool { size.width <= 440 && size.height < size.width * 2 }
 

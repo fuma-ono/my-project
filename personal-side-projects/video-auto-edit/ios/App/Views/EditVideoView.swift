@@ -150,6 +150,11 @@ struct EditVideoView: View {
     private func header(_ sc: EditScale, lift: CGFloat) -> some View {
         let cy = max(sc.m(EditLayout.headerCenterY) - lift, 42)
         let hf = min(sc.type, 1.3)
+        // ‹・リセットの押す所。状態の表示にかけない(印・ガラスの位置は原画のまま。OwnerArt.headerHit)
+        let backSide = max(44, sc.m(66))
+        let backHit = OwnerArt.headerHit(cy: cy, side: backSide)
+        let resetSide = max(44, sc.m(EditLayout.resetHeight), 34)
+        let resetHit = OwnerArt.headerHit(cy: cy, side: resetSide)
         return ZStack(alignment: .topLeading) {
             Color.clear
             Text("動画を編集する")
@@ -168,11 +173,12 @@ struct EditVideoView: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: sc.fixedFont(EditLayout.backFont), weight: .regular))
                     .foregroundStyle(OwnerArt.text)
-                    .frame(width: max(44, sc.m(66)), height: max(44, sc.m(66)))
+                    .offset(y: backHit.dy)
+                    .frame(width: backSide, height: backSide)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressDimStyle())
-            .position(x: sc.m(EditLayout.backX), y: cy)
+            .position(x: sc.m(EditLayout.backX), y: backHit.center)
             .accessibilityLabel("戻る")
             .accessibilityHint(changed ? "編集した内容を破棄して、できあがりに戻ります" : "できあがりに戻ります")
             .accessibilityIdentifier("editBack")
@@ -185,12 +191,13 @@ struct EditVideoView: View {
                     .minimumScaleFactor(0.7)
                     .frame(width: sc.m(EditLayout.resetRight - EditLayout.resetLeft), height: max(sc.m(EditLayout.resetHeight), 34))
                     .background(GlassFill(top: EditLayout.resetTop, bottom: EditLayout.resetBottom, edge: .white.opacity(0.07)))
-                    .frame(minHeight: 44)
+                    .offset(y: resetHit.dy)
+                    .frame(minHeight: resetSide)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressDimStyle())
             .disabled(!changed)
-            .position(x: sc.m((EditLayout.resetLeft + EditLayout.resetRight) / 2), y: cy)
+            .position(x: sc.m((EditLayout.resetLeft + EditLayout.resetRight) / 2), y: resetHit.center)
             .accessibilityHint("この画面で直した内容を、すべて元に戻します")
             .accessibilityIdentifier("editReset")
         }
