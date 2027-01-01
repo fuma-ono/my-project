@@ -2,9 +2,9 @@
 """App Store のスクリーンショット(日本語)を作る。
 
 使い方:
-    python3 make_store_shots.py <screens-v4 のフォルダ> <出力フォルダ>
+    python3 make_store_shots.py <CI の画面のフォルダ(screens/)> <出力フォルダ>
 
-- 画面はすべて screens-v4 の本物の画面(CI のシミュレーターで撮ったもの)をそのまま縮小して使う。
+- 画面はすべて CI の本物の画面(v2 は iOS f527e36、claude/video-autoedit-ios-screens 44ac367)(CI のシミュレーターで撮ったもの)をそのまま縮小して使う。
   画面の中身を描き足したり、作り物の UI を描いたりしない。
 - 1 枚 = 短い見出し(+ 補足の 1 行、必要なら注記)+ 画面。色はオーナーの画面の原画(2026-12-29)と同じ:
   地の黒 #07080C・白い文字・強調の柿色 #FA7A0E。左上と右下に、原画の板(作る前の確認の板)の角の光
@@ -42,33 +42,46 @@ DEVICES = {
 NOTE_SUB = "※日本語の会話で、端末内の音声認識に対応した端末のとき\n※画面の字幕は表示例です"
 NOTE_EX = "※画面の字幕は表示例です"
 
+NOTE_REEDIT = "※決まった言い方だけを読み取ります\n※読み取れなかった所は、画面にそのまま出します"
+
 # (デバイス, 出力名, 画面, 見出し([] の中を柿色に), 補足, 注記, 置き方)
 # 置き方: "bleed" = 画面を大きく、下の端を画像の外に出す(下が空いている画面)/ "fit" = 画面の全体を見せる(下に大事なボタン・文がある画面)
+# v2(2027-01-01): 画面は iOS f527e36 の CI の画像(claude/video-autoedit-ios-screens 44ac367)。オーナーの原画の画面・動画を編集する・AIに再編集を依頼を入れた。
+# シェアするの画面は他社の印(Instagram・TikTok・YouTube)が写るので使わない(商標。REVIEW_CHECKLIST 5.2.1 の行)
 FRAMES = [
     ("iphone69", "iphone69_01_select.png", "05_result_vlog_iphone.png",
      "撮った動画を、\n[選ぶだけ]で1本に", "AIが良い場面を選んで、音楽と字幕をつけます", None, "bleed"),
-    ("iphone69", "iphone69_02_scenes.png", "07_scenes_iphone.png",
-     "[良い場面]は、\nAIが選びます", "選んだ理由が見られて、いらない場面は外せます", NOTE_EX, "bleed"),
-    ("iphone69", "iphone69_03_subtitles.png", "09_subtitle_edit_iphone.png",
+    ("iphone69", "iphone69_02_styles.png", "02_prepare_iphone.png",
+     "仕上がりは\n[3つ]から選ぶだけ", "Vlog・SNS用（縦）・ゆったり", None, "fit"),
+    ("iphone69", "iphone69_03_scenes.png", "07_scenes_iphone.png",
+     "[良い場面]は、\nAIが選びます", "選んだ理由が見られて、いらない場面は外せます", None, "bleed"),
+    ("iphone69", "iphone69_04_cut.png", "06_edit_trimmed_iphone.png",
+     "いらない所は、\n[指で]カット", "始まりと終わりを動かすだけ。字幕・音楽も直せる", None, "fit"),
+    ("iphone69", "iphone69_05_request.png", "15_reedit_typed_iphone.png",
+     "直したい所は、\n[言葉]で伝える", "明るさ・字幕・音楽などの頼みを、端末の中で読む", NOTE_REEDIT, "bleed"),
+    ("iphone69", "iphone69_06_subtitles.png", "09_subtitle_edit_iphone.png",
      "会話は[字幕]に。\nあとから直せる", "音声の認識は、端末の中だけで行います", NOTE_SUB, "bleed"),
-    ("iphone69", "iphone69_04_sns.png", "05_result_sns_iphone.png",
-     "[SNS用（縦）]も、\n同じ動画から", "できあがりから、縦9:16の短い1本も作れます", NOTE_EX, "bleed"),
-    ("iphone69", "iphone69_05_music.png", "08_music_iphone.png",
-     "音楽は[おまかせ]", "アプリが作る音楽。会話の間は小さくします", None, "bleed"),
-    ("iphone69", "iphone69_06_privacy.png", "01_home_iphone.png",
+    ("iphone69", "iphone69_07_music.png", "08_music_iphone.png",
+     "音楽は[おまかせ]。\n雰囲気も選べる", "明るい・おだやか・エモーショナルから選べます", None, "fit"),
+    ("iphone69", "iphone69_08_sns.png", "05_result_sns_iphone.png",
+     "[SNS用（縦）]も、\n同じ動画から", "できあがりから、縦9:16の短い1本も作れます", None, "bleed"),
+    ("iphone69", "iphone69_09_privacy.png", "01_home_iphone.png",
      "動画は[端末の外に]\n出しません", "登録なし・広告なし・透かしなし", None, "fit"),
-    # iPad の 01 と 03 の画面(2026-12-30 に入れ替え): CI の横のできあがりは、撮る瞬間によって字幕の無いコマ(撮影日の表紙・ディゾルブ)になる。
-    # 字幕の見出しの 03 には、字幕が写っている縦のできあがりを使う
+    # 動画を編集するの 2 枚は、いちばん下の「編集を完了する」が半分に切れるので fit
+    # iPad は縦の画面の下が空くので、すべて画面の全体を見せる(fit)。字幕が写る iPad の画面は無いので、字幕の枚は iPhone だけ
     ("ipad13", "ipad13_01_select.png", "05_result_landscape_ipad.png",
      "撮った動画を、\n[選ぶだけ]で1本に", "AIが良い場面を選んで、音楽と字幕をつけます", None, "fit"),
     ("ipad13", "ipad13_02_styles.png", "02_prepare_portrait_ipad.png",
      "仕上がりは\n[3つ]から選ぶだけ", "Vlog・SNS用（縦）・ゆったり", None, "fit"),
-    ("ipad13", "ipad13_03_subtitles.png", "05_result_portrait_ipad.png",
-     "会話は[字幕]に。\nあとから直せる", "音声の認識は、端末の中だけで行います", NOTE_SUB, "bleed"),
-    ("ipad13", "ipad13_04_privacy.png", "01_home_portrait_ipad.png",
+    ("ipad13", "ipad13_03_cut.png", "06_edit_portrait_ipad.png",
+     "いらない所は、\n[指で]カット", "始まりと終わりを動かすだけ。字幕・音楽も直せる", None, "fit"),
+    ("ipad13", "ipad13_04_request.png", "15_reedit_portrait_ipad.png",
+     "直したい所は、\n[言葉]で伝える", "明るさ・字幕・音楽などの頼みを、端末の中で読む", NOTE_REEDIT, "fit"),
+    ("ipad13", "ipad13_05_privacy.png", "01_home_portrait_ipad.png",
      "動画は[端末の外に]\n出しません", "登録なし・広告なし・透かしなし", None, "fit"),
-    ("ipad13", "ipad13_05_sample.png", "01_home_landscape_ipad.png",
-     "まずは[サンプル]で\n試せます", "アプリが描いた見本の動画3本で、すぐに", None, "fit"),
+    # 作る前の確認の iPad の横(02_prepare_landscape_ipad)は、スタイルのカードが「1本にまとめる」の下に隠れる(f527e36 の CI の画像)ので使わない
+    ("ipad13", "ipad13_06_sample.png", "01_home_landscape_ipad.png",
+     "まずは[サンプル]で\n試せます", "アプリが用意した見本の動画3本で、すぐに", None, "fit"),
 ]
 
 

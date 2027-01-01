@@ -1,12 +1,12 @@
 # PRIVACY — プライバシー情報・プライバシーマニフェスト・許可の文言・プライバシーポリシー(案)
 
-作成: 2026-12-18(UTC)/ 更新: 2026-12-29(リリース担当: 3 章を今のコードに合わせた。理由が必要な API が 3 つ要るようになったのでマニフェストに書き(iOS 53eb795)、理由のコードを Apple の原文で確かめ、CI の確かめ方を書いた。0 章・出典 3)/ 2026-12-18(QA の指摘 R3 に合わせ、2・3 章を iOS のマイルストーン 2 のコミット 7edd660 の `project.yml` と `App/PrivacyInfo.xcprivacy` に合わせた)/ 担当: リリース準備 / 状態: **案**(1 章の条件を提出のたびに確かめる)
+作成: 2026-12-18(UTC)/ 更新: 2027-01-01(リリース担当: iOS f527e36 に合わせた。写真の許可の文言が 1 コマの写真の保存を足して変わった(2 章)。シェアする(Instagram を開く・iOS の共有の画面)、AIに再編集を依頼の文の欄、動画を編集するが「データの収集なし」の答えを変えないことを 1 章に書いた)/ 2026-12-29(リリース担当: 3 章を今のコードに合わせた。理由が必要な API が 3 つ要るようになったのでマニフェストに書き(iOS 53eb795)、理由のコードを Apple の原文で確かめ、CI の確かめ方を書いた。0 章・出典 3)/ 2026-12-18(QA の指摘 R3 に合わせ、2・3 章を iOS のマイルストーン 2 のコミット 7edd660 の `project.yml` と `App/PrivacyInfo.xcprivacy` に合わせた)/ 担当: リリース準備 / 状態: **案**(1 章の条件を提出のたびに確かめる)
 前提: 処理はすべて端末内。サーバー・アカウント・解析 SDK・広告 SDK・クラッシュ収集 SDK は使わない(`../DECISIONS.md` 2026-12-06)。
 
 ## 0. 結論
 - App Store の「App のプライバシー」は **「データの収集なし」(Data Not Collected)** と答える。
 - `PrivacyInfo.xcprivacy` は、トラッキングなし・収集データなし。**理由が必要な API は 3 つ**: 空き容量 `E174.1`・ファイルの日時 `3B52.1`/`C617.1`・起動からの時間 `35F9.1`(3 章。2026-12-29 まで空だったが、QA が 2026-12-28 に足した空き容量の確認などで要るようになった。空のままだと App Store Connect が受け付けない)。CI が毎回、コードと Release の実行ファイルで確かめる。
-- 許可は 2 つだけ: **写真への追加のみ**(`NSPhotoLibraryAddUsageDescription`)と**音声認識**(`NSSpeechRecognitionUsageDescription`)。動画は PhotosPicker で選ぶので、**写真の読み取りの許可(`NSPhotoLibraryUsageDescription`)は外した**。
+- 許可は 2 つだけ: **写真への追加のみ**(`NSPhotoLibraryAddUsageDescription`。完成した動画と、2027-01-01 からは動画の中の 1 コマ(写真)の保存)と**音声認識**(`NSSpeechRecognitionUsageDescription`)。動画は PhotosPicker で選ぶので、**写真の読み取りの許可(`NSPhotoLibraryUsageDescription`)は外した**。
 - 字幕のための音声認識は**端末内の認識だけ**(`requiresOnDeviceRecognition = true`)。端末内の日本語モデルが無い端末では音声認識を使わず、字幕なしで知らせる。音声は Apple のサーバーにも送らない。
 
 ## 1. App Store Connect の「App のプライバシー」の答え
@@ -30,6 +30,11 @@ Apple の定義(出典 1):
 3. 音声認識は端末内だけ(2 章)
 4. 「良かった / 微妙」の評価(ROADMAP 3-6)は端末内だけで使い、外部に送らない
 5. 問い合わせはアプリの外(メール)で受ける。アプリ内のフォームで送信しない
+6. 「AIに再編集を依頼」の文の欄(200 字まで)は、端末の中の決まった言葉の読み替えだけに使い(VAECore `ReeditRequest`。AI のモデル・通信は使わない)、保存も送信もしない
+7. 「シェアする」は、利用者が押したときに、完成した動画を「写真」に保存し、利用者が選んだほかのアプリに iOS の仕組みで渡すだけ(Instagram は `instagram://library?LocalIdentifier=<保存した動画の目印>` で開く、ほかは iOS の共有の画面)。アプリは投稿せず、各社の SDK・アカウントの連携・通信を使わない。渡した先のアプリでの扱いはそのアプリのもの(Apple の定義の「収集」は、開発者や提携先が端末の外でデータを読める状態にすることなので、利用者の操作でほかのアプリに渡すことは当たらない、と判断。**Apple の原文にこの場合の例は無い**)
+8. `LSApplicationQueriesSchemes` は `instagram` だけ(`canOpenURL` で Instagram が入っているかを確かめ、入っていなければ共有の画面にする)。入っているアプリを調べて端末の外に送ることはしない
+
+**2027-01-01 に確かめたこと(iOS f527e36)**: `App/`・`VAECore/Sources/` に `URLSession`・`import StoreKit`・`import WebKit` は 0 件。外へ開くアドレスは `instagram://library?LocalIdentifier=`(シェアする)と `photos-redirect://`(「写真で見る」で「写真」を開く)の 2 つだけで、どちらも端末の中のアプリを開くだけ。
 
 ## 2. 許可の文言(Info.plist)— アプリに実際に入っているもの
 Info.plist は `project.yml` の `targets.AIVideoEdit.info.properties` から作られる(`.xcodeproj` はコミットしない)。
@@ -37,14 +42,16 @@ Apple の説明(出典 2): `PHPickerViewController`(SwiftUI では PhotosPicker)
 
 | キー | アプリにあるか | 文言(`project.yml` の値そのまま) | いつ許可を求めるか(コード) |
 |---|---|---|---|
-| `NSPhotoLibraryAddUsageDescription` | **ある** | 完成した動画を「写真」に保存するために使います。動画は端末の外に送りません。 | 完成画面で「写真に保存」を押したとき。`PHPhotoLibrary.requestAuthorization(for: .addOnly)`(`App/Pipeline/PickedMovie.swift` の `PhotoSaver`)。拒否されたら「設定アプリ →「Clipwrap」→「写真」で「追加のみ」を許可してください」と表示 |
-| `NSSpeechRecognitionUsageDescription` | **ある** | 動画の中の会話を文字にして、字幕を作るために使います。音声は端末の中だけで認識し、外部に送りません。 | 「細かい設定」の「会話を字幕にする」がオンで「1本にまとめる」を押し、**端末内の日本語の認識が使える端末のときだけ**(`App/EditorModel.swift`、`SpeechDetector.requestAuthorization()`)。拒否・未対応なら字幕なしで作り、「音声認識が許可されていないため、字幕は付けていません」などを表示 |
+| `NSPhotoLibraryAddUsageDescription` | **ある** | 完成した動画と、動画の中の 1 コマ（写真）を「写真」に保存するために使います。動画は端末の外に送りません。(2027-01-01 の `project.yml`。前は「完成した動画を「写真」に保存するために使います。動画は端末の外に送りません。」) | 次のどれかを押したとき(最初の 1 回だけ聞かれる): できあがりの「写真に保存」、「シェアする」の「写真に保存」と Instagram・TikTok・YouTube の行(先に写真に保存する)、できあがりの「この動画は、写真としても保存できます」(止めている所のコマを、動画と同じ大きさの JPEG にして足す。`EditorModel.saveStill`・`PhotoSaver.add(imageData:)`)。どれも `PHPhotoLibrary.requestAuthorization(for: .addOnly)`(`App/Pipeline/PickedMovie.swift` の `PhotoSaver`)。拒否されたら「設定アプリ →「Clipwrap」→「写真」で「追加のみ」を許可してください」と表示 |
+| `NSSpeechRecognitionUsageDescription` | **ある** | 動画の中の会話を文字にして、字幕を作るために使います。音声は端末の中だけで認識し、外部に送りません。 | 「詳細設定」(2027-01-01 に「細かい設定」から名前が変わった)の「会話を字幕にする」がオンで「1本にまとめる」を押し、**端末内の日本語の認識が使える端末のときだけ**(`App/EditorModel.swift`、`SpeechDetector.requestAuthorization()`)。拒否・未対応なら字幕なしで作り、「音声認識が許可されていないため、字幕は付けていません」などを表示 |
 | `NSPhotoLibraryUsageDescription`(読み取り) | **無い(外した)** | — | 動画は PhotosPicker で選ぶ。撮影日は、受け取った動画ファイルのメタデータ(`com.apple.quicktime.creationdate`、無ければ AVAsset の creationDate)から読む。**PhotosPicker で受け取ったファイルに撮影日が残るかは実機で未確認**。残らない場合はタイトルの日付が出ないか違う日になるだけで、読み取りの許可は足さない方針 |
 | `NSMicrophoneUsageDescription` | 無い | — | 録音しない |
 | `NSCameraUsageDescription` | 無い | — | 撮影しない |
 
 - 会話らしい区間の検出(SoundAnalysis の内蔵の分類器)は**許可が不要**で、字幕がオフでも端末内で動く。
-- アプリは日本語だけ(英語の文言は無い)。英語の表示を足すときの文言の案: 追加のみ「Used to save your finished video to Photos. Your videos never leave this device.」、音声認識「Used to turn speech in your videos into captions. Speech is recognized only on this device.」
+- 保存した動画の目印(PHAsset の localIdentifier)は、追加のみの許可でも、足したときの placeholder から受け取れる(写真の読み取りの許可は要らない)。Instagram を開くアドレスに入れるだけで、端末の外に送らない。
+- **この文言は、審査メモ(`REVIEW_CHECKLIST.md` 4 章)と公開するプライバシーポリシー(`pages/privacy-policy.md` 4 章)と合わせる**(2027-01-01 に合わせた)。
+- アプリは日本語だけ(英語の文言は無い)。英語の表示を足すときの文言の案: 追加のみ「Used to save your finished video, and single frames from it as photos, to Photos. Your videos never leave this device.」、音声認識「Used to turn speech in your videos into captions. Speech is recognized only on this device.」
 - 許可は利用者の操作のときに求めていて、起動直後には求めない(出典 2 の勧めどおり)。
 - iOS 26 以降の新しい音声認識の API(SpeechAnalyzer など)に移す場合は、許可の文言の要否を確かめ直す(**未確認**)。今は `SFSpeechRecognizer` だけ。
 
