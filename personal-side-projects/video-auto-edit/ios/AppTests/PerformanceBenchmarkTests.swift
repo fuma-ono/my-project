@@ -57,7 +57,10 @@ final class PerformanceBenchmarkTests: XCTestCase {
         if let s = await Self.store.get() { return s }
         let dir = Self.root.appendingPathComponent("clips", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let made = try await SampleVideoMaker.make(in: dir.appendingPathComponent("samples"), width: 640, height: 360, seconds: 5)
+        // 撮影日のタイトルの字が実行した日で変わると、legacy と fast の見た目の差も変わる(2027-01-01 に 0.51 → 1.66)。
+        // 比べるのは合成のしかたの違いだけなので、撮影日は決めた日(2026-12-31 12:00 UTC)にする
+        let made = try await SampleVideoMaker.make(in: dir.appendingPathComponent("samples"), width: 640, height: 360, seconds: 5,
+                                                   now: Date(timeIntervalSince1970: 1_798_718_400))
         let port = dir.appendingPathComponent("portrait.mov")
         try await SyntheticVideo.write(to: port, width: 480, height: 270, seconds: 4, pattern: .scene(seed: 2),
                                        transform: SyntheticVideo.portraitTransform(bufferHeight: 270), toneHz: 440)

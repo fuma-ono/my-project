@@ -210,11 +210,11 @@ enum SampleVideoMaker {
     }
 
     /// サンプル動画を dir に作る。戻り値: (ファイル, 名前)
-    static func make(in dir: URL, width: Int = 960, height: Int = 540, seconds: Double = 7,
+    /// now: 撮影日時の基準(既定は今。テストでは日付で字の形が変わらないように決めた日を渡す)
+    static func make(in dir: URL, width: Int = 960, height: Int = 540, seconds: Double = 7, now: Date = Date(),
                      progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> [(URL, String)] {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var out: [(URL, String)] = []
-        let now = Date()
         for scene in Scene.allCases {
             try Task.checkCancellation()
             let url = dir.appendingPathComponent("sample-\(scene.rawValue).mov")
