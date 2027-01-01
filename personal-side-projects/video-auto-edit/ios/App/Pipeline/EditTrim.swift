@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import VAECore
 
@@ -140,6 +141,22 @@ enum EditTrim {
         p.segments = segs
         p.totalSec = (segs.reduce(0) { $0 + $1.dur } * 100).rounded() / 100
         return (p, pieces)
+    }
+
+    /// 「編集を完了する」を押せるか。残る長さが 1 秒(元がそれより短ければ元の長さ)以上。
+    /// 取っ手の間は 1 秒より短くならないが、間の場面を外すと短くなる(前は 0.05 秒まで押せて、0.1 秒の動画ができた。
+    /// 何も残らないときは押せず、理由も出なかった)
+    static func canFinish(_ r: EditResult, _ d: EditDraft) -> Bool {
+        let full = length(r.plan, removing: [], from: 0, to: .infinity)
+        let len = length(r.plan, removing: d.removedScenes, from: d.start, to: d.end)
+        return len >= min(minLength, full) - 0.001
+    }
+
+    static let tooShortMessage = "残る所が短すぎます。外す場面を減らすか、開始と終了の間を広げてください（1秒以上）"
+
+    /// 「動画を編集する」のカード(横)での出し方。縦の動画は切らずに収める
+    static func previewGravity(_ size: CGSize) -> AVLayerVideoGravity {
+        size.height > size.width ? .resizeAspect : .resizeAspectFill
     }
 
     /// 切った後の長さ(秒)。何も残らなければ 0

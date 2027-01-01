@@ -230,7 +230,8 @@ struct EditVideoView: View {
         } label: {
             ZStack {
                 Color.black
-                PlayerLayerView(player: player.player)
+                // 縦の動画(SNS用)は横のカードで切り抜くと上下の 7 割が見えない(切り取りの確かめにならない)ので、切らずに収める
+                PlayerLayerView(player: player.player, gravity: EditTrim.previewGravity(r.outputSize))
                 if !player.playing {
                     Circle()
                         .fill(Color.black.opacity(EditLayout.playOpacity))
@@ -749,8 +750,25 @@ struct EditVideoView: View {
     // MARK: 編集を完了する
 
     private func finishBar(_ r: EditResult, _ d: EditDraft, _ sc: EditScale, bottomInset: CGFloat) -> some View {
-        let len = EditTrim.length(r.plan, removing: d.removedScenes, from: d.start, to: d.end)
-        return Button(action: finish) {
+        let tooShort = !EditTrim.canFinish(r, d)
+        return VStack(spacing: 0) {
+            if tooShort {
+                // 原画に無い。残す所のほとんどが外す場面で、1 秒より短い(押せない理由を出す。前は黙って押せなかった)
+                Text(EditTrim.tooShortMessage)
+                    .font(.system(size: sc.font(12), weight: .semibold))
+                    .foregroundStyle(OwnerArt.text)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, sc.m(30))
+                    .padding(.top, sc.m(10))
+                    .accessibilityIdentifier("editTooShort")
+            }
+            finishButton(sc, tooShort: tooShort, bottomInset: bottomInset)
+        }
+    }
+
+    private func finishButton(_ sc: EditScale, tooShort: Bool, bottomInset: CGFloat) -> some View {
+        Button(action: finish) {
             Text("編集を完了する")
                 .font(.system(size: sc.font(EditLayout.doneFont), weight: .bold))
                 .tracking(sc.font(EditLayout.doneTracking))
@@ -759,8 +777,8 @@ struct EditVideoView: View {
                 .offset(x: sc.m(EditLayout.doneTextDX), y: sc.m(EditLayout.doneTextDY))
         }
         .buttonStyle(EditDoneButtonStyle(height: sc.m(EditLayout.doneHeight)))
-        .disabled(model.isBusy || len < EditTrim.minPiece)
-        .accessibilityHint(changed ? "直した内容で動画を作り直します" : "できあがりに戻ります")
+        .disabled(model.isBusy || tooShort)
+        .accessibilityHint(tooShort ? EditTrim.tooShortMessage : (changed ? "直した内容で動画を作り直します" : "できあがりに戻ります"))
         .accessibilityIdentifier("finishEdit")
         .padding(.leading, sc.m(EditLayout.doneLeft))
         .padding(.trailing, sc.m(EditLayout.mockWidth - EditLayout.doneRight))

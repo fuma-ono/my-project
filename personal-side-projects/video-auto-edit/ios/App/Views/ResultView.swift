@@ -994,6 +994,8 @@ struct ShareNodes: View {
 /// 動画の面(AVPlayerLayer。カードいっぱいに、はみ出す所は切る)。再生の操作の部品は出さない(真ん中の再生の丸で操作する)
 struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
+    /// 切り抜いていっぱいに(既定)。「動画を編集する」の横のカードに縦の動画(SNS用)を出すときは、切らずに収める(.resizeAspect)
+    var gravity: AVLayerVideoGravity = .resizeAspectFill
 
     final class LayerView: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
@@ -1002,7 +1004,7 @@ struct PlayerLayerView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> LayerView {
         let v = LayerView()
-        v.playerLayer.videoGravity = .resizeAspectFill
+        v.playerLayer.videoGravity = gravity
         v.playerLayer.player = player
         v.backgroundColor = .black
         v.isUserInteractionEnabled = false
@@ -1011,6 +1013,7 @@ struct PlayerLayerView: UIViewRepresentable {
 
     func updateUIView(_ uiView: LayerView, context: Context) {
         if uiView.playerLayer.player !== player { uiView.playerLayer.player = player }
+        if uiView.playerLayer.videoGravity != gravity { uiView.playerLayer.videoGravity = gravity }
     }
 }
 

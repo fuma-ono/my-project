@@ -388,7 +388,7 @@ struct ShareScreen: View {
         }
         .sheet(isPresented: $activity) {
             if let r = model.result(id) {
-                ActivityView(items: [r.outputURL])
+                ActivityView(items: [r.outputURL]) { activity = false }
                     .presentationDetents([.medium, .large])
                     .ignoresSafeArea()
             }
@@ -619,8 +619,8 @@ struct ShareScreen: View {
         let localID = saved ? model.result(id)?.photosLocalID : nil
         // Instagram が入っているか(LSApplicationQueriesSchemes の instagram。ほかのアプリは確かめない)
         let installed = t == .instagram && localID.flatMap(SocialShare.instagramURL).map { UIApplication.shared.canOpenURL($0) } == true
-        let plan = SocialShare.plan(t, localID: localID) { _ in installed }
-        show(SocialShare.note(t, plan: plan, saved: saved))
+        let (plan, text) = SocialShare.outcome(t, saved: saved, localID: localID) { _ in installed }
+        show(text)
         try? await Task.sleep(for: .milliseconds(700))
         switch plan {
         case .openApp(let url):

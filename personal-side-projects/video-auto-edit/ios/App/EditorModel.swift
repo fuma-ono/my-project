@@ -823,12 +823,14 @@ final class EditorModel: ObservableObject {
     /// 「AIに再編集を依頼」(2026-12-31): 選んだスタイル(シネマ風 = cinema・ナチュラル = vlog・エネルギッシュ = energetic)と、
     /// 文の依頼を読み替えた設定(ReeditRequest)で、同じ解析から別の動画を作る(元のできあがりは残す)。
     /// 依頼が空で、そのスタイルの動画がもうあれば、作り直さずにそれを出す。name: 画面に出すスタイルの名前(できあがりの帯)
-    func makeReeditVersion(of id: UUID, style chosen: EditStyle, request: ReeditRequest, name: String? = nil) {
+    func makeReeditVersion(of id: UUID, style chosen: EditStyle, request asked: ReeditRequest, name: String? = nil) {
         guard !isBusy, let r = result(id), let base = r.context else { return }
+        // この動画で反映できない所(会話の無い動画の「字幕あり」・縦やエネルギッシュの「日付あり」)は外す。
+        // できあがりに残す「反映した内容」も、これで作る(画面の「反映する内容」と同じ。できないことを反映したと言わない)
+        let request = reeditApplicable(asked, for: id, style: chosen)
         let style = request.resolvedStyle(chosen)
         let rootID = r.parentID ?? id
-        if request.isEmpty, let made = version(of: rootID, style: style.id),
-           result(made)?.reeditApplied.isEmpty ?? true {
+        if request.isEmpty, let made = plainVersion(of: rootID, style: style.id) {
             show(made, root: rootID)
             return
         }
@@ -852,15 +854,35 @@ final class EditorModel: ObservableObject {
 
     /// 依頼の文の中で、この動画では反映できない所(字幕にできる会話が無い・縦に日付)。画面の「この内容は反映できません」に出す
     func reeditNotApplicable(_ request: ReeditRequest, for id: UUID, style chosen: EditStyle) -> [String] {
-        guard let r = result(id), let ctx = r.context else { return [] }
+        guard let t = reeditTarget(request, for: id, style: chosen) else { return [] }
+        return request.notApplicable(t)
+    }
+
+    /// 依頼のうち、この動画・選んだスタイルで反映できる所だけ(画面の「反映する内容」と、作る動画に使う)
+    func reeditApplicable(_ request: ReeditRequest, for id: UUID, style chosen: EditStyle) -> ReeditRequest {
+        guard let t = reeditTarget(request, for: id, style: chosen) else { return request }
+        return request.applicable(t)
+    }
+
+    /// 依頼を当てる動画とスタイル(会話があるか・字幕を付けて作ったか・縦か・日付のタイトルのあるスタイルか・撮影日のわかる動画か)
+    private func reeditTarget(_ request: ReeditRequest, for id: UUID, style chosen: EditStyle) -> ReeditTarget? {
+        guard let r = result(id), let ctx = r.context else { return nil }
         let hasSpeech = ctx.text.fixedSubtitles?.isEmpty == false || !ctx.text.words.isEmpty || !r.subtitleBase.isEmpty
-        return request.notApplicable(hasSpeech: hasSpeech, portrait: request.resolvedStyle(chosen).orientation == .portrait)
+        return ReeditTarget(clips: ctx.clips, style: request.resolvedStyle(chosen), hasSpeech: hasSpeech,
+                            recognized: ctx.text.subtitles || ctx.text.fixedSubtitles != nil)
     }
 
     /// 組(最初のできあがり rootID と、そこから作ったもの)の中で、そのスタイルのできあがり
     func version(of rootID: UUID, style: String) -> UUID? {
         if let root = result(rootID), root.styleID == style { return rootID }
         return results.first(where: { $0.parentID == rootID && $0.styleID == style })?.id
+    }
+
+    /// 組の中で、そのスタイルの依頼の無いできあがり(最初のできあがりか、文の依頼なしで作ったもの)。
+    /// 前は version(of:) の最初のものだけを見ていたので、同じスタイルを依頼つきで先に作ってあると、依頼なしで選ぶたびに作り直して増えた
+    func plainVersion(of rootID: UUID, style: String) -> UUID? {
+        if let root = result(rootID), root.styleID == style { return rootID }
+        return results.first(where: { $0.parentID == rootID && $0.styleID == style && $0.reeditApplied.isEmpty })?.id
     }
 
     /// 組の中のできあがりを出す(画面の行き先: 最初のできあがりの上に、多くて 1 つ)
@@ -875,7 +897,10 @@ final class EditorModel: ObservableObject {
         let isSNS = style.id == EditStyle.sns.id
         do {
             let clips = base.clips
-            let inputs = request.planInputs(style)
+            var inputs = request.planInputs(style)
+            // 「動画を編集する」の音楽で選んだ雰囲気(おだやか など)は、依頼に音楽の雰囲気が無ければ引き継ぐ
+            // (前は作り直すと AI の雰囲気に戻った。「音楽なし」は前から引き継いでいた)。拍もその雰囲気の曲に合わせて選ぶ
+            if inputs.mood == nil, let m = base.moodOverride { inputs.mood = m }
             var plan = await Task.detached { Planner.planForRequest(clips, inputs) }.value
             try Task.checkCancellation()
             guard !plan.segments.isEmpty else { throw VAEError.noUsableScenes }
@@ -906,6 +931,7 @@ final class EditorModel: ObservableObject {
             }
             var notes: [String] = []
             if let w = out.plan.warning { notes.append(w) }
+            if let n = Self.requestedLengthNote(request, duration: out.render.duration) { notes.append(n) }
             // 組の中から作ったときも、画面の行き先は最初のできあがりの上に 1 つ(戻るで最初のできあがりへ)
             show(parent, root: parent)
             let made = present(out, rerenderable: true, notes: notes, parent: parent)
@@ -930,6 +956,12 @@ final class EditorModel: ObservableObject {
             status = "できあがりました"
             phase = .done
         }
+    }
+
+    /// 依頼した長さ(「1分」)より、使える場面が足りずに短くなったときの知らせ(依頼どおりに見せかけない)
+    nonisolated static func requestedLengthNote(_ request: ReeditRequest, duration: Double) -> String? {
+        guard let s = request.seconds, duration > 0, duration < s - max(2, s * 0.15) else { return nil }
+        return "依頼の長さ（約\(Format.seconds(s))）にするには使える場面が足りず、\(Format.seconds(duration))になりました"
     }
 
     // MARK: - できあがりから戻る

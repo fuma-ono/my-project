@@ -219,11 +219,21 @@ struct ReeditScreen: View {
 
     private var request: ReeditRequest { ReeditRequest.parse(text) }
 
+    /// 打っている間に 200 字を超えてよい分(変換の途中の読みがな)。欄を離れると 200 字に切る
+    nonisolated static let typingSlack = 40
+
+    /// 200 字を超えている(打っている途中)。数を柿色にする(超えた分は読まない・欄を離れると切る)
+    private var over: Bool { text.count > ReeditRequest.maxLength }
+
     private var chosen: ReeditOption { selected ?? ReeditOption.all[0] }
 
-    /// 今と同じ動画になる(今のスタイルを選び、文の依頼も無い)
+    /// 依頼のうち、この動画・選んだカードで反映できる所(「反映する内容」に出すもの = 作る動画に入るもの)
+    private var applicable: ReeditRequest { model.reeditApplicable(request, for: id, style: chosen.style) }
+
+    /// 今と同じ動画になる(今のスタイルを選び、反映できる文の依頼も無い)
     private func sameAsNow(_ r: EditResult) -> Bool {
-        request.isEmpty && request.resolvedStyle(chosen.style).id == r.styleID && r.reeditApplied.isEmpty
+        let a = applicable
+        return a.isEmpty && a.resolvedStyle(chosen.style).id == r.styleID && r.reeditApplied.isEmpty
     }
 
     // MARK: 中身
@@ -253,12 +263,13 @@ struct ReeditScreen: View {
                 .padding(.trailing, sc.m(L.mockWidth - L.boxRight))
             Text("\(text.count) / \(ReeditRequest.maxLength)")
                 .font(.system(size: sc.font(L.counterFont)).monospacedDigit())
-                .foregroundStyle(Color.white.opacity(0.71))
+                .foregroundStyle(over ? OwnerArt.orange : Color.white.opacity(0.71))
                 .frame(maxWidth: .infinity, minHeight: sc.m(L.counterSlot), alignment: .trailing)
                 .padding(.trailing, sc.m(L.counterRight))
                 .offset(y: -sc.m(1.3))
                 .padding(.top, sc.m(L.counterGap))
-                .accessibilityLabel("\(text.count)文字、\(ReeditRequest.maxLength)文字まで")
+                .accessibilityLabel(over ? "\(text.count)文字。\(ReeditRequest.maxLength)文字より後は読みません"
+                                         : "\(text.count)文字、\(ReeditRequest.maxLength)文字まで")
                 .accessibilityIdentifier("reeditCounter")
             summary(r, sc)
             submitButton(r, sc)
@@ -379,7 +390,7 @@ struct ReeditScreen: View {
 
     private func card(_ o: ReeditOption, index i: Int, _ r: EditResult, _ sc: MockScale, wide: Bool) -> some View {
         let isSelected = chosen.id == o.id
-        let made = model.version(of: r.parentID ?? r.id, style: o.style.id) != nil
+        let made = model.plainVersion(of: r.parentID ?? r.id, style: o.style.id) != nil
         let shape = RoundedRectangle(cornerRadius: sc.m(L.cardRadius), style: .continuous)
         let px = L.photoX[i]
         return Button {
@@ -486,9 +497,14 @@ struct ReeditScreen: View {
                 .accessibilityHint("例：もう少し明るくしてください、テロップを追加してください。200文字まで")
                 .accessibilityIdentifier("reeditText")
                 .onChange(of: text) { _, t in
-                    if t.count > ReeditRequest.maxLength { text = String(t.prefix(ReeditRequest.maxLength)) }
+                    // 打っている間は切らない(日本語の変換の途中で切ると、変換中の文字が確定したり消えたりする。
+                    // 200 字の手前で「きょう」→「今日」と変換できなかった)。欄を離れたときに 200 字にする。貼り付けで大きく超えたときだけ、すぐ切る
+                    if t.count > ReeditRequest.maxLength + Self.typingSlack || (!focused && t.count > ReeditRequest.maxLength) {
+                        text = String(t.prefix(ReeditRequest.maxLength))
+                    }
                 }
                 .onChange(of: focused) { _, f in
+                    if !f && text.count > ReeditRequest.maxLength { text = String(text.prefix(ReeditRequest.maxLength)) }
                     #if DEBUG
                     if f, text.isEmpty, let demo = ScreenshotHooks.reeditDemoText { text = demo }
                     #endif
@@ -505,8 +521,8 @@ struct ReeditScreen: View {
 
     @ViewBuilder
     private func summary(_ r: EditResult, _ sc: MockScale) -> some View {
-        let req = request
-        let notApplicable = req.unknown.map { "「\($0)」" } + model.reeditNotApplicable(req, for: id, style: chosen.style)
+        let req = applicable
+        let notApplicable = req.unknown.map { "「\($0)」" } + model.reeditNotApplicable(request, for: id, style: chosen.style)
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 if !req.applied.isEmpty {
@@ -586,7 +602,7 @@ struct ReeditScreen: View {
     // MARK: SNS用（縦）(原画に無い。前の「別のスタイル」のシートの SNS用（縦）を残すため、いちばん下に小さく)
 
     private func snsChip(_ r: EditResult, _ sc: MockScale) -> some View {
-        let made = model.version(of: r.parentID ?? r.id, style: EditStyle.sns.id) != nil
+        let made = model.plainVersion(of: r.parentID ?? r.id, style: EditStyle.sns.id) != nil
         let current = r.styleID == EditStyle.sns.id
         return Button {
             focused = false

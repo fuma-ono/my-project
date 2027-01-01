@@ -67,25 +67,39 @@ enum SocialShare {
         return .openApp(url)
     }
 
-    /// 画面の下に少しのあいだ出す知らせ(何をしたか)。saved: 写真に保存できた
-    static func note(_ target: SocialTarget, plan: Plan, saved: Bool) -> String {
+    /// 画面の下に少しのあいだ出す知らせ(何をしたか)。saved: 写真に保存できた。
+    /// hasLocalID: 写真の中の動画の目印を受け取れた(無いと Instagram の口は使えないが、Instagram が無いのではない)。
+    /// 2027-01-01 QA: 写真に保存できなかった・目印が無いときも「Instagramが見つかりません」と出ていた(本当の理由と違う)
+    static func note(_ target: SocialTarget, plan: Plan, saved: Bool, hasLocalID: Bool = true) -> String {
         let head = saved ? "写真に保存しました。" : "写真に保存できなかったので、"
         switch plan {
         case .openApp:
             return head + "\(target.name)を開きます"
         case .shareSheet:
-            if target == .instagram { return head + "共有の画面を開きます（Instagramが見つかりません）" }
+            guard saved else { return head + "共有の画面を開きます" }
+            if target == .instagram && hasLocalID { return head + "共有の画面を開きます（Instagramが見つかりません）" }
             return head + "共有の画面で「\(target.name)」を選んでください"
         }
+    }
+
+    /// 行を押した後にすること(どう渡すかと、知らせの文)。installed: Instagram の口を開けるか(canOpenURL)
+    static func outcome(_ target: SocialTarget, saved: Bool, localID: String?, installed: (URL) -> Bool) -> (plan: Plan, note: String) {
+        let id = saved ? localID : nil
+        let p = Self.plan(target, localID: id, canOpen: installed)
+        return (p, note(target, plan: p, saved: saved, hasLocalID: id != nil))
     }
 }
 
 /// iOS の共有の画面(UIActivityViewController)。行から開くとき(ShareLink は押した時にしか開けないため)
 struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
+    /// 共有の画面が閉じたとき(送った・閉じた)。シートの表示の状態を戻す(戻さないと、空のシートが残ることがある)
+    var onComplete: () -> Void = {}
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        vc.completionWithItemsHandler = { _, _, _, _ in onComplete() }
+        return vc
     }
 
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}

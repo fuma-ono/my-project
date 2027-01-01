@@ -580,7 +580,7 @@ jobs:
             echo "$tag|$name|text=${size:-standard}|exit=$rc|images=$n" >> "$OUT/RUNS.txt"
             xcrun simctl shutdown "$udid" || true
           }
-          ALL=(testA_MainFlow testB_ErrorCard testC_OwnVideo testD_Landscape)
+          ALL=(testA_MainFlow testB_ErrorCard testC_OwnVideo testD_Landscape testE_ShareReeditAndLandscapeEdit)
           run se3 "" "${ALL[@]}"
           run se3 xxxLarge testA_MainFlow testB_ErrorCard
           run se3 ax3 testA_MainFlow testB_ErrorCard

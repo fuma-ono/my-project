@@ -320,6 +320,74 @@ final class DeviceLayoutTests: VAEUITestCase {
         snap("L12_stopped")
     }
 
+    // MARK: - シェアする・AIに再編集を依頼の押す所、横向きの「動画を編集する」(2027-01-01 QA)
+
+    @MainActor
+    func testE_ShareReeditAndLandscapeEdit() throws {
+        try XCTSkipIf(isPad, "iPhone だけ")
+        let app = start(["-VAEDemoSubtitles"])
+        openSamples(app)
+        startEditing(app)
+        waitForResult(app)
+
+        // シェアする: 上の帯の ‹・ホームの印は画面の中、行・ボタンは 44pt 以上で重ならない
+        let row = app.buttons["shareButton"]
+        require(row, timeout: 10, "シェアするの行が無い")
+        if !row.isHittable { app.swipeUp(); sleep(1) }
+        row.tap()
+        require(app.staticTexts["shareTitle"], timeout: 15, "シェアするの画面が出ない")
+        sleep(2)
+        snap("L15_share")
+        assertOnScreen(app.buttons["shareBack"], app, "シェアするの ‹")
+        assertOnScreen(app.buttons["shareHome"], app, "シェアするのホームの印")
+        for id in ["shareSaveButton", "share-instagram", "share-tiktok", "share-youtube", "shareOther", "shareGoHome"] {
+            assertTapSize(app.buttons[id], id)
+        }
+        assertNoOverlap([("Instagram", app.buttons["share-instagram"]), ("TikTok", app.buttons["share-tiktok"]),
+                         ("YouTube", app.buttons["share-youtube"]), ("その他", app.buttons["shareOther"]),
+                         ("ホームに戻る", app.buttons["shareGoHome"])])
+        app.swipeUp()
+        sleep(1)
+        snap("L15_share_scrolled")
+        app.buttons["shareBack"].tap()
+        XCTAssertTrue(resultTitle(app).waitForExistence(timeout: 15), "シェアするから戻らない")
+        sleep(1)
+
+        // AIに再編集を依頼: カード・文の欄・再編集を依頼するが 44pt 以上、カードどうしが重ならない
+        openRestyle(app)
+        sleep(1)
+        snap("L16_reedit")
+        assertOnScreen(app.buttons["reeditBack"], app, "AIに再編集を依頼の ‹")
+        for id in ["remake-cinema", "remake-vlog", "remake-energetic"] { assertTapSize(app.buttons[id], id) }
+        assertNoOverlap([("シネマ風", app.buttons["remake-cinema"]), ("ナチュラル", app.buttons["remake-vlog"]),
+                         ("エネルギッシュ", app.buttons["remake-energetic"])])
+        assertTapSize(app.descendants(matching: .any)["reeditText"], "文の欄")
+        let submit = app.buttons["reeditSubmit"]
+        if !submit.isHittable { app.swipeUp(); sleep(1); snap("L16_reedit_scrolled") }
+        assertTapSize(submit, "再編集を依頼する")
+        XCTAssertTrue(submit.isHittable, "再編集を依頼するが押せない")
+        app.buttons["reeditBack"].tap()
+        XCTAssertTrue(resultTitle(app).waitForExistence(timeout: 15), "AIに再編集を依頼から戻らない")
+        sleep(1)
+
+        // 動画を編集するを横にする: 下に付いた「編集を完了する」と ‹ が画面の中で押せる
+        openEditScreen(app)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        snap("L17_edit_landscape")
+        for (id, what) in [("finishEdit", "横の「編集を完了する」"), ("editBack", "横の動画を編集するの ‹")] {
+            let el = app.buttons[id]
+            guard let s = peek(el) else { XCTFail("\(what) が無い"); continue }
+            print("VAE-LAYOUT \(what) frame=\(s.frame) window=\(window(app))")
+            XCTAssertTrue(window(app).insetBy(dx: -0.5, dy: -0.5).contains(s.frame), "\(what) が画面の外(\(s.frame))")
+            XCTAssertTrue(el.isHittable, "\(what) が押せない")
+            XCTAssertGreaterThanOrEqual(s.frame.height, 43.5, "\(what) の押す所の高さが 44pt より小さい")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
+        closeEditScreen(app)
+    }
+
     // MARK: - 横向き(iPhone の横。ホーム・作る前の確認)
 
     @MainActor

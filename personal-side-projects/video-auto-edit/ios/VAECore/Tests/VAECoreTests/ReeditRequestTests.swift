@@ -93,6 +93,122 @@ final class ReeditRequestTests: XCTestCase {
         XCTAssertEqual(r.notApplicable(hasSpeech: true, portrait: false), [])
     }
 
+    // MARK: 2027-01-01 QA(打ち消し・1 つの区切りの 2 つの項目・長さの言い方・絵文字・200 字・反映できる所だけ)
+
+    func testNegationsAreNotReadBackwards() {
+        // 打ち消した向きの頼みは、逆にも同じ向きにも変えず「反映できません」に出す
+        for text in ["暗くしないで", "明るくしすぎないで", "派手にしないで", "縦にしないで", "短くしないで", "テンポを速くしないで", "暗くしてほしくない"] {
+            let r = ReeditRequest.parse(text)
+            XCTAssertTrue(r.isEmpty, "\(text): \(r.applied)")
+            XCTAssertEqual(r.unknown, [text], text)
+        }
+        // あり・なしは打ち消しを逆に読む(「消さないで」= 残す)
+        XCTAssertEqual(ReeditRequest.parse("字幕は消さないで").subtitles, true)
+        XCTAssertEqual(ReeditRequest.parse("字幕を消さなくていい").subtitles, true)
+        XCTAssertEqual(ReeditRequest.parse("字幕はいらない").subtitles, false)
+        XCTAssertEqual(ReeditRequest.parse("字幕を入れないで").subtitles, false)
+        XCTAssertEqual(ReeditRequest.parse("テロップは表示しないで").subtitles, false)
+        XCTAssertEqual(ReeditRequest.parse("字幕を付けてほしくない").subtitles, false)
+        XCTAssertEqual(ReeditRequest.parse("字幕は非表示に").subtitles, false)
+        XCTAssertEqual(ReeditRequest.parse("BGMを止めないで").music, .on)
+        XCTAssertEqual(ReeditRequest.parse("音楽は消したくない").music, .on)
+        XCTAssertEqual(ReeditRequest.parse("日付は出さないで").title, false)
+        // 打ち消しの区切りと、ほかの区切りは別に読む
+        let m = ReeditRequest.parse("暗くしないで、テンポよく")
+        XCTAssertEqual(m.tempo, 1)
+        XCTAssertEqual(m.brightness, 0)
+        XCTAssertEqual(m.unknown, ["暗くしないで"])
+        XCTAssertEqual(ReeditRequest.parse("音楽を静かにしないで").music, nil)
+    }
+
+    func testTwoTopicsInOneClause() {
+        // 前は区切りの中の最初の「いらない」が両方に効き、字幕も日付も逆になった
+        let a = ReeditRequest.parse("字幕を入れて日付はいらない")
+        XCTAssertEqual(a.subtitles, true)
+        XCTAssertEqual(a.title, false)
+        XCTAssertEqual(a.unknown, [])
+        let b = ReeditRequest.parse("字幕はいらないけど日付は入れて")
+        XCTAssertEqual(b.subtitles, false)
+        XCTAssertEqual(b.title, true)
+        let c = ReeditRequest.parse("字幕と日付はいらない")
+        XCTAssertEqual(c.subtitles, false)
+        XCTAssertEqual(c.title, false)
+        let d = ReeditRequest.parse("字幕を付けて日付も")
+        XCTAssertEqual(d.subtitles, true)
+        XCTAssertEqual(d.title, true)
+        let e = ReeditRequest.parse("明るい曲にして字幕は消して")
+        XCTAssertEqual(e.music, .lively)
+        XCTAssertEqual(e.subtitles, false)
+        XCTAssertEqual(e.brightness, 0)
+        XCTAssertEqual(ReeditRequest.parse("いらないのは字幕").subtitles, false)
+        // 字幕は読めても、別の項目の読めない頼みは知らせる
+        let f = ReeditRequest.parse("字幕を消してタイトルを大きく")
+        XCTAssertEqual(f.subtitles, false)
+        XCTAssertNil(f.title)
+        XCTAssertEqual(f.unknown, ["字幕を消してタイトルを大きく"])
+    }
+
+    func testLengthWordings() {
+        XCTAssertEqual(ReeditRequest.parse("1分半").seconds, 90)
+        XCTAssertEqual(ReeditRequest.parse("1分半").applied, ["長さ 約1分30秒"])
+        let dec = ReeditRequest.parse("1.5分くらい")                          // 「.」で区切らない
+        XCTAssertEqual(dec.seconds, 90)
+        XCTAssertEqual(dec.unknown, [])
+        XCTAssertEqual(ReeditRequest.parse("３０秒").seconds, 30)
+        XCTAssertEqual(ReeditRequest.parse("三十秒").seconds, 30)
+        XCTAssertEqual(ReeditRequest.parse("一分で").seconds, 60)
+        XCTAssertEqual(ReeditRequest.parse("百二十秒").seconds, 120)
+        // 「十分」(じゅうぶん)・「3分の1」は長さではない(前は 3 分の動画にした)
+        XCTAssertNil(ReeditRequest.parse("明るさは十分です").seconds)
+        XCTAssertNil(ReeditRequest.parse("3分の1にして").seconds)
+        // 範囲の外は収めて、そのことを知らせる
+        let five = ReeditRequest.parse("5分")
+        XCTAssertEqual(five.seconds, 180)
+        XCTAssertEqual(five.requestedSeconds, 300)
+        XCTAssertEqual(five.notApplicable(hasSpeech: true, portrait: false), ["長さ: 8秒〜3分の間で作ります（3分にします）"])
+        XCTAssertEqual(ReeditRequest.parse("1分").notApplicable(hasSpeech: true, portrait: false), [])
+    }
+
+    func testEmojiAndScreenCount() {
+        XCTAssertEqual(ReeditRequest.parse("明るくして🙏").unknown, [])
+        XCTAssertEqual(ReeditRequest.parse("明るくして🙏").brightness, 1)
+        XCTAssertEqual(ReeditRequest.parse("😊✨").unknown, [])
+        XCTAssertEqual(ReeditRequest.parse("よろしくお願いします🙇‍♀️").unknown, [])
+        // 200 字は画面の数え方(打った字)で切る。全角・半角をそろえて字が増えても、200 字の中の頼みは読む
+        let wide = String(repeating: "㍻", count: 190) + "、明るくして"
+        XCTAssertLessThanOrEqual(wide.count, ReeditRequest.maxLength)
+        XCTAssertEqual(ReeditRequest.parse(wide).brightness, 1)
+    }
+
+    func testApplicableDropsWhatThisVideoCannotDo() {
+        let r = ReeditRequest.parse("字幕を付けて、日付を入れて、明るく")
+        // 会話が無い・縦: 字幕あり・日付ありは外し、理由を出す
+        let portrait = ReeditTarget(hasSpeech: false, portrait: true)
+        XCTAssertEqual(r.applicable(portrait).applied, ["明るさ +"])
+        XCTAssertEqual(r.notApplicable(portrait).count, 2)
+        // 字幕をオフにして作った動画は、そう言う
+        let off = ReeditTarget(hasSpeech: false, recognized: false, portrait: false)
+        XCTAssertTrue(r.notApplicable(off).contains { $0.contains("字幕をオフにして作った") }, "\(r.notApplicable(off))")
+        // 日付のタイトルの無いスタイル(エネルギッシュ)・撮影日のわからない動画
+        var clip = TestClips.clip(idx: 0, seconds: 20, created: t0)
+        XCTAssertFalse(ReeditTarget(clips: [clip], style: .vlog, hasSpeech: true, recognized: true).hasDate)
+        clip.captureDate = "2026-12-24T10:00:00+09:00"
+        let energetic = ReeditTarget(clips: [clip], style: .energetic, hasSpeech: true, recognized: true)
+        XCTAssertFalse(energetic.titleStyle)
+        XCTAssertTrue(energetic.hasDate)
+        XCTAssertEqual(r.applicable(energetic).applied, ["明るさ +", "字幕あり"])
+        XCTAssertEqual(r.notApplicable(energetic), ["日付: このスタイルには日付のタイトルを入れません"])
+        let vlog = ReeditTarget(clips: [clip], style: .vlog, hasSpeech: true, recognized: true)
+        XCTAssertEqual(r.applicable(vlog), r)
+        XCTAssertEqual(r.notApplicable(vlog), [])
+        var noDate = clip
+        noDate.captureDate = nil
+        XCTAssertEqual(r.notApplicable(ReeditTarget(clips: [noDate], style: .cinema, hasSpeech: true, recognized: true)),
+                       ["日付: 撮影日のわかる動画がありません"])
+        // 「なし」はいつでも反映できる
+        XCTAssertEqual(ReeditRequest.parse("字幕なし、日付なし").applicable(portrait).applied, ["字幕なし", "日付なし"])
+    }
+
     // MARK: 効き目
 
     func testColorGradeEffects() {
