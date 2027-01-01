@@ -46,7 +46,8 @@ NOTE_REEDIT = "※決まった言い方だけを読み取ります\n※読み取
 
 # (デバイス, 出力名, 画面, 見出し([] の中を柿色に), 補足, 注記, 置き方)
 # 置き方: "bleed" = 画面を大きく、下の端を画像の外に出す(下が空いている画面)/ "fit" = 画面の全体を見せる(下に大事なボタン・文がある画面)
-# v2(2027-01-01): 画面は iOS f527e36 の CI の画像(claude/video-autoedit-ios-screens 44ac367)。オーナーの原画の画面・動画を編集する・AIに再編集を依頼を入れた。
+# v2(2027-01-01): 画面は iOS f527e36 の CI の画像(claude/video-autoedit-ios-screens 44ac367)。2027-01-02: iPhone 4・5・7、iPad 3・4 は
+# iOS 856f863(画面のブランチ 2d817e5。文言を直した・L11)の画像で作り直した。オーナーの原画の画面・動画を編集する・AIに再編集を依頼を入れた。
 # シェアするの画面は他社の印(Instagram・TikTok・YouTube)が写るので使わない(商標。REVIEW_CHECKLIST 5.2.1 の行)
 FRAMES = [
     ("iphone69", "iphone69_01_select.png", "05_result_vlog_iphone.png",
@@ -79,7 +80,8 @@ FRAMES = [
      "直したい所は、\n[言葉]で伝える", "明るさ・字幕・音楽などの頼みを、端末の中で読む", NOTE_REEDIT, "fit"),
     ("ipad13", "ipad13_05_privacy.png", "01_home_portrait_ipad.png",
      "動画は[端末の外に]\n出しません", "登録なし・広告なし・透かしなし", None, "fit"),
-    # 作る前の確認の iPad の横(02_prepare_landscape_ipad)は、スタイルのカードが「1本にまとめる」の下に隠れる(f527e36 の CI の画像)ので使わない
+    # 作る前の確認の iPad の横(02_prepare_landscape_ipad)は使わない(f527e36 ではスタイルのカードが「1本にまとめる」の下に隠れた。856f863 で直った(L12)が、
+    # 作る前の確認は iPad 2 の縦の画面があるので足していない)
     ("ipad13", "ipad13_06_sample.png", "01_home_landscape_ipad.png",
      "まずは[サンプル]で\n試せます", "アプリが用意した見本の動画3本で、すぐに", None, "fit"),
 ]
