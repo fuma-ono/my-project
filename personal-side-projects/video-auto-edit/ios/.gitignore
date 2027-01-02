@@ -1,0 +1,15 @@
+# XcodeGen が作るもの(project.yml から毎回作り直す)
+*.xcodeproj/
+App/Info.plist
+# ビルドの成果物
+build/
+build-logs/
+.build/
+.swiftpm/
+DerivedData/
+# 動画・音声はコミットしない(テストの素材はテストの中で作る)
+*.mov
+*.mp4
+*.m4a
+*.caf
+*.wav

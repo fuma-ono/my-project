@@ -1,0 +1,127 @@
+# XcodeGen の設定(`xcodegen generate` で AIVideoEdit.xcodeproj を作る。.xcodeproj はコミットしない)
+# Mac が無い環境で開発しているため、Xcode のプロジェクトファイル(手で書けない)の代わりにこのファイルを正とする
+name: AIVideoEdit
+options:
+  bundleIdPrefix: jp.fuma.vae
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: ja
+  createIntermediateGroups: true
+packages:
+  VAECore:
+    path: VAECore
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # Swift 6 と同じ並行処理の検査(Swift 5 のモードなので警告として出る。本当の競合は直す)
+    SWIFT_STRICT_CONCURRENCY: complete
+    # App Store の版(CFBundleShortVersionString)。最初の TestFlight のビルドがそのまま審査に出せるように 1.0.0 から始める
+    # (App Store Connect の最初の版の既定は 1.0。版を上げるのはリリースのとき。ビルド番号は TestFlight の CI が run の番号で入れる)
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+targets:
+  AIVideoEdit:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+          - PrivacyInfo.xcprivacy
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    dependencies:
+      - package: VAECore
+    info:
+      path: App/Info.plist
+      properties:
+        # アプリの名前(ホーム画面の下に出る名前)。App Store の名前は「Clipwrap - 撮った動画をAIで1本に」(App Store Connect で設定する。オーナー承認 2026-12-23「ClipwrapでOK」)
+        CFBundleDisplayName: Clipwrap
+        CFBundleName: Clipwrap
+        CFBundleDevelopmentRegion: ja
+        # アプリは日本語だけ。iOS の部品(共有・許可のダイアログのボタンなど)も、端末の言語が英語でも日本語で出す見込み
+        # (App Store の「言語」の欄も日本語になる見込み。どちらも未確認。IOS_APP.md のチェックリスト 37)
+        CFBundleLocalizations:
+          - ja
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSupportsIndirectInputEvents: true
+        ITSAppUsesNonExemptEncryption: false
+        # 「シェアする」の「Instagramにシェア」: Instagram が入っているかを確かめる口(canOpenURL)。Instagram だけ(2026-12-31)。
+        # TikTok・YouTube は動画を渡して開く公開された口が無いので確かめない(iOS の共有の画面を開く)。通信はしない
+        LSApplicationQueriesSchemes:
+          - instagram
+        # 動画は PhotosPicker で選ぶ(写真ライブラリの読み取りの許可は不要)。保存は「追加のみ」の許可だけ
+        NSPhotoLibraryAddUsageDescription: 完成した動画と、動画の中の 1 コマ（写真）を「写真」に保存するために使います。動画は端末の外に送りません。
+        # 字幕のための音声認識は端末の中だけ(requiresOnDeviceRecognition = true)
+        NSSpeechRecognitionUsageDescription: 動画の中の会話を文字にして、字幕を作るために使います。音声は端末の中だけで認識し、外部に送りません。
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.fuma.vae.aivideoedit
+        # 中の名前(実行ファイル・モジュール = テストの @testable import・CI のパス)。利用者には見えないので英数字のまま
+        PRODUCT_NAME: AIVideoEdit
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_PREVIEWS: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  AIVideoEditTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AppTests
+    dependencies:
+      - target: AIVideoEdit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.fuma.vae.aivideoedit.tests
+        GENERATE_INFOPLIST_FILE: YES
+  # App Store のスクリーンショット(UI テスト。CI の screenshots ジョブだけで動かす。ふだんのテストには入れない)
+  AIVideoEditUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: AIVideoEdit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.fuma.vae.aivideoedit.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AIVideoEdit
+schemes:
+  AIVideoEdit:
+    build:
+      targets:
+        AIVideoEdit: all
+        AIVideoEditTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: AIVideoEditTests
+  AIVideoEditScreenshots:
+    build:
+      targets:
+        AIVideoEdit: all
+        AIVideoEditUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: AIVideoEditUITests

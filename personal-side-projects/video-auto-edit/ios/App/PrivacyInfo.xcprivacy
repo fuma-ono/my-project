@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  プライバシーマニフェスト(docs/autonomous-hq/release/PRIVACY.md の方針)。
+  トラッキングなし・収集するデータなし(動画・音声・編集結果は端末の中だけで処理し、アプリは通信しない)。
+  理由が必要な API(2026-12-29 に App/ と VAECore/Sources/ を検索。CI が Release の実行ファイルも毎回調べる):
+  - 空き容量(DiskSpace): App/Pipeline/DiskSpace.swift の volumeAvailableCapacityForImportantUsageKey。
+    写真から受け取る前・書き出しの前に足りるか確かめ、足りなければ「空き容量が足りません」と知らせる → E174.1
+    (空き容量の数字は画面に出さないので 85F4.1 は書かない)
+  - ファイルの日時(FileTimestamp): App/Pipeline/PickedMovie.swift の FileManager.attributesOfItem(atPath:)
+    (読むのは大きさだけだが、Apple の一覧の creationDate・modificationDate も返す API なので念のため書く)。
+    PhotosPicker で利用者が選んだ動画と、アプリの一時フォルダの中のファイル
+    → 3B52.1(利用者がアクセスを許したファイル)・C617.1(アプリのコンテナの中のファイル)
+  - 起動からの時間(SystemBootTime): App/Pipeline/PerfStats.swift の DispatchTime.now().uptimeNanoseconds
+    (一覧の systemUptime・mach_absolute_time そのものではないが、起動からの時間なので念のため書く。
+    処理の段階ごとの経過時間を測るだけで、端末の外に出さない) → 35F9.1
+  - UserDefaults・有効なキーボード: 使っていない(使うようになったら CI の ci/check_release_compliance.py が止める)
+  理由を足す・消すときは、PRIVACY.md 3 章と ci/check_release_compliance.py の表も合わせる。
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>E174.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>3B52.1</string>
+				<string>C617.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>35F9.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
