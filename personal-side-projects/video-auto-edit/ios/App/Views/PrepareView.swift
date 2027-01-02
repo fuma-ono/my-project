@@ -831,32 +831,52 @@ private struct WholeRowToggle<Label: View>: View {
 
 /// 詳細設定の行のスイッチ: システムの Toggle が中で使うのと同じ UISwitch(柿色)。SwiftUI の Toggle は、親で読み上げを 1 つにまとめても
 /// (accessibilityElement(children: .ignore)・accessibilityHidden)自分のスイッチの要素を別に出し続けた(ad5e1ac・bbbc25d の CI で、
-/// 行の要素とは別に、識別子の無い 38.5pt のスイッチの要素が残った)。行を 1 つの切り替えにするため、スイッチ自身は読み上げに出さない
+/// 行の要素とは別に、識別子の無い 38.5pt のスイッチの要素が残った)。行を 1 つの切り替えにするため、スイッチ自身は読み上げに出さない。
+/// UISwitch の isAccessibilityElement = false だけでは、UI テストの木に名前の無いスイッチ(63×28pt)が残った(cc141bc)ので、箱に入れて
+/// 箱の中を読み上げの木から隠す
 private struct RowSwitch: UIViewRepresentable {
     @Binding var isOn: Bool
     let enabled: Bool
     let tint: UIColor
 
-    func makeUIView(context: Context) -> UISwitch {
-        let s = UISwitch()
+    /// スイッチを入れる箱。箱の中(スイッチ)を読み上げの木に出さない(accessibilityElementsHidden)。スイッチ自身も要素にしない
+    final class Host: UIView {
+        let toggle = UISwitch()
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            toggle.isAccessibilityElement = false
+            addSubview(toggle)
+            isAccessibilityElement = false
+            accessibilityElementsHidden = true
+        }
+        required init?(coder: NSCoder) { return nil }
+        override var intrinsicContentSize: CGSize { toggle.intrinsicContentSize }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            toggle.frame = CGRect(origin: .zero, size: toggle.intrinsicContentSize)
+        }
+    }
+
+    func makeUIView(context: Context) -> Host {
+        let host = Host()
+        let s = host.toggle
         s.isOn = isOn
         s.onTintColor = tint
         s.isEnabled = enabled
-        s.isAccessibilityElement = false
-        s.accessibilityElementsHidden = true
         s.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
-        return s
+        return host
     }
 
-    func updateUIView(_ s: UISwitch, context: Context) {
+    func updateUIView(_ host: Host, context: Context) {
         context.coordinator.isOn = $isOn
+        let s = host.toggle
         if s.isOn != isOn { s.setOn(isOn, animated: true) }
         if s.isEnabled != enabled { s.isEnabled = enabled }
         if s.onTintColor != tint { s.onTintColor = tint }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISwitch, context: Context) -> CGSize? {
-        uiView.intrinsicContentSize
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Host, context: Context) -> CGSize? {
+        uiView.toggle.intrinsicContentSize
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(isOn: $isOn) }

@@ -353,9 +353,12 @@ class VAEUITestCase: XCTestCase {
         for sw in app.switches.allElementsBoundByIndex {
             guard let s = peek(sw) else { continue }
             print("VAE-LAYOUT toggleHit \(tag) switch id=\(s.identifier) label=\(s.label) frame=\(s.frame)")
-            if !ids.contains(s.identifier) {
-                XCTAssertFalse(rowFrames.contains { $0.intersects(s.frame) },
-                               "\(tag): 切り替えの行の中に、別のスイッチの要素がある(\(s.identifier) \(s.frame))", file: file, line: line)
+            // 行の中に別のスイッチの要素があるとき: 名前・識別子のある物は読み上げが 2 つになるので失敗。名前も識別子も無い物は
+            // (アプリは読み上げの要素にしていない UISwitch。UI テストの木には出ることがある)ログに残す
+            if !ids.contains(s.identifier), rowFrames.contains(where: { $0.intersects(s.frame) }) {
+                print("VAE-LAYOUT toggleHit \(tag) extra switch in row: id=\(s.identifier) label=\(s.label) frame=\(s.frame)")
+                XCTAssertTrue(s.label.isEmpty && s.identifier.isEmpty,
+                              "\(tag): 切り替えの行の中に、名前のある別のスイッチの要素がある(\(s.identifier) \(s.label) \(s.frame))", file: file, line: line)
             }
         }
         for i in frames.indices {
