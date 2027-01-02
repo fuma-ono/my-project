@@ -281,6 +281,15 @@ final class ScreenshotTests: VAEUITestCase {
             XCTAssertTrue(card.exists, "\(id) が無い")
             XCTAssertLessThanOrEqual(card.frame.maxY, start.frame.minY, "\(id) が「1本にまとめる」に重なる: \(card.frame) / \(start.frame)")
         }
+        // 詳細設定の切り替えの行(2027-01-02、オーナーの「押せるようにして」): iPad の横でも、行の全体が 44pt 以上の押せる所で、
+        // となりと重ならず、行の上の端・下の端の近くを押すと切り替わる。詳細設定の行は、下の「1本にまとめる」の上に出してから押す
+        XCTAssertNotNil(scrollIntoBand(app.buttons["detailsDisclosure"], app), "iPad の横で詳細設定の行を画面の中に出せない")
+        app.buttons["detailsDisclosure"].tap()
+        sleep(1)
+        app.swipeUp()
+        sleep(1)
+        snap("03_prepare_details_landscape")
+        checkDetailToggles(app, "iPad-landscape")
         XCUIDevice.shared.orientation = .portrait
         sleep(2)
         snapHomeScreenIcon("13_homescreen_icon")

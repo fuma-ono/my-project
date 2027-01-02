@@ -609,8 +609,12 @@ struct PrepareView: View {
     }
 
     private var detailsContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Toggle(isOn: $model.subtitlesOn) {
+        VStack(alignment: .leading, spacing: Self.detailsRowSpacing) {
+            let busy = model.isBusy
+            // 上の行: 上は詳細設定の行との間(上の余白 4pt)まで、下は次の行との間の半分まで押せる
+            WholeRowToggle(isOn: $model.subtitlesOn, enabled: !busy,
+                           extendTop: Self.detailsTopPadding, extendBottom: Self.detailsRowSpacing / 2,
+                           spokenLabel: "会話を字幕にする、音声は端末の中だけで文字にします", id: "subtitlesToggle") {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("会話を字幕にする").foregroundStyle(OwnerArt.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -619,13 +623,13 @@ struct PrepareView: View {
                         .foregroundStyle(OwnerArt.textSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                // 行の高さ 44pt 以上(読み上げ・UI テストの要素の大きさはラベルの大きさで決まるため、ラベルに付ける)
                 .frame(minHeight: 44)
             }
-            .tint(OwnerArt.orange)
-            .accessibilityIdentifier("subtitlesToggle")
             let sns = model.styleID == EditStyle.sns.id
-            Toggle(isOn: sns ? .constant(false) : $model.titleOn) {
+            // 下の行: 上は前の行との間の半分、下は区切りの線との間の半分まで押せる(となりの押す所とは重ならない)
+            WholeRowToggle(isOn: sns ? .constant(false) : $model.titleOn, enabled: !busy && !sns,
+                           extendTop: Self.detailsRowSpacing / 2, extendBottom: Self.detailsRowSpacing / 2,
+                           spokenLabel: sns ? "最初に撮影日を出す、SNSでは出しません" : "最初に撮影日を出す", id: "titleToggle") {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("最初に撮影日を出す").foregroundStyle(OwnerArt.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -637,9 +641,7 @@ struct PrepareView: View {
                 }
                 .frame(minHeight: 44)
             }
-            .tint(OwnerArt.orange)
             .disabled(sns)
-            .accessibilityIdentifier("titleToggle")
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
             settingPicker("BGM", note: "できあがりの後でも変えられます", selection: $model.bgmOn,
                           options: [(true, "おまかせ"), (false, "なし")], id: "bgmPicker")
@@ -647,8 +649,12 @@ struct PrepareView: View {
                           selection: $model.quality,
                           options: RenderQuality.allCases.map { ($0, $0.label) }, id: "qualityPicker")
         }
-        .padding(.top, 4)
+        .padding(.top, Self.detailsTopPadding)
     }
+
+    /// 詳細設定の中の行の間と、上の余白(pt)。切り替えの押す所は、この間の半分まで広げる
+    nonisolated static let detailsRowSpacing: CGFloat = 14
+    nonisolated static let detailsTopPadding: CGFloat = 4
 
     private func settingPicker<T: Hashable>(_ name: String, note: String, selection: Binding<T>,
                                             options: [(T, String)], id: String) -> some View {
@@ -767,6 +773,50 @@ private struct PrepareHeroCards: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// 詳細設定の切り替えの行(2027-01-02、オーナーの「押せるようにして」): 見た目はシステムのスイッチのまま(原画どおり)で、
+/// 行の全体を押せる所にする。スイッチはそのまま押せる・動かせる。文字・スイッチの横の空き・行の上下の間(extendTop・extendBottom。
+/// となりの行との間の半分まで)を押しても切り替わる。並び方は変えない(広げた分は外側で戻す)。
+/// 読み上げでは行を 1 つの切り替えにする(名前・値「オン / オフ」・押すと切り替え)。要素の枠は押せる所と同じ(44pt 以上)
+private struct WholeRowToggle<Label: View>: View {
+    @Binding var isOn: Bool
+    let enabled: Bool
+    let extendTop: CGFloat
+    let extendBottom: CGFloat
+    let spokenLabel: String
+    let id: String
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            // 文字は押す所にしない(押すと、後ろの行の押す所に届く)
+            label().allowsHitTesting(false)
+        }
+        .tint(OwnerArt.orange)
+        .padding(.top, extendTop)
+        .padding(.bottom, extendBottom)
+        // スイッチ以外の所(文字・横の空き・上下の間)を押したとき。スイッチはその前にあるので、スイッチを押したときは 1 回だけ切り替わる
+        .background {
+            Rectangle().fill(Color.clear)
+                .contentShape(Rectangle())
+                .onTapGesture { flip() }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spokenLabel)
+        .accessibilityValue(isOn ? "オン" : "オフ")
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityAction { flip() }
+        .accessibilityIdentifier(id)
+        // 広げた分を戻す(行の並び方・見た目は前と同じ)
+        .padding(.top, -extendTop)
+        .padding(.bottom, -extendBottom)
+    }
+
+    private func flip() {
+        guard enabled else { return }
+        isOn.toggle()
     }
 }
 

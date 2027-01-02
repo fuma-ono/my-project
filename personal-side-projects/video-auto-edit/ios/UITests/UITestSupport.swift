@@ -313,6 +313,109 @@ class VAEUITestCase: XCTestCase {
     }
 
 
+    /// 識別子で 1 つ目の要素(型を問わない。詳細設定の切り替えの行は、読み上げでは「切り替え」の 1 つの要素)
+    @MainActor
+    func anyElement(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// 詳細設定の切り替えの行(字幕・撮影日。2027-01-02、オーナーの「押せるようにして」)を確かめる。詳細設定を開いた後に呼ぶ。
+    /// 1) 今のスクロールのまま、読み上げの要素の枠(= 押せる所)を測ってログに出す(VAE-LAYOUT toggleHit。画面と重ねる絵に使う)。
+    ///    高さ・幅 44pt 以上、2 つの行と、となり(詳細設定の行・BGM・画質)が重ならない
+    /// 2) 行ごとに、戻るボタンの下から「1本にまとめる」の上までに入るようにスクロールして、「1本にまとめる」と重ならないこと・押せることを見て、
+    ///    行の上の端の近く・下の端の近く(スイッチの無い左の方)を押して値が変わる(上で変わり、下で戻る)ことを確かめる
+    @MainActor
+    func checkDetailToggles(_ app: XCUIApplication, _ tag: String, file: StaticString = #filePath, line: UInt = #line) {
+        let ids = ["subtitlesToggle", "titleToggle"]
+        let neighbours = [("詳細設定", "detailsDisclosure"), ("BGM", "bgmPicker"), ("画質", "qualityPicker")]
+        var frames: [(String, CGRect)] = []
+        for id in ids {
+            guard let s = peek(anyElement(app, id)) else {
+                XCTFail("\(tag): \(id) が無い", file: file, line: line)
+                continue
+            }
+            print("VAE-LAYOUT toggleHit \(tag) \(id) frame=\(s.frame) type=\(s.elementType.rawValue) value=\(String(describing: s.value)) label=\(s.label)")
+            XCTAssertGreaterThanOrEqual(s.frame.height, 43.5, "\(tag): \(id) の押せる所の高さが 44pt より小さい(\(s.frame.height))", file: file, line: line)
+            XCTAssertGreaterThanOrEqual(s.frame.width, 43.5, "\(tag): \(id) の押せる所の幅が 44pt より小さい(\(s.frame.width))", file: file, line: line)
+            frames.append((id, s.frame))
+        }
+        for (name, id) in neighbours {
+            guard let s = peek(anyElement(app, id)), !s.frame.isEmpty else { continue }
+            print("VAE-LAYOUT toggleHit \(tag) \(id) frame=\(s.frame)")
+            frames.append((name, s.frame))
+        }
+        if let w = peek(app.windows.firstMatch) { print("VAE-LAYOUT toggleHit \(tag) window=\(w.frame)") }
+        // 読み上げの要素が行ごとに 1 つだけか(スイッチが別の要素として残っていないか)
+        print("VAE-LAYOUT toggleHit \(tag) switches=\(app.switches.count) " +
+              ids.map { "\($0)=\(app.descendants(matching: .any).matching(identifier: $0).count)" }.joined(separator: " "))
+        for i in frames.indices {
+            for j in frames.indices where j > i {
+                let r = frames[i].1.intersection(frames[j].1)
+                XCTAssertFalse(!r.isNull && r.width > 0.5 && r.height > 0.5,
+                               "\(tag): \(frames[i].0) と \(frames[j].0) の押せる所が重なる(\(frames[i].1) / \(frames[j].1))", file: file, line: line)
+            }
+        }
+
+        let start = app.buttons["startEdit"]
+        for id in ids {
+            let el = anyElement(app, id)
+            guard let s = scrollIntoBand(el, app) else {
+                XCTFail("\(tag): \(id) を画面の中に出せない", file: file, line: line)
+                continue
+            }
+            if let b = peek(start) {
+                let r = s.frame.intersection(b.frame)
+                XCTAssertFalse(!r.isNull && r.width > 0.5 && r.height > 0.5,
+                               "\(tag): \(id) と「1本にまとめる」が重なる(\(s.frame) / \(b.frame))", file: file, line: line)
+            }
+            XCTAssertTrue(el.isHittable, "\(tag): \(id) が押せない", file: file, line: line)
+            let before = s.value as? String
+            let f = s.frame
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            // 左から 25%(文字の所。スイッチは右の端)、上の端・下の端から 3pt(行の外の、広げた間の所)
+            let x = f.minX + f.width * 0.25
+            for (edge, y, want) in [("上", f.minY + 3, false), ("下", f.maxY - 3, true)] {
+                print("VAE-LAYOUT toggleHit \(tag) tap \(id) \(edge) at (\(x), \(y)) before=\(String(describing: el.value))")
+                origin.withOffset(CGVector(dx: x, dy: y)).tap()
+                let changed = waitFor(timeout: 3) { (self.peek(el)?.value as? String).map { ($0 == before) == want } ?? false }
+                print("VAE-LAYOUT toggleHit \(tag) tap \(id) \(edge) after=\(String(describing: peek(el)?.value))")
+                XCTAssertTrue(changed, "\(tag): \(id) の\(edge)の端の近くを押しても\(want ? "元に戻らない" : "切り替わらない")(値 \(String(describing: peek(el)?.value)))",
+                              file: file, line: line)
+            }
+        }
+    }
+
+    /// 要素が、戻るボタンの下から「1本にまとめる」の上までに全部入るまで、少しずつスクロールする(入れば、そのときの様子を返す)
+    @MainActor
+    func scrollIntoBand(_ el: XCUIElement, _ app: XCUIApplication) -> XCUIElementSnapshot? {
+        for _ in 0..<8 {
+            guard let s = peek(el) else { return nil }
+            let top = (peek(app.buttons["backButton"])?.frame.maxY ?? 100) + 8
+            let bottom = (peek(app.buttons["startEdit"])?.frame.minY ?? app.frame.maxY) - 8
+            let f = s.frame
+            if f.minY >= top && f.maxY <= bottom { return s }
+            // 上に隠れている → 下へ動かす(指を下へ)。下に隠れている → 上へ
+            let dy: CGFloat = f.minY < top ? min(top - f.minY + 12, 220) : -min(f.maxY - bottom + 12, 220)
+            print("VAE-LAYOUT scrollIntoBand \(el.identifier) frame=\(f) band=\(top)...\(bottom) drag=\(dy)")
+            // 指は画面の左の端の近く(行・スイッチ・ボタンの無い所)から
+            let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 12, dy: (top + bottom) / 2))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: 300, thenHoldForDuration: 0.3)
+            sleep(1)
+        }
+        return nil
+    }
+
+    /// 条件が true になるまで待つ(0.2 秒ごと)
+    @MainActor
+    func waitFor(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        } while Date() < end
+        return condition()
+    }
+
     /// 要素が出るのを待つ。出なければ、その時の画面を撮り、見えている文字・ボタンをログに出してから失敗にする(CI のログで原因がわかるように)
     @MainActor
     func require(_ element: XCUIElement, timeout: TimeInterval, _ message: String) {
