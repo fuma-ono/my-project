@@ -788,7 +788,6 @@ private struct WholeRowToggle<Label: View>: View {
     let spokenLabel: String
     let id: String
     @ViewBuilder let label: () -> Label
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         row
@@ -811,34 +810,62 @@ private struct WholeRowToggle<Label: View>: View {
         .padding(.bottom, -extendBottom)
     }
 
-    /// 行の中身。文字は押す所にしない(押すと、後ろの行の押す所に届く)。スイッチは読み上げに出さない(行が 1 つの切り替え)
-    @ViewBuilder private var row: some View {
-        if typeSize.isAccessibilitySize {
-            // とても大きな文字: システムの Toggle は文字に要る高さを行に取らず、2 行目の補足が下の行に重なっていた(AX3 の SE で
-            // 「音声は端末の中だけで文字にします」が「最初に撮影日を出す」に重なる。2027-01-02 に見つけた)。文字とスイッチを自分で並べ、
-            // 行の高さを文字に合わせる。標準〜xxxLarge の文字では前と同じシステムの Toggle(原画どおりの見た目のまま)
-            HStack(spacing: 12) {
-                label()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .allowsHitTesting(false)
-                Toggle("", isOn: $isOn)
-                    .labelsHidden()
-                    .tint(OwnerArt.orange)
-                    .accessibilityHidden(true)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        } else {
-            Toggle(isOn: $isOn) {
-                label().allowsHitTesting(false)
-            }
-            .tint(OwnerArt.orange)
-            .accessibilityHidden(true)
+    /// 行の中身: 左に文字、右にスイッチ(システムの Toggle と同じ並び。文字は前寄せで上下の真ん中、スイッチは右の端で上下の真ん中)。
+    /// 文字は押す所にしない(押すと、後ろの行の押す所に届く)。行の高さは文字に合わせる(fixedSize。とても大きな文字で、システムの
+    /// Toggle は文字に要る高さを行に取らず、字幕の行の補足「音声は端末の中だけで文字にします」が下の行に重なっていた。2027-01-02 に見つけた)
+    private var row: some View {
+        HStack(spacing: 8) {
+            label()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .allowsHitTesting(false)
+            RowSwitch(isOn: $isOn, enabled: enabled, tint: UIColor(OwnerArt.orange))
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func flip() {
         guard enabled else { return }
         isOn.toggle()
+    }
+}
+
+/// 詳細設定の行のスイッチ: システムの Toggle が中で使うのと同じ UISwitch(柿色)。SwiftUI の Toggle は、親で読み上げを 1 つにまとめても
+/// (accessibilityElement(children: .ignore)・accessibilityHidden)自分のスイッチの要素を別に出し続けた(ad5e1ac・bbbc25d の CI で、
+/// 行の要素とは別に、識別子の無い 38.5pt のスイッチの要素が残った)。行を 1 つの切り替えにするため、スイッチ自身は読み上げに出さない
+private struct RowSwitch: UIViewRepresentable {
+    @Binding var isOn: Bool
+    let enabled: Bool
+    let tint: UIColor
+
+    func makeUIView(context: Context) -> UISwitch {
+        let s = UISwitch()
+        s.isOn = isOn
+        s.onTintColor = tint
+        s.isEnabled = enabled
+        s.isAccessibilityElement = false
+        s.accessibilityElementsHidden = true
+        s.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        return s
+    }
+
+    func updateUIView(_ s: UISwitch, context: Context) {
+        context.coordinator.isOn = $isOn
+        if s.isOn != isOn { s.setOn(isOn, animated: true) }
+        if s.isEnabled != enabled { s.isEnabled = enabled }
+        if s.onTintColor != tint { s.onTintColor = tint }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISwitch, context: Context) -> CGSize? {
+        uiView.intrinsicContentSize
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(isOn: $isOn) }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var isOn: Binding<Bool>
+        init(isOn: Binding<Bool>) { self.isOn = isOn }
+        @objc func changed(_ sender: UISwitch) { isOn.wrappedValue = sender.isOn }
     }
 }
 
