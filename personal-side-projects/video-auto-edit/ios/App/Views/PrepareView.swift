@@ -788,13 +788,10 @@ private struct WholeRowToggle<Label: View>: View {
     let spokenLabel: String
     let id: String
     @ViewBuilder let label: () -> Label
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Toggle(isOn: $isOn) {
-            // 文字は押す所にしない(押すと、後ろの行の押す所に届く)
-            label().allowsHitTesting(false)
-        }
-        .tint(OwnerArt.orange)
+        row
         .padding(.top, extendTop)
         .padding(.bottom, extendBottom)
         // スイッチ以外の所(文字・横の空き・上下の間)を押したとき。スイッチはその前にあるので、スイッチを押したときは 1 回だけ切り替わる
@@ -812,6 +809,31 @@ private struct WholeRowToggle<Label: View>: View {
         // 広げた分を戻す(行の並び方・見た目は前と同じ)
         .padding(.top, -extendTop)
         .padding(.bottom, -extendBottom)
+    }
+
+    /// 行の中身。文字は押す所にしない(押すと、後ろの行の押す所に届く)。スイッチは読み上げに出さない(行が 1 つの切り替え)
+    @ViewBuilder private var row: some View {
+        if typeSize.isAccessibilitySize {
+            // とても大きな文字: システムの Toggle は文字に要る高さを行に取らず、2 行目の補足が下の行に重なっていた(AX3 の SE で
+            // 「音声は端末の中だけで文字にします」が「最初に撮影日を出す」に重なる。2027-01-02 に見つけた)。文字とスイッチを自分で並べ、
+            // 行の高さを文字に合わせる。標準〜xxxLarge の文字では前と同じシステムの Toggle(原画どおりの見た目のまま)
+            HStack(spacing: 12) {
+                label()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+                Toggle("", isOn: $isOn)
+                    .labelsHidden()
+                    .tint(OwnerArt.orange)
+                    .accessibilityHidden(true)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Toggle(isOn: $isOn) {
+                label().allowsHitTesting(false)
+            }
+            .tint(OwnerArt.orange)
+            .accessibilityHidden(true)
+        }
     }
 
     private func flip() {

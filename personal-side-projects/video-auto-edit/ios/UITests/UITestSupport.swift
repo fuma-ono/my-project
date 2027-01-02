@@ -345,9 +345,19 @@ class VAEUITestCase: XCTestCase {
             frames.append((name, s.frame))
         }
         if let w = peek(app.windows.firstMatch) { print("VAE-LAYOUT toggleHit \(tag) window=\(w.frame)") }
-        // 読み上げの要素が行ごとに 1 つだけか(スイッチが別の要素として残っていないか)
-        print("VAE-LAYOUT toggleHit \(tag) switches=\(app.switches.count) " +
-              ids.map { "\($0)=\(app.descendants(matching: .any).matching(identifier: $0).count)" }.joined(separator: " "))
+        // 読み上げの要素が行ごとに 1 つだけか(行の中に、ほかのスイッチの要素が残っていないか)
+        for id in ids {
+            XCTAssertEqual(app.descendants(matching: .any).matching(identifier: id).count, 1, "\(tag): \(id) の要素が 1 つでない", file: file, line: line)
+        }
+        let rowFrames = frames.filter { ids.contains($0.0) }.map(\.1)
+        for sw in app.switches.allElementsBoundByIndex {
+            guard let s = peek(sw) else { continue }
+            print("VAE-LAYOUT toggleHit \(tag) switch id=\(s.identifier) label=\(s.label) frame=\(s.frame)")
+            if !ids.contains(s.identifier) {
+                XCTAssertFalse(rowFrames.contains { $0.intersects(s.frame) },
+                               "\(tag): 切り替えの行の中に、別のスイッチの要素がある(\(s.identifier) \(s.frame))", file: file, line: line)
+            }
+        }
         for i in frames.indices {
             for j in frames.indices where j > i {
                 let r = frames[i].1.intersection(frames[j].1)
