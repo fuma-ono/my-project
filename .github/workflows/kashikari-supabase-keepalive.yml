@@ -6,14 +6,31 @@ name: kashikari Supabase keep-alive
 # mobile/README.md 115回目参照)。課金(有料プランへの切り替え)はせず、
 # 定期的に軽いクエリを送ってプロジェクトを起こし続けることで対応する。
 #
-# 使うのはanon key(公開用のpublishable key。アプリ本体にも同梱されており
-# 機密情報ではない)のみなので、Repository secretsの登録は不要。
+# 2027-01、このping自体が2026-12-21以降ずっと失敗していたことが判明した
+# (117回目参照)。原因は「一定時間起こされないまま放置されたプロジェクトは
+# 単なるhibernate(応答は遅いが到達はできる状態)を越えて、プロジェクト固有
+# サブドメインのDNS解決自体ができない、より深い停止状態(Management API上は
+# INACTIVE)に落ちる」こと。この状態になるとREST APIへのpingは原理的に
+# 絶対に届かず、何度リトライしても自己回復しない(pingで防ごうとしている
+# 停止そのものが、pingを無力化する)。
+#
+# そのため、直接pingが失敗した場合は、プロジェクト固有サブドメインに依存
+# しないSupabase Management API (api.supabase.com) を使って明示的に
+# restoreを呼び出すフォールバックを追加した。これにより、一度深い停止状態に
+# 落ちても次回の定期実行(最大24時間以内)で自動的に復旧する。
+# Management APIの呼び出しにはPersonal Access Token(sbp_...)が必要なため、
+# リポジトリsecretsに `SUPABASE_ACCESS_TOKEN` を登録する必要がある
+# (Supabaseダッシュボード > Account > Access Tokens で発行し、
+# GitHubリポジトリ Settings > Secrets and variables > Actions で登録)。
+# このsecretが無い場合、通常pingが成功している限りは何も困らないが、
+# 深い停止状態に落ちた場合は自動回復できず人手での復旧が必要になる。
 
 on:
   schedule:
-    # 2日おき。Supabaseの自動停止の目安(無活動が続いた場合)に対して
-    # 十分な余裕を持たせている。
-    - cron: "0 3 */2 * *"
+    # 1日おき。以前は2日おきだったが、深い停止状態への移行が
+    # 2日以内に起こり得ることが判明したため、露出時間を短縮する目的で
+    # 間隔を詰めた(フォールバックによる自己回復の主対策を補強する位置づけ)。
+    - cron: "0 3 * * *"
   workflow_dispatch: {}
 
 jobs:
@@ -21,6 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Ping Supabase REST API to prevent auto-pause
+        id: ping
+        continue-on-error: true
         env:
           SUPABASE_URL: https://ixtxrwlqrqyvlpvzroaq.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_yM6y6A2szr49YaaHA_v89A_zELRVRx0
@@ -28,3 +47,19 @@ jobs:
           curl -sS --max-time 20 --retry 3 --retry-delay 10 -f \
             -H "apikey: $SUPABASE_ANON_KEY" \
             "$SUPABASE_URL/rest/v1/profiles?select=id&limit=1" > /dev/null
+
+      - name: Restore via Management API if ping failed (project fully paused)
+        if: steps.ping.outcome == 'failure'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::直接pingが失敗しましたが、SUPABASE_ACCESS_TOKEN secretが未設定のためManagement API経由のrestoreを実行できません。リポジトリSettings > Secrets and variables > Actionsで登録してください。"
+            exit 1
+          fi
+          echo "direct ping failed; calling Management API restore as fallback"
+          curl -sS --max-time 30 -f -X POST \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{}' \
+            "https://api.supabase.com/v1/projects/ixtxrwlqrqyvlpvzroaq/restore"
