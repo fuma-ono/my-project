@@ -2259,3 +2259,20 @@ AdMobのapp-ads.txt確認・アプリレベル審査が完了してから数日�
 - 実際に`curl`で同じリクエストを送り、200応答が返ることを確認済み
 
 自動停止の目安(無活動が続いた場合に一時停止される)に対して2日間隔は十分な余裕がある。それでも停止した場合に備え、115回目のタイムアウト・再試行画面は残してある(二重の備え)。
+
+## 116回目のpingが12日間ずっと失敗していた原因を修正(117回目)
+
+116回目のワークフローをmainにマージしてから約3週間後(2027-01-02)、オーナーから「スプラッシュ画面から動作が遅いしまたリセットされてる」と再度報告があった。
+
+**調査**:
+- Supabase Management API(`GET /v1/projects/{ref}`)で確認すると、今回は`ACTIVE_HEALTHY`ではなく明確に**`INACTIVE`**(一時停止)だった。実プロジェクトAPI(`ixtxrwlqrqyvlpvzroaq.supabase.co`)は、このセッションのサンドボックスからも`getent hosts`/Pythonの`socket.gethostbyname`で**DNS解決自体が失敗**する状態だった(GitHub Actions側のログでも`curl: (6) Could not resolve host`と同じ症状)。これは115回目・116回目調査時の「526/hibernation-pool経由では到達できる(応答が遅いだけ)」という状態よりも**一段深い停止状態**で、プロジェクト固有サブドメインのDNS自体が解決できなくなる。
+- `kashikari-supabase-keepalive.yml`(116回目で追加)の実行履歴を確認したところ、**2026-12-15〜12-19の3回は成功していたが、2026-12-21以降は直近まで7回連続で失敗**していた。失敗の中身は毎回同じ`Could not resolve host`。
+- つまり構造的な欠陥があった: このpingは「プロジェクト固有のホスト名」自体にリクエストを送ることでプロジェクトを起こす設計だったが、**一度DNS解決不能なレベルまで停止が深まると、そのホスト名宛のリクエストは原理的に絶対に届かなくなる**。pingで防ごうとしている停止そのものが、ping自体を無力化してしまう自己矛盾(catch-22)だった。12/21に一度this状態に落ちてからは、2日に1回の自動実行は毎回同じ理由で失敗し続け、誰も気づかないまま12日間放置されていた(GitHub Actionsの失敗通知が届いていたかは未確認だが、少なくとも見落とされていた)。
+- 今回は、プロジェクト固有サブドメインに依存しないSupabase Management API経由で`POST /v1/projects/{ref}/restore`を呼び出すことで手動復旧した(課金は発生しない。単に一時停止されたプロジェクトを明示的に起こすAPI)。
+
+**対応**(`.github/workflows/kashikari-supabase-keepalive.yml`):
+- 直接pingが失敗した場合に、Management API経由の`restore`を自動で呼び出すフォールバックを追加した。Management APIはプロジェクト固有サブドメインに依存しない(`api.supabase.com`)ため、DNS解決不能なレベルまで停止が深まっていても到達でき、catch-22を解消できる。これにより、一度深い停止状態に落ちても次回の定期実行(最大24時間以内)で自動的に復旧するようになった
+- 上記フォールバックの認証に`SUPABASE_ACCESS_TOKEN`(Personal Access Token、`sbp_...`)が必要なため、**オーナー側の対応が必要**: Supabaseダッシュボード(Account > Access Tokens)でトークンを発行し、GitHubリポジトリの Settings > Secrets and variables > Actions で `SUPABASE_ACCESS_TOKEN` という名前のRepository secretとして登録すること。これをやらないと、フォールバック自体は「secret未設定」で失敗し、深い停止状態からの自動復旧はできない(通常のpingが成功している限りは影響しない)
+- 実行間隔を2日おきから**1日おき**に短縮し、そもそも深い停止状態に落ちるまでの露出時間を減らした
+
+課金は発生しない(Management APIのrestore呼び出しも無料枠の操作)。115回目のタイムアウト・再試行画面も引き続き残してある。
