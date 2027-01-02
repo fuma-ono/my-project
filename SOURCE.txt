@@ -1,0 +1,12 @@
+source_commit: 6861a3b5f5747f5905e2f970c9d9fec4e4c6a8a3
+source_branch: claude/video-autoedit-ios-app
+run: https://github.com/fuma-ono/my-project/actions/runs/53255736150
+files: 172
+runs (tag|device|text size|exit|images):
+se3|iPhone SE (3rd generation)|text=standard|exit=0|images=28
+se3_xxxLarge|iPhone SE (3rd generation)|text=xxxLarge|exit=0|images=20
+se3_ax3|iPhone SE (3rd generation)|text=ax3|exit=0|images=21
+mini|iPhone 13 mini|text=standard|exit=0|images=28
+e16|iPhone 16e|text=standard|exit=0|images=28
+plus|iPhone 16 Plus|text=standard|exit=0|images=28
+max|iPhone 17 Pro Max|text=standard|exit=0|images=19
