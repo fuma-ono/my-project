@@ -1,0 +1,4 @@
+source_commit: 6861a3b5f5747f5905e2f970c9d9fec4e4c6a8a3
+source_branch: claude/video-autoedit-ios-app
+run: https://github.com/fuma-ono/my-project/actions/runs/53255736150
+files: 63
