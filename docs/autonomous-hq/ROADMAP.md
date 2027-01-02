@@ -8,8 +8,8 @@
 - 文言は Owner の「文言を直して」(12/30・1/1)で 3 か所を直した(作る前の確認のサンプルの文、「シネマ風」→「ゆったり」、「BGMを追加する」→「BGMを選ぶ」)
 - 4 つの新しい画面の実機の前の QA で 18 件を直した。ストアの画像 v2(15 枚、`/mnt/project-files/vae-eval/store-shots-v2/`)と審査・プライバシーの文書を新しい働きに合わせた(PR #22 3d3352a・a01a666)
 - iOS の最新: PR #23 head 3f175b3(コード 856f863、CI 全部成功: VAECore 132 件・App 148 件・スクリーンショット・小さな iPhone の layout)
-- **Owner の返事待ち**: 詳細設定の切り替えの押す所が 28〜38pt(44pt 未満)の件(12/31 に質問)。**Owner にまとめて聞くこと**(次の Owner へのお願いの時): シェアするの他社の印(`release/OWNER_ACTIONS.md` ②-5。Meta の規約への同意・TikTok の書面の許可・YouTube の決まり → TikTok・YouTube は文字だけの行にする案)、「カットやテキスト追加など」(文字を足す機能は無い)
-- 変わらない一番の待ち: Owner の Apple Developer の登録と秘密情報 4 つ → TestFlight → 実機のチェックリスト(`IOS_APP.md`、44 項目)
+- 詳細設定の切り替えは Owner の「押せるようにして」で行の全体を押せるようにした(見た目は同じ。押せる所 55〜58pt、`IOS_APP.md`)。**Owner にまとめて聞くこと**(次の Owner へのお願いの時): シェアするの他社の印(`release/OWNER_ACTIONS.md` ②-5。Meta の規約への同意・TikTok の書面の許可・YouTube の決まり → TikTok・YouTube は文字だけの行にする案)、「カットやテキスト追加など」(文字を足す機能は無い)
+- 変わらない一番の待ち: Owner の Apple Developer の登録と秘密情報 4 つ → TestFlight → 実機のチェックリスト(`IOS_APP.md`、45 項目)
 
 ## 0. 結論
 - **現在地: Phase 3(iOS の MVP)はコードとしては完了。Phase 4(実機での検証)の手前で、Owner の Apple Developer の登録待ち**
